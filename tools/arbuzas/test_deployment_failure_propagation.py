@@ -48,6 +48,40 @@ with tempfile.TemporaryDirectory(prefix="deployment-failure-") as raw:
     # Synthetic archive cases have no component; its admission/retention owner
     # is exercised with executable payloads in deployment_artifacts_e2e.py.
     common += "clone_retained_component_artifacts() { :; }\n"
+    # Explicit retained rollback must admit its files/images before either
+    # qBittorrent member is stopped for preference reconciliation.
+    rollback_body = SOURCE.split('\n  rollback)\n', 1)[1].split('\n    ;;\n', 1)[0]
+    rollback_bin = root / 'rollback-bin'; rollback_bin.mkdir()
+    docker = rollback_bin / 'docker'
+    docker.write_text('''#!/usr/bin/env python3
+import json, os, sys
+args = sys.argv[1:]
+if args[:2] == ['image', 'inspect']: raise SystemExit(74 if os.environ['ROLLBACK_FAULT'] == 'missing-image' else 0)
+if args[0] == 'compose':
+    if os.environ['ROLLBACK_FAULT'] == 'missing-release': raise SystemExit(75)
+    model = {'services': {'qbittorrent': {'image': 'example.invalid/qbittorrent:retained'}, 'qbittorrent_housekeeper': {'image': 'example.invalid/qbittorrent-housekeeper:retained'}}}
+    if os.environ['ROLLBACK_FAULT'] == 'wrong-runtime': model['services']['qbittorrent']['image'] = 'upstream:latest'
+    print(json.dumps(model)); raise SystemExit(0)
+raise SystemExit(90)
+'''); docker.chmod(0o755)
+    for fault in ('none', 'missing-release', 'missing-image', 'wrong-runtime'):
+        effects = root / 'rollback-effects'; effects.write_text('')
+        setup = f'PATH={shlex.quote(str(rollback_bin))}:"$PATH"\nexport ROLLBACK_FAULT={shlex.quote(fault)}\n' + f"""
+DEPLOYMENT_VALIDATE_REMOTE_TOOL={shlex.quote(str(ROOT / 'tools/example.invalid/go/bin/arbuzas-deployment-validate-native'))}
+REMOTE_RELEASES_ROOT={shlex.quote(str(root / 'retained-releases'))}
+requested_release_id=retained
+EFFECTS={shlex.quote(str(effects))}
+harden_remote_release_env_permissions() {{ :; }}
+qbittorrent_deployment_selected() {{ return 0; }}
+previous_release_has_qbittorrent() {{ return 0; }}
+jellyfin_deployment_selected() {{ return 1; }}
+remote_root_shell() {{ bash -euo pipefail -c "$1"; }}
+prepare_remote_qbittorrent_runtime() {{ printf 'stop\\n' >> "$EFFECTS"; return 73; }}
+"""
+        result = run(['shell_quote', 'compose_image_admission_script'], setup + rollback_body, root)
+        check(result.returncode != 0, f'explicit rollback {fault} unexpectedly completed')
+        check(effects.read_text() == ('stop\n' if fault == 'none' else ''),
+              f'explicit rollback stopped qBittorrent before {fault} target admission: {result.stderr}')
     result = run(["archive_tar", "copy_tree_into_release", "array_contains", "append_unique", "copy_tree_into_fast_release_overlay"], common + """
 FAST_RELEASE_OVERLAY_PATHS=()
 status=0
@@ -208,23 +242,30 @@ status=0
                 check('Release archive bytes:' not in result.stdout and 'synthetic metadata failure' not in result.stderr,
                       f"{owner} reported incomplete archive bytes or exposed a metadata-only error")
 
-    # Each runtime image must stop before Docker if native payload compilation fails.
+    # Both image and file-package producers stop before Docker on compiler failure.
+    qbit_images = root / 'qbit-build/infra/example.invalid/docker/images'
+    qbit_images.mkdir(parents=True)
+    for name in ('qbittorrent.Dockerfile', 'qbittorrent-entrypoint.sh', 'qbittorrent-memory-health.sh'):
+        shutil.copyfile(ROOT / 'infra/example.invalid/docker/images' / name, qbit_images / name)
+    shutil.copytree(ROOT / 'infra/example.invalid/docker/images/vuetorrent-2.34.1-overlay', qbit_images / 'vuetorrent-2.34.1-overlay')
     for service, program in (("qbittorrent", "arbuzas-qbittorrent-runtime"),
                              ("ticket_phone_bridge", "arbuzas-ticket-phone-bridge")):
         effects = root / (service + "-image-effects")
         effects.write_text("")
         body = common + f"COMPOSE_BUILD_SERVICES=({service})\nEFFECTS={shlex.quote(str(effects))}\n"
+        if service == 'qbittorrent': body += f'ARBUZAS_RELEASE_DIR={shlex.quote(str(root / "qbit-build"))}\n'
         body += """
+prepare_housekeeper_artifact_reuse() { :; }
 release_image_references() { printf 'example.invalid/fixture:source\n'; }
 release_image_recipe() { printf 'example.invalid/fixture fixture.Dockerfile .\n'; }
 check_local_build() { :; }
 build_local_native_tools() { printf '%s\n' "${@: -1}" >> "$EFFECTS"; return 71; }
 local_docker() { printf 'unexpected Docker\n' >> "$EFFECTS"; return 73; }
 status=0
-run_timed_phase build_images build_local_release_images || status=$?
-printf 'status=%s\n' "$status"
 """
-        result = run(["archive_tar", "build_local_release_images"], body, root)
+        owner = 'build_local_component_artifacts' if service == 'qbittorrent' else 'build_local_release_images'
+        body += f'run_timed_phase build_images {owner} || status=$?\nprintf "status=%s\\n" "$status"\n'
+        result = run(["archive_tar", "array_contains", owner], body, root)
         check(result.returncode == 0 and "status=71" in result.stdout,
               f"{service} image producer lost native compiler failure: {result.stdout} {result.stderr}")
         check(effects.read_text() == program + "\n", f"{service} image producer ran Docker after failed native compilation")

@@ -37,8 +37,17 @@ RUN --mount=type=secret,id=proxy_ca \
     node -e 'const fs = require("node:fs"); const html = fs.readFileSync("vuetorrent/public/index.html", "utf8"); const worker = fs.readFileSync("vuetorrent/public/sw.js", "utf8"); const assets = Array.from(html.matchAll(/(?:src|href)="\.\/(assets\/[^\"]+\.(?:js|css))"/g), match => match[1]); if (assets.length < 2) throw new Error("built index has no hashed JavaScript and CSS assets"); for (const asset of assets) if (!worker.includes(`url:"${asset}"`)) throw new Error(`PWA worker is missing current asset: ${asset}`);'; \
     chmod -R a=rX vuetorrent
 
-# qBittorrent 5.2.3, LinuxServer.io linux/amd64 image manifest.
-FROM lscr.io/linuxserver/qbittorrent:5.2.3@sha256:1a4641fa759dee784708ed277ece10adbbc5810ebb8bb9fdfe1cf00031f5ab2b
+# Export only owned files; the deployment server pulls the pinned upstream runtime.
+FROM scratch AS artifact
+
+# Writable host directories permit ordinary release cleanup; mounts are read only.
+COPY --chmod=0755 --from=vuetorrent-builder /work/vuetorrent/vuetorrent /vuetorrent
+COPY --chmod=0755 tools/example.invalid/go/bin/arbuzas-qbittorrent-runtime /arbuzas-qbittorrent-runtime
+COPY --chmod=0755 infra/example.invalid/docker/images/qbittorrent-entrypoint.sh /qbittorrent-entrypoint
+COPY --chmod=0755 infra/example.invalid/docker/images/qbittorrent-memory-health.sh /qbittorrent-memory-health
+
+# Retain the standalone image target until the file-package cutover is accepted.
+FROM lscr.io/linuxserver/qbittorrent:5.2.3@sha256:1a4641fa759dee784708ed277ece10adbbc5810ebb8bb9fdfe1cf00031f5ab2b AS runtime
 
 LABEL org.opencontainers.image.title="example.invalid qBittorrent" \
       org.opencontainers.image.description="Pinned qBittorrent with pinned VueTorrent mobile WebUI" \

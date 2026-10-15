@@ -69,6 +69,20 @@ instead of allowing the internal process supervisor to hide the failure.
 
 ## Deploy and verify
 
+The active Mac or cloud machine builds the pinned VueTorrent frontend, the Go
+helper and the two existing launch scripts. The deployment owner sends these
+through its existing verified component package. The server pulls the pinned
+upstream qBittorrent runtime, checks the package and runs it without compiling.
+The frontend and three executables have separate read-only mounts; configuration
+and downloads keep their existing writable capped-storage mounts.
+
+The first file-package deployment must select `qbittorrent`; later unrelated
+releases retain and recheck its package. Mac and cloud credential wrappers are
+documented in [Cloud development](CLOUD_DEVELOPMENT.md). The same selection also
+includes Housekeeper. Retained baked-image releases remain valid rollback targets;
+the rollback owner admits the requested images and package before stopping either
+service.
+
 Deploy only this slice with standard validation:
 
 ```sh
@@ -76,7 +90,7 @@ Deploy only this slice with standard validation:
   --services qbittorrent \
   --validation-profile standard \
   --ssh-host example.invalid \
-  --ssh-user "$USER"
+  --ssh-user ropepop
 ```
 
 Validate an already deployed release:
@@ -87,7 +101,7 @@ Validate an already deployed release:
   --validation-profile standard \
   --release-id "<release-id>" \
   --ssh-host example.invalid \
-  --ssh-user "$USER"
+  --ssh-user ropepop
 ```
 
 Validation checks the capped mount, no-login private API, VueTorrent page,

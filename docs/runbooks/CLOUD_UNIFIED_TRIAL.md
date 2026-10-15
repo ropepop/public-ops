@@ -587,13 +587,31 @@ deterministic tar is **13,608,960 bytes**; one gzip-level-6 pass produced
 Exact decompression, every selected hash/mode and the current helper/script
 identities passed. No selected links or whiteouts occurred.
 
-The future file-package owner must preserve the existing VueTorrent modes:
-files 0444, nested directories 0555, root 0755; the three executables are 0755.
+The cached image uses files 0444, nested directories 0555, root 0755 and three
+0755 executables. Copying its nested directory modes onto host releases prevented
+the existing unprivileged native cleanup owner from removing a disposable release
+(exit 1, permission denied). The same check with directories 0755 and files 0444
+passed (exit 0). The new component therefore uses host directories 0755 and static
+files 0444, with strict read-only container mounts; no cleanup feature was added.
 This is a measured custom payload from an older cached image, **not** a completed
 release archive, a deployed cutover or a transfer-speed result. The existing
 101,477,344-byte Cursor release is a different artifact. No build, pull,
 container operation, server action or source change was part of this POC.
 Only the small private receipt remains; temporary image/package data was removed.
+
+The implemented ordinary component producer subsequently exported the frontend,
+Go helper and two scripts in 1.432016 seconds, using its cached pinned frontend
+build/test layer. The first attempt had failed at the non-root local export of
+read-only directories; its receipt remains separate. Final admission after the
+directory-mode correction passed in 0.286633 seconds without replaying the export.
+The final component contains 277 regular files including its manifest, 13,434,114
+raw bytes, and compresses to **7,298,718 bytes** in 0.284328 seconds. Exact
+decompression and all file identities passed. The Go helper remains the accepted
+1,740,962-byte `4d178375…` program. Final infrastructure/logging profiles passed
+once in 233.051277/24.079514 seconds, including 296 artifact-owner cases and
+retained rollback refusal before service stopping. These are source/local package
+checks; production transfer, startup and the cross-format rollback drill are
+pending. The old standalone image target is retained until live acceptance.
 
 ### SDK reuse before admission batching
 
@@ -929,12 +947,21 @@ panel to "Publishing needs investigation": it could not confirm that setup was
 saved and requested an issue report before another start. Save draft and Retry
 were disabled; Check status was no longer offered. Draft values remained.
 This UI failure leaves the backend outcome unconfirmed; it proves neither
-successful publication nor rollback. No report, retry or replacement was made.
+successful publication nor rollback. No report, retry or replacement was made at
+that point.
 The status assistant's Send control was disabled during publication; an unsent
 read-only request was cleared. No second publish was started. No completed
 publication or new-runtime acceptance is claimed.
 The working environment, Only me, HTTP policy, credential bindings and Tailscale identity were retained;
 no TCP grant, mount change or replacement workaround was introduced.
+
+A later read-only reopening offered Check status again. One use returned the
+original publication at 390m03s elapsed, then the same unconfirmed-save failure
+and disabled Save/Retry controls. With the user's explicit approval, Root sent
+only the environment name and visible failure through the offered Report issue
+form. The UI confirmed "Thanks for your feedback"; no case ID was shown. No
+publication retry, environment replacement or access change followed. Reporting
+the issue does not establish a ready Codex runtime.
 
 ### Kontrole Go and Tuvumā file-package release
 

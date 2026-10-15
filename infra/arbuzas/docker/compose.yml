@@ -735,7 +735,8 @@ services:
       - ticket_spacetime
 
   qbittorrent:
-    image: example.invalid/qbittorrent:${ARBUZAS_RELEASE_ID}
+    image: lscr.io/linuxserver/qbittorrent:5.2.3@sha256:1a4641fa759dee784708ed277ece10adbbc5810ebb8bb9fdfe1cf00031f5ab2b
+    entrypoint: ["/usr/local/bin/qbittorrent-entrypoint"]
     environment:
       PUID: ${ARBUZAS_QBITTORRENT_PUID}
       PGID: ${ARBUZAS_QBITTORRENT_PGID}
@@ -782,6 +783,30 @@ services:
         protocol: udp
         mode: host
     volumes:
+      - type: bind
+        source: ${ARBUZAS_RELEASE_DIR}/generated/artifacts/qbittorrent/vuetorrent
+        target: /vuetorrent
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${ARBUZAS_RELEASE_DIR}/generated/artifacts/qbittorrent/arbuzas-qbittorrent-runtime
+        target: /usr/local/bin/arbuzas-qbittorrent-runtime
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${ARBUZAS_RELEASE_DIR}/generated/artifacts/qbittorrent/qbittorrent-entrypoint
+        target: /usr/local/bin/qbittorrent-entrypoint
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${ARBUZAS_RELEASE_DIR}/generated/artifacts/qbittorrent/qbittorrent-memory-health
+        target: /usr/local/bin/qbittorrent-memory-health
+        read_only: true
+        bind:
+          create_host_path: false
       - type: bind
         source: /srv/example.invalid/qbittorrent/storage/config
         target: /config
