@@ -78,9 +78,9 @@ they do not establish warm development-check parity.
 
 ### Tiny Go release and native readiness
 
-The current VPN release is `20261015T000136Z`, clean source `162abaca`,
-source fingerprint `c9fc4fec096909d314a86da647c0e47bf50a8201a781d9063cf3ece650796fc7`.
-The Mac built the finished programs; the server received and ran them. The
+The current VPN release is `20261015T002152Z`, clean source `bdf302a2`,
+source fingerprint `1e262c7e8902891957a750398331b1f6a6159da7396bb621385ad748b9046654`.
+Cursor built the finished programs; the server received and ran them. The
 existing four Tiny artifacts and deployment/rollback owner remain. The receiver
 also receives their finite 21-file public Go context for source verification;
 no tests, extra operator executables, new manifest or server compiler were added.
@@ -88,9 +88,13 @@ no tests, extra operator executables, new manifest or server compiler were added
 | Current operation | Mac seconds | Cursor seconds | Scope/result |
 | --- | ---: | ---: | --- |
 | Four ordinary Tiny native/Linux build targets, warm | 1.021533 | 2.332549 | Go 1.26.7; identical Linux bytes; single observations, native platform differs |
-| Full targeted Go deployment | 35.032187 | Not measured | Actual successful release; 5,161,777-byte archive |
-| Build / upload phases | 2.106 / 4.261 | Not measured | Separate nested phases; upload is not pure wire throughput |
-| VPN recreation / full validation phases | 7.054 / 3.245 | Not measured | Existing guarded owner; subscription, firewall, timer, limiter and routes passed |
+| Full targeted Go deployment | 35.032187 | 540.464843 | Successful releases; Mac 5,161,777-byte archive, Cursor 5,139,689 bytes; tool-cache conditions differ |
+| Build / upload phases | 2.106 / 4.261 | 1.935 / 77.134 | Separate nested phases; upload is not pure wire throughput |
+| Deployment tools preparation/delivery | Not separately measured | 421.008 | Composite stage; tools were built before this stage; not a 421-second compilation |
+| Package / component receipt/load | Not separately measured | 1.052 / 7.892 | Separate nested phases; no server compilation |
+| VPN recreation / validation phases | 7.054 / 3.245 | 7.580 / 3.304 | Mac full, Cursor standard validation; subscription, firewall, timer, limiter and routes passed |
+| Git publication | Not separately measured | 2.662545 | Ordinary mirror-only publication, independently verified on shared main |
+| Source receive through deployment and publication | Not measured | 838.526856 | Actual 00:19:06–00:33:04Z; includes cloud assistant execution/thinking, not a CLI or matched Mac clock |
 | Produced legacy rollback | 13.659280 | Not measured | Exact `rust-native-tiny-20260930-r2`, source-bound to the original installed policy |
 | Same Go release restoration | 12.821007 | Not measured | Exact `20261015T000136Z`; no rebuild or upload |
 | Mirror audit / guarded pull / clean re-audit | 0.729326 / 0.604833 / 0.708779 | Not measured | Exact three-key release-record change and manifest receipt/time |
@@ -102,7 +106,7 @@ certificate tree, complete Tailscale Serve/Funnel configuration, and all 15 main
 application container IDs/images. Volatile traffic/online fields are excluded.
 The VPN's immutable application image stayed unchanged through recreation.
 Each accepted stage ended with no pending transaction and zero restarts; the
-policy returned to its exact legacy artifact, then the same accepted Go artifact.
+Mac policy returned to its exact legacy artifact, then the same accepted Go artifact.
 Full validation checked both directions of the 100-Mbit limiter, scheduled timer,
 firewall, intended routes and matching/concealed subscription responses. These
 checks do not prove a real external client tunnel or iPhone/Karing mobility.
@@ -125,8 +129,105 @@ Linux files matched the accepted Linux programs exactly. Mac builds native
 Darwin ARM64 plus Linux AMD64; Cursor builds native Linux AMD64 plus Linux
 AMD64. These are ordinary workflow clocks rather than a CPU benchmark. Cursor
 was 128.3% slower in this single comparison, so the ±10% target remains unmet for
-these targets. Its existing Docker process/context were preserved. Fresh cloud
-deployment and publishing remain separate measurements.
+these targets. Its existing Docker process/context were preserved.
+
+The subsequent Cursor deployment ran once at 00:21:47–00:30:48Z. It built and
+packaged on Cursor and used the existing Tailscale/SSH owner without persistent
+manual cloud environment setup. All protected stable table data, certificates,
+complete Tailscale configuration and 15 main application identities remained
+equal; Tiny's image and expected policy stayed unchanged, its recreated container
+was healthy with zero restarts and no pending transaction. Mirror audit, guarded
+pull, exact two-file review and clean re-audit passed. Ordinary publication
+`e669ae4b78ba4f31be7fc522dbd447ad056b6e18` reached shared main. Owned SSH,
+Tailscale and deployment temporary files were cleaned; Docker PID2436 survived.
+The 421.008-second deployment-tools stage and 77.134-second main upload remain
+separate measured bottlenecks; neither is a compilation clock or a passing
+30-second upload result. Mac and Cursor used different tool-cache conditions,
+source epochs and validation profiles, so these whole-deployment values do not
+establish provider parity. No additional rollback or physical phone action ran.
+
+The cache recipe hashes Bash's printed build function. The same saved source
+prints as 2,652 bytes on both systems but produces
+`f1dabe0cce1bec7f73381b9af4ac10e41eb3f8060adc00e1a2e5b706a24ea40b`
+under Mac Bash3 and
+`e24130760442d8fd1459f5b1c97cb7bcd8549238ce4654fcbe2f608e1caf234a`
+under actual Cursor Bash5.2.21. This representation difference causes a needless
+cross-platform cache-key difference; function-only probes executed no builds.
+The original transferred tool packet and inner installation clocks were not
+recorded and were cleaned up. Existing stage files total 24,270,096 bytes, but
+their hashes differ from the installed-tool log, so that total is not an actual
+transfer-byte measurement. The task-owned cloud SSH configuration now enables
+compression before its shared connection starts. The full existing Linux SSH
+fixture passed in 218.392725 seconds with all 201 original assertions retained:
+1,048,576 and 1,409,024 synthetic bytes used 6,312 and 6,652 encrypted upload
+bytes respectively, arrived exactly unchanged and shared one authentication.
+The deliberately compressible fixtures establish transport behavior rather than
+real-program compression ratio or cloud throughput. Existing failure,
+cancellation and cleanup checks passed; normal and system SSH configuration and
+production state stayed unchanged. The recipe now hashes the saved deployment
+owner and Makefile bytes instead of Bash's printed function. Actual Mac Bash3
+and Linux Bash5 returned equal recipe bytes for the same candidate snapshot.
+Missing owner input stops before rebuilding or publishing; the previous owner
+failed that check in 16.046241 seconds, and the affected existing cache cases
+passed in 87.754349 seconds. Source/owner/Make/module/shared-helper changes,
+permission and hardlink damage still invalidate or repair the cache; ignored
+test-only changes retain reuse. The complete unchanged matrix was retained,
+while an earlier larger emulator slice hit its 120-second limit and remains
+incomplete. Actual optimized cloud timing is pending; artifact admission controls
+are retained. Whole deployment-owner changes invalidate conservatively.
+
+### Current development cleanup and remaining provider boundary
+
+The current Go authentication owner passed its uncached unit suite (26 passing
+test/subtest events, 2.484503 seconds), the unchanged original-Go comparison
+(274 checks, 7.672025 seconds), and unchanged core two-process SSO fixture
+(138 checks, 1.175719 seconds). All seven original bounded-key eviction
+assertions are preserved. The existing paired HTTP journey now uses current
+Train/Kontrole Go adapters and passed in 4.373027 seconds with all 45 original
+assertion statements unchanged. These are synthetic loopback contracts, separate
+from deployed sign-in and fresh Telegram login. Nine unused Rust authentication
+files (3,579 lines) and ordinary Rust/CMake preparation are retired; current
+production authentication source, sessions and identity boundaries are unchanged.
+
+The existing first-launch preflight now requires Go for the Go keyboard rather
+than an unused Android NDK compiler. Matching Linux AMD64 builds reuse the freshly
+built native outputs for the server targets, preserving atomic publication;
+other platforms retain their ordinary cross-build. Actual optimized cloud timing
+and complete remaining phone calibration/typing acceptance are still required.
+Adopted cloud setup/automation checks passed in 13.634875 seconds; the actual
+first-launch bootstrap check passed in 2.197476 seconds, including acceptance
+without an NDK and rejection without Go. The final infrastructure/logging checks
+passed on the combined source in 211.351680 and 21.747343 seconds. These were
+concurrent local validation clocks, not platform benchmarks. Documentation links,
+changed Python and shell syntax, and whitespace checks passed; generated tracked
+assets stayed unchanged. The first logging attempt stopped after 13.009074
+seconds because its compiler observer counted the new platform query as a build.
+The one-line observer correction counts actual builds and retains every original
+clock assertion; its focused check passed in 2.807862 seconds before the justified
+complete logging retry. No unchanged automation/bootstrap acceptance was replayed.
+
+The installed Android APK and both Go helpers were independently rechecked
+against the accepted immutable release. Its 17-asset freshness check passed
+in 2.411576 seconds. The original Android cleanup fixture then passed all eight
+real filesystem comparisons against the frozen original implementation: normal,
+protected, dry, root-before, root-after, partial-move, missing recovery and
+successful recovery. The complete transport-owned run took 106.988523 seconds;
+the fixture took 103.226160 seconds. Both disposable task folders were removed,
+temporary connections closed, accepted identities remained equal and Ticket
+stayed healthy. No production history cleanup, app restart or phone input ran.
+The first 47.986-second attempt hit an undersized timeout after three cases;
+it remains incomplete, with cleanup proved before the corrected isolated run.
+Keyboard entry/restoration and physical brightness/calibration remain unverified;
+unused phone comparison source is retained until its own acceptance completes.
+
+The fresh read-only Codex diagnostic at 00:32:42Z found a running, connected
+environment (revision147), 4,138,786,816 available bytes and 1,487,460 free
+inodes. Earlier zero-capacity observations are historical. Docker socket access
+returned operation-not-permitted, so current engine/storage/cache facts were
+unavailable. Managed policy v1 has VPN enabled but zero TCP domain/IP-range
+grants; `192.0.2.1:22` remains unadmitted and no destination-specific grant
+tool is offered. No denied connection attempt, setup, build, permission change
+or bypass ran. Normal Codex server delivery remains a provider boundary.
 
 Both accepted Go binaries passed the original 62 manager journeys on native
 Linux AMD64 in 159.515530 seconds, including real SQLite, locks and HTTP. The

@@ -1327,7 +1327,7 @@ config_tools_names() {
 
 config_tools_recipe() {
   cat "${SCRIPT_DIR}/go/Makefile" || return $?
-  declare -f build_local_native_tools || return $?
+  cat "${SCRIPT_DIR}/deploy.sh" || return $?
   config_tools_names
 }
 
@@ -1572,7 +1572,7 @@ install_remote_config_tools() {
     archive="$(mktemp "${TMPDIR:-/tmp}/arbuzas-config-source.XXXXXX.tar")" || exit $?
     source_hash="$(config_tools_prepare_source "$archive")" || exit 1
     [[ "$source_hash" =~ ^[0-9a-f]{64}$ ]] || { echo 'invalid configuration source identity' >&2; exit 1; }
-    recipe_hash="$(config_tools_recipe | sha256sum | awk '{print $1}')"
+    recipe_hash="$(config_tools_recipe | sha256sum | awk '{print $1}')" || exit $?
     decision="$(config_tools_cache_query "$toolchain" "$platform" "$recipe_hash" "$source_hash")" || exit 1
     if [[ "$decision" == hit ]]; then
       exit 0

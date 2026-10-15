@@ -92,7 +92,7 @@ fi
 # unknown future runtime binding must stop at the owner, before npm/build tools.
 mkdir -p "$fixture/bin" "$fixture/home" "$fixture/tools/example.invalid" \
   "$fixture/infra/example.invalid/netdata/web-client" "$fixture/workloads/ticket-remote/web-client" "$fixture/workloads/ticket-remote/spacetime-sidecar" \
-  "$fixture/workloads/ticket-remote/spacetimedb"
+  "$fixture/workloads/ticket-remote/spacetimedb" "$fixture/workloads/shared-go"
 for recipe in setup check; do cp "$(dirname "$source_env")/$recipe.sh" "$fixture/tools/cloud/$recipe.sh"; done
 printf '#!/bin/bash\nexit 0\n' > "$fixture/tools/example.invalid/host-mirror.sh"
 printf '#!/bin/bash\nprintf "Darwin\\n"\n' > "$fixture/bin/uname"
@@ -191,7 +191,7 @@ for recipe in setup check; do
 import json, pathlib, sys
 calls=[json.loads(line) for line in pathlib.Path(sys.argv[1]).read_text().splitlines()]
 if sys.argv[2]=='setup':
-    assert any(call[0:2]==['npm','ci'] for call in calls) and any(call[0:2]==['cargo','fetch'] for call in calls), 'Setup did not reach dependency tools'
+    assert any(call[0:2]==['npm','ci'] for call in calls) and any(call[0:3]==['go','mod','download'] for call in calls), 'Setup did not reach dependency tools'
 else:
     assert any(call[0]=='make' and 'web-client-build' in call for call in calls) and ['npm','test'] in calls, 'Checks did not reach build/test tools'
 PY
@@ -211,7 +211,6 @@ mkdir -p "$fixture/home/example/share/ops-cloud/brave"
 ln -s "$fixture/bin/git" "$fixture/home/example/share/ops-cloud/brave/brave"
 for profile in housekeeper automation infra logging ticket tuvuma satiksme; do
   rm -f "$fixture/bin/cmake"
-  case "$profile" in infra) cp "$fixture/bin/cc" "$fixture/bin/cmake" ;; esac
   : > "$FIXTURE_COMMAND_REPORT"
   status=0
   HOME="$fixture/home" PATH="$fixture/bin:/usr/bin:/bin" FIXTURE_LINUX=1 \
@@ -228,11 +227,8 @@ calls=[json.loads(line) for line in pathlib.Path(sys.argv[1]).read_text().splitl
 profile=sys.argv[2]
 assert not any(call[0]=='apt-get' for call in calls), 'No-sudo setup attempted package installation'
 assert not any(call[0] in ('curl','sudo','dpkg-deb') for call in calls), 'Cached setup tried administrator access or downloads'
-if profile in ('automation','housekeeper','logging','ticket','tuvuma','satiksme'):
-    assert not any(call[0]=='rustup' or call[0:2]==['cargo','fetch'] for call in calls), 'A non-Rust profile provisioned Rust'
-else:
-    assert any(call[0:2]==['cargo','fetch'] for call in calls), 'Native dependencies were not prepared'
-if profile in ('housekeeper','logging','satiksme'):
+assert not any(call[0] in ('cargo','rustc','rustup','cmake') for call in calls), 'An active profile provisioned retired Rust/CMake prerequisites'
+if profile in ('housekeeper','infra','logging','satiksme'):
     assert any(call[0]=='go' for call in calls), 'Required Go prerequisite was omitted'
 if profile in ('housekeeper','infra'):
     assert [call for call in calls if call[0]=='spacetime']==[['spacetime','--version']], 'A non-module profile provisioned Spacetime'

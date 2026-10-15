@@ -598,6 +598,31 @@ func TestVerifyIDTokenThrottlesAndCapsUniqueUnknownKeyIDs(t *testing.T) {
 	if remembered > 256 {
 		t.Fatalf("remembered unknown key IDs = %d, want at most 256", remembered)
 	}
+	// Preserve the retained oldest-first and deterministic tied-key eviction contract.
+	for _, tied := range []bool{false, true} {
+		cache := loginJWKSCache{}
+		for index := 0; index < 300; index++ {
+			keyIndex := index
+			when := now.Add(time.Duration(index) * time.Millisecond)
+			if tied {
+				keyIndex = 299 - index
+				when = now
+			}
+			rememberUnknownLoginKeyLocked(&cache, fmt.Sprintf("key-%03d", keyIndex), when)
+		}
+		if got := len(cache.unknownKeyExpires); got != 256 {
+			t.Fatalf("unknown key count (tied=%t) = %d, want 256", tied, got)
+		}
+		if _, exists := cache.unknownKeyExpires["key-043"]; exists {
+			t.Fatalf("oldest key retained (tied=%t)", tied)
+		}
+		if _, exists := cache.unknownKeyExpires["key-044"]; !exists {
+			t.Fatalf("first retained key absent (tied=%t)", tied)
+		}
+		if _, exists := cache.unknownKeyExpires["key-299"]; !tied && !exists {
+			t.Fatal("newest key absent")
+		}
+	}
 }
 
 func TestVerifyIDTokenUsesNumericSubjectAsTelegramID(t *testing.T) {

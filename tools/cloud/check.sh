@@ -106,7 +106,7 @@ for component in $components; do
       python3 tools/example.invalid/rust/tests/phonebridge_health_e2e.py
       python3 tools/example.invalid/rust/tests/phonebridge_loop_e2e.py --config-only
       python3 tools/example.invalid/rust/tests/tailscale_route_e2e.py
-      cargo test --locked --manifest-path workloads/shared-rust/telegramweb/Cargo.toml --all-features
+      (cd workloads/shared-go && GOENV=off GOFLAGS= GOWORK=off GOTOOLCHAIN=go1.26.7 go test -mod=readonly -p=1 ./telegramweb)
       python3 infra/example.invalid/tiny-vless/test_rate_limit.py
       python3 infra/example.invalid/tiny-vless/test_host_policy.py
       (cd infra/example.invalid/netdata/web-client && npm test && npm run build)

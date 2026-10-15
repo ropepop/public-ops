@@ -73,7 +73,7 @@ def main():
         counted_bin = root / "counted-compiler"
         counted_bin.mkdir()
         counted_go = counted_bin / "go"
-        counted_go.write_text('#!/bin/sh\nprintf "call\\n" >> "$CLOCK_BUILD_COUNTER"\nexec "$CLOCK_REAL_GO" "$@"\n')
+        counted_go.write_text('#!/bin/sh\nif [ "$1" = build ]; then printf "call\\n" >> "$CLOCK_BUILD_COUNTER"; fi\nexec "$CLOCK_REAL_GO" "$@"\n')
         counted_go.chmod(0o755)
         counter = root / "build-count"
         rows = run('deployment_timing_prepare_clock; for read in 1 2 3 4 5 6 7 8; do deployment_timing_now_millis; printf "\\n"; done',

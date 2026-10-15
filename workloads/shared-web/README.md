@@ -50,7 +50,7 @@ alternate tile URL, or browser API key is required.
 `clearSessionTokens(basePath = "/")` removes only the former Train credential
 key and the two temporary SSO drafts. It preserves language, appearance, map
 views, and unrelated browser storage. See the
-[shared sign-in contract](../shared-rust/telegramweb/README.md#cross-site-sign-in).
+[shared sign-in contract](../shared-go/README.md#cross-site-sign-in).
 
 Run the shared browser-script behavior checks with:
 

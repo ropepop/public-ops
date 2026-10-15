@@ -23,7 +23,7 @@ apt_install() {
 }
 
 provision_linux() {
-  local sshd_needed=0 native=0 cmake_needed=0 typescript_module_needed=0 pixel_needed=0 pixel_runtime_needed=0 pixel_tools_local=0 container_needed=0 web=0 go_needed=0 brave=0 cmake_local=0 java_local=0 java_trust_owned=0 managed_codex=0 packages=()
+  local sshd_needed=0 native=0 typescript_module_needed=0 pixel_needed=0 pixel_runtime_needed=0 pixel_tools_local=0 container_needed=0 web=0 go_needed=0 brave=0 java_local=0 java_trust_owned=0 managed_codex=0 packages=()
   [[ ! -f /etc/codex/network-policy.json ]] || managed_codex=1
   for component in $components; do
     case "$component" in
@@ -37,7 +37,6 @@ provision_linux() {
     esac
     case "$component" in ticket-web|ticket|train|satiksme|tuvuma|logging|infra) web=1 ;; esac
     case "$component" in ticket-web|ticket|train|satiksme|logging|tuvuma) typescript_module_needed=1 ;; esac
-    case "$component" in infra) cmake_needed=1 ;; esac
     case "$component" in ticket|train|satiksme|pixel-access|logging) go_needed=1 ;; esac
     case "$component" in ticket-web|ticket) brave=1 ;; esac
     case "$component" in infra) sshd_needed=1 ;; esac
@@ -72,11 +71,6 @@ provision_linux() {
     for pair in cc:build-essential ar:binutils pkg-config:pkg-config; do
       command -v "${pair%%:*}" >/dev/null || packages+=("${pair#*:}")
     done
-  fi
-  if [[ "$cmake_needed" == 1 ]]; then
-    if ! command -v cmake >/dev/null; then
-      if can_apt_install; then packages+=(cmake); else cmake_local=1; fi
-    fi
   fi
   if [[ "$pixel_runtime_needed" == 1 ]]; then
     for pair in rg:ripgrep ps:procps; do
@@ -296,14 +290,6 @@ PACKAGES
     fi
     pixel_environment
   fi
-  if [[ "$cmake_local" == 1 ]]; then
-    local cmake_file="cmake-$CLOUD_CMAKE_VERSION-linux-${target%%-*}.tar.gz"
-    curl -fsSL "https://github.com/Kitware/CMake/releases/download/v$CLOUD_CMAKE_VERSION/$cmake_file" -o "$cache/$cmake_file"
-    curl -fsSL "https://github.com/Kitware/CMake/releases/download/v$CLOUD_CMAKE_VERSION/cmake-$CLOUD_CMAKE_VERSION-SHA-256.txt" -o "$cache/cmake-checksums"
-    (cd "$cache" && grep "  $cmake_file$" cmake-checksums | sha256sum --check -)
-    mkdir -p "$HOME/.local/share/ops-cloud/cmake"
-    tar -xzf "$cache/$cmake_file" --strip-components=1 -C "$HOME/.local/share/ops-cloud/cmake"
-  fi
   if [[ "$web" == 1 && "$(node --version 2>/dev/null || true)" != "v$CLOUD_NODE_VERSION" ]]; then
     local node_file="node-v$CLOUD_NODE_VERSION-linux-$arch.tar.xz"
     curl -fsSL "https://nodejs.org/dist/v$CLOUD_NODE_VERSION/$node_file" -o "$cache/$node_file"
@@ -311,18 +297,6 @@ PACKAGES
     (cd "$cache" && grep "  $node_file$" node-checksums | sha256sum --check -)
     mkdir -p "$HOME/.local/share/ops-cloud/node"
     tar -xJf "$cache/$node_file" --strip-components=1 -C "$HOME/.local/share/ops-cloud/node"
-  fi
-  if [[ "$native" == 1 ]]; then
-    if ! command -v rustup >/dev/null; then
-      curl -fsSL https://sh.rustup.rs -o "$cache/rustup.sh"
-      sh "$cache/rustup.sh" -y --no-modify-path --profile minimal --default-toolchain "$CLOUD_RUST_VERSION"
-    fi
-    if ! { rustup run "$CLOUD_RUST_VERSION" rustc --version >/dev/null 2>&1 &&
-      rustup run "$CLOUD_RUST_VERSION" cargo --version >/dev/null 2>&1 &&
-      rustup run "$CLOUD_RUST_VERSION" rustfmt --version >/dev/null 2>&1 &&
-      rustup run "$CLOUD_RUST_VERSION" clippy-driver --version >/dev/null 2>&1; }; then
-      rustup toolchain install "$CLOUD_RUST_VERSION" --profile minimal --component rustfmt --component clippy
-    fi
   fi
   if [[ "$typescript_module_needed" == 1 ]]; then
     if ! spacetime --version 2>/dev/null | grep -q "tool version $CLOUD_SPACETIME_VERSION;"; then
@@ -395,10 +369,6 @@ if [[ -d pixel/access && ! -L pixel && ! -L pixel/access ]]; then
   done
 fi
 npm_prepare() { require_tool node; require_tool npm; (cd "$1" && npm ci --ignore-scripts --no-audit --no-fund); }
-cargo_prepare() {
-  for tool in cargo rustc rustup cc pkg-config; do require_tool "$tool"; done
-  cargo fetch --locked --manifest-path "$1/Cargo.toml"
-}
 requests_prepare() {
   local probe='import importlib.metadata, requests, sys; sys.exit(importlib.metadata.version("requests") != sys.argv[1])'
   if ! "$CLOUD_PYTHON_ENV/bin/python3" -c "$probe" "$CLOUD_REQUESTS_VERSION" >/dev/null 2>&1; then
@@ -490,7 +460,6 @@ PY
 pixel_prepared=0
 for component in $components; do
   printf 'Preparing %s dependencies\n' "$component"
-  case "$component" in infra) require_tool cmake ;; esac
   case "$component" in
     ticket-web|ticket)
       require_brave
@@ -542,7 +511,7 @@ for component in $components; do
       docker image save --help | grep -Fq -- '--platform' || { echo 'Local image artifacts require a Docker client with image save --platform support.' >&2; exit 1; }
       requests_prepare
       npm_prepare infra/example.invalid/netdata/web-client
-      cargo_prepare workloads/shared-rust/telegramweb ;;
+      (cd workloads/shared-go && GOENV=off GOFLAGS= GOWORK=off GOTOOLCHAIN=go1.26.7 go mod download) ;;
     automation) ;;
     pixel-android|pixel-runtime|pixel-access|pixel-tools)
       if [[ "$pixel_prepared" == 0 ]]; then pixel_prepare; pixel_prepared=1; fi
@@ -553,6 +522,5 @@ done
 printf 'Dependencies ready for %s; no Git sync, generated source, private config, deployment or phone operation.\n' "${1:-all}"
 python3 --version
 if command -v node >/dev/null; then node --version; fi
-if command -v cargo >/dev/null; then cargo --version; fi
 if command -v go >/dev/null; then go version; fi
 if command -v spacetime >/dev/null; then spacetime --version; fi

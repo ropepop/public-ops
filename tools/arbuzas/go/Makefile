@@ -15,8 +15,15 @@ OPS_LINUX_TARGETS := $(addsuffix -linux,$(OPS_NATIVE_TARGETS))
 $(OPS_NATIVE_TARGETS): build-%:
 	GOOS= GOARCH= go build -mod=readonly -buildvcs=false -trimpath -ldflags='-s -w' -o bin/$*-native ./cmd/$*
 
+ifeq ($(shell GOTOOLCHAIN=go1.26.7 GOENV=off CGO_ENABLED=0 GOFLAGS= GOWORK=off GOOS= GOARCH= GOAMD64=v1 go env GOHOSTOS GOHOSTARCH),linux amd64)
+$(OPS_LINUX_TARGETS): build-%-linux: build-%
+	tmp=$$(mktemp bin/$*.XXXXXX) || exit $$?; \
+	trap 'rm -f "$$tmp"' EXIT; \
+	cp -p bin/$*-native "$$tmp" && mv -f "$$tmp" bin/$*
+else
 $(OPS_LINUX_TARGETS): build-%-linux:
 	GOOS=linux GOARCH=amd64 go build -mod=readonly -buildvcs=false -trimpath -ldflags='-s -w' -o bin/$* ./cmd/$*
+endif
 
 build: build-validator build-release-source build-compose-rollback build-host-mirror build-local-release-gc $(OPS_NATIVE_TARGETS)
 	GOOS= GOARCH= go build -buildvcs=false -trimpath -ldflags='-s -w' -o bin/arbuzas-memory-report-native ./cmd/arbuzas-memory-report

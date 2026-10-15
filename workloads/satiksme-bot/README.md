@@ -209,7 +209,7 @@ Kontrole and Vilciens keep separate domains and Leaflet map owners while sharing
 [appearance, navigation and preferences](../shared-web/README.md). Dark is the
 default, using Tuvumā's map treatment; Light, System and LV/EN remain available.
 Preferences are saved per origin. Cross-site Telegram sign-in follows the
-[shared authentication contract](../shared-rust/telegramweb/README.md); both
+[shared authentication contract](../shared-go/README.md); both
 `SATIKSME_WEB_SSO_ENABLED` and `TRAIN_WEB_SSO_ENABLED` must be enabled. Older
 sessions stay valid locally but need one fresh Telegram sign-in before handoff.
 

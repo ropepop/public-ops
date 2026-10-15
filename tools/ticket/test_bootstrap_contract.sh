@@ -336,7 +336,29 @@ grep -Fq -- '--enable-ticket-service' "${SCRIPT}" || fail "Ticket reboot persist
 grep -Fq 'ticket_service_enabled' "${SCRIPT}" || fail "Ticket reboot-persistence proxy is not verified"
 grep -Fq 'adb pubkey' "${SCRIPT}" || fail "server ADB key pair is not validated"
 grep -Fq 'platforms/android-35/android.jar' "${SCRIPT}" || fail "Android SDK 35 preflight is missing"
-grep -Fq 'aarch64-linux-android29-clang' "${SCRIPT}" || fail "Android NDK preflight is missing"
+sdk_test_dir="$(mktemp -d)"
+mkdir -p "${sdk_test_dir}/platforms/android-35" "${sdk_test_dir}/bin"
+: > "${sdk_test_dir}/platforms/android-35/android.jar"
+if ! (
+  TICKET_BOOTSTRAP_LIBRARY_ONLY=1 source "${SCRIPT}"
+  export ANDROID_HOME="${sdk_test_dir}"
+  unset ANDROID_SDK_ROOT
+  resolve_pixel_android_toolchain
+); then
+  rm -rf "${sdk_test_dir}"
+  fail "Go keyboard preflight rejected an Android SDK without an NDK"
+fi
+if (
+  TICKET_BOOTSTRAP_LIBRARY_ONLY=1 source "${SCRIPT}"
+  export ANDROID_HOME="${sdk_test_dir}"
+  unset ANDROID_SDK_ROOT
+  PATH="${sdk_test_dir}/bin"
+  resolve_pixel_android_toolchain
+) >/dev/null 2>&1; then
+  rm -rf "${sdk_test_dir}"
+  fail "Go keyboard preflight accepted a missing Go tool"
+fi
+rm -rf "${sdk_test_dir}"
 grep -Fq -- '--ssh-known-hosts-file "${SERVER_KNOWN_HOSTS_FILE}"' "${SCRIPT}" ||
   fail "verified VPS host key is not forwarded to the canonical deployer"
 

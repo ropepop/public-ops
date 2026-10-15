@@ -4,7 +4,6 @@ CLOUD_NODE_VERSION=26.9.0
 CLOUD_RUST_VERSION=1.94.0
 CLOUD_GO_VERSION=1.26.7
 CLOUD_SPACETIME_VERSION=2.6.0
-CLOUD_CMAKE_VERSION=4.3.2
 CLOUD_BINARYEN_VERSION=130
 CLOUD_PYTHON_VERSION=3.14.3
 CLOUD_PLAYWRIGHT_VERSION=1.62.0
@@ -32,7 +31,7 @@ CLOUD_PYTHON_ENV="$HOME/.local/share/ops-cloud/python"
 CLOUD_CREDENTIALS_DIR="$(cd "$CLOUD_ENV_DIR" && pwd)/credentials"
 if [[ "$(ops_native uname -s)" == Linux ]]; then
   CLOUD_PYTHON_ENV="$HOME/.local/share/ops-cloud/python-$CLOUD_PYTHON_VERSION"
-  export PATH="$CLOUD_PYTHON_ENV/bin:$HOME/.local/share/ops-cloud/node/bin:$HOME/.local/share/ops-cloud/go/bin:$HOME/.local/share/ops-cloud/cmake/bin:$HOME/.local/share/ops-cloud/binaryen/bin:$HOME/.local/share/ops-cloud/tailscale:$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
+  export PATH="$CLOUD_PYTHON_ENV/bin:$HOME/.local/share/ops-cloud/node/bin:$HOME/.local/share/ops-cloud/go/bin:$HOME/.local/share/ops-cloud/binaryen/bin:$HOME/.local/share/ops-cloud/tailscale:$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
   export RUSTUP_TOOLCHAIN="$CLOUD_RUST_VERSION"
   if [[ -z "${TICKET_BRAVE_BIN:-}" ]]; then
     if command -v brave-browser >/dev/null 2>&1; then

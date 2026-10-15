@@ -42,6 +42,7 @@ load_function "$script" remote_shell
 eval "$(declare -f remote_shell | sed '1s/remote_shell/streamed_remote_shell/')"
 load_function "$script" remote_inline_shell
 mkdir -p "$fixture/source/go/cmd"
+cp "$script" "$fixture/source/deploy.sh"
 cp "$repo/tools/example.invalid/go/go.mod" "$repo/tools/example.invalid/go/go.sum" "$repo/tools/example.invalid/go/Makefile" "$fixture/source/go/"
 cp -R "$repo/tools/example.invalid/go/cmd/." "$fixture/source/go/cmd/"
 cp -R "$repo/tools/example.invalid/go/internal" "$fixture/source/go/"
@@ -356,6 +357,15 @@ assert text[1] == 'platform linux/amd64'
 assert len(text) == 12
 PY
 [[ "$(sed -n '1p' "$fixture/libexec/arbuzas-config-tools.receipt")" == "toolchain go1.26.7" ]]
+# A missing recipe owner must stop before rebuilding or publishing.
+cp "$fixture/libexec/arbuzas-config-tools.receipt" "$fixture/recipe-receipt"
+mv "$fixture/source/deploy.sh" "$fixture/recipe-owner"
+commands_before="$(wc -l < "$COMMANDS")"
+inode_before="$(stat -c '%i' "$QBITTORRENT_REMOTE_CONFIG_TOOL")"
+if install_remote_config_tools >/dev/null 2>&1; then echo 'missing recipe owner accepted' >&2; exit 1; fi
+[[ "$(wc -l < "$COMMANDS")" -eq "$commands_before" && "$(stat -c '%i' "$QBITTORRENT_REMOTE_CONFIG_TOOL")" == "$inode_before" ]]
+cmp "$fixture/recipe-receipt" "$fixture/libexec/arbuzas-config-tools.receipt"
+mv "$fixture/recipe-owner" "$fixture/source/deploy.sh"
 printf '\n' >> "$fixture/source/go/cmd/arbuzas-qbittorrent-config/large_transport_fixture.go"
 commands_before="$(wc -l < "$COMMANDS")"
 inode_before="$(stat -c '%i' "$QBITTORRENT_REMOTE_CONFIG_TOOL")"
@@ -382,7 +392,7 @@ commands_before="$(wc -l < "$COMMANDS")"
 install_remote_config_tools
 [[ "$(tail -n +"$((commands_before + 1))" "$COMMANDS")" == *'active-build'* ]]
 # Both Go policy bytes and the pinned recipe own the unchanged eight-tool identity.
-for source in "$fixture/source/go/cmd/arbuzas-deployment-validate/main.go" "$fixture/source/go/Makefile" "$fixture/source/go/go.sum" "$fixture/source/go/internal/configutil/atomic.go"; do
+for source in "$fixture/source/deploy.sh" "$fixture/source/go/cmd/arbuzas-deployment-validate/main.go" "$fixture/source/go/Makefile" "$fixture/source/go/go.sum" "$fixture/source/go/internal/configutil/atomic.go"; do
   printf '\n' >> "$source"
   commands_before="$(wc -l < "$COMMANDS")"
   install_remote_config_tools

@@ -615,10 +615,7 @@ PY
   fi
   [[ -f "${PIXEL_ANDROID_SDK_ROOT}/platforms/android-35/android.jar" ]] ||
     die "Android SDK platform 35 is required for the Pixel APK build"
-  find "${PIXEL_ANDROID_SDK_ROOT}/ndk" \
-    -path '*/toolchains/llvm/prebuilt/*/bin/aarch64-linux-android29-clang' \
-    -type f -perm -111 -print -quit 2>/dev/null | grep -q . ||
-    die "an Android NDK with the arm64 API 29 compiler is required for the root keyboard helper"
+  require_cmd go
 }
 
 preflight_pixel_platform_inputs() {

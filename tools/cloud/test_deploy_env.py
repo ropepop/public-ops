@@ -78,6 +78,7 @@ if 'nc' in sys.argv:
     remote=socket.create_connection(('127.0.0.1',int(os.environ['LOOPBACK_SSHD_PORT'])))
     selector=selectors.DefaultSelector()
     selector.register(0,selectors.EVENT_READ); selector.register(remote,selectors.EVENT_READ)
+    uploaded=0
     while True:
         for item,_ in selector.select():
             if item.fileobj==0:
@@ -86,6 +87,9 @@ if 'nc' in sys.argv:
                     selector.unregister(0); remote.shutdown(socket.SHUT_WR)
                 else:
                     remote.sendall(data)
+                    uploaded+=len(data)
+                    if os.environ.get('PROXY_UPLOAD_REPORT'):
+                        pathlib.Path(os.environ['PROXY_UPLOAD_REPORT']).write_text(str(uploaded))
             else:
                 data=remote.recv(65536)
                 if not data: raise SystemExit(0)
@@ -1457,7 +1461,7 @@ LogLevel VERBOSE
         native_adapter.write_text(source.replace('user=ropepop', 'user=' + account.pw_name))
         counter, proxies = native / 'executions', root / 'native-proxies.jsonl'
         native_result, native_ready = root / 'native-result.json', root / 'native-ready.json'
-        native_code = '''import json,os,pathlib,re,shlex,signal,subprocess,sys,time
+        native_code = '''import hashlib,json,os,pathlib,re,shlex,signal,subprocess,sys,time
 mode,counter,proxies,lock,result,ready,probe=sys.argv[1:]
 ident=(os.stat(lock).st_dev,os.stat(lock).st_ino)
 def clean(pid):
@@ -1483,6 +1487,14 @@ if mode=='healthy':
     out['user']=ssh('example.invalid','id -un').stdout.strip()
     out['exits']=[ssh('example.invalid',run).returncode,ssh('example.invalid','true').returncode]
     out['status']=ssh('example.invalid','exit 3').returncode
+    out['uploads']=[]
+    wire=pathlib.Path(os.environ['PROXY_UPLOAD_REPORT'])
+    receive='python3 -c '+shlex.quote('import hashlib,sys; print(hashlib.sha256(sys.stdin.buffer.read()).hexdigest())')
+    for payload in (bytes(range(256))*4096, b'configuration archive raw transport receipt'*32768):
+        before=int(wire.read_text())
+        received=subprocess.run(['ssh','example.invalid',receive],input=payload,capture_output=True,timeout=20,close_fds=False)
+        out['uploads'].append({'bytes':len(payload),'wire':int(wire.read_text())-before,
+                               'exact':received.stdout.strip().decode()==hashlib.sha256(payload).hexdigest(),'exit':received.returncode})
     subprocess.run([probe,'grandchild'],close_fds=False,check=True)
     out['clean']=[clean(os.getpid()),clean(master)]+[clean(pid) for pid in proxy_pids()]
 elif mode=='die-before':
@@ -1507,7 +1519,8 @@ raise SystemExit(out['exits'][-1])
 '''
         native_env = {'NATIVE_SSH': '1', 'LOOPBACK_SSHD_PORT': str(sshd_port), 'PROXY_REPORT': str(proxies),
                       'OPS_DEPLOY_SSH_KEY_B64': base64.b64encode((native / 'client').read_bytes()).decode(),
-                      'OPS_DEPLOY_KNOWN_HOSTS_B64': base64.b64encode(b'192.0.2.1 ' + (native / 'host.pub').read_bytes()).decode()}
+                      'OPS_DEPLOY_KNOWN_HOSTS_B64': base64.b64encode(b'192.0.2.1 ' + (native / 'host.pub').read_bytes()).decode(),
+                      'PROXY_UPLOAD_REPORT': str(native / 'upload-wire-bytes')}
         def native_run(mode, extra=None, background=False):
             for path in [proxies, native_result, native_ready]:
                 path.unlink(missing_ok=True)
@@ -1544,12 +1557,14 @@ raise SystemExit(out['exits'][-1])
         assert out['socket'] == '0o700' and out['user'] == account.pw_name and out['exits'] == [0, 0] and out['status'] == 3, out
         assert all(out['clean']) and len(out['clean']) == 3, 'Master, proxy or delegated command kept the lock or binding'
         assert authentications() == (1, 1), 'Native commands did not reuse the one network authentication'
+        assert all(upload['exit']==0 and upload['exact'] and 0 < upload['wire'] < upload['bytes']//4 for upload in out['uploads']), out['uploads']
         assert counter.read_text() == 'run\n'
         records = [json.loads(line) for line in native_fd.read_text().splitlines()]
         assert {'ssh-master', 'ssh-control', 'ssh-session', 'grandchild'} <= {record['argv'][0] for record in records}, records
         assert all(record['fds'] == [] and not record['binding'] for record in records), records
         restored()
         print('Native SSH reuse: one authenticated master served admission and several delegated commands.')
+        print('Native SSH raw upload compression: '+json.dumps(out['uploads'],sort_keys=True))
         # Credential, pin, route and master failures stop before the delegated command, without replay.
         for name, extra, category in [
             ('wrong key', {'OPS_DEPLOY_SSH_KEY_B64': base64.b64encode((native / 'other-client').read_bytes()).decode()}, 'permission_denied'),
