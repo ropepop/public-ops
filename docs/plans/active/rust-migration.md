@@ -43,15 +43,16 @@ retired phone workloads or change working account/access identities.
 
 | Area | Accepted implementation | Remaining boundary |
 | --- | --- | --- |
-| Server applications | Ticket, Train, Kontrole and Housekeeper use Go; the private Kontrole analyzer, session and persistent lock remain separate. Current Kontrole publication/product journeys use Go and TypeScript and retain all 83 original assertions. | Deploy and verify the repaired public incident-location response. |
+| Server applications | Ticket, Train, Kontrole and Housekeeper use Go; the private Kontrole analyzer, session and persistent lock remain separate. Current Kontrole publication/product journeys use Go and TypeScript and retain all 83 original assertions. The repaired public location response passed deployed and signed-in browser checks. | Complete remaining provider delivery and timing evidence. |
 | Operations | Deployment validation, mirror, rollback, release/configuration tools, monitoring, reporting and Tiny VPN management use Go. Active-machine builds and guarded live releases/restorations passed. The host-mirror convenience check and both executable witnesses use Go. | Complete the adopted privileged and process-retention fixtures on native Linux. |
-| SDK services and databases | Ticket's private SDK sidecar and Tuvumā application use TypeScript. Operational logging, Tuvumā and Ticket databases passed retained-data TypeScript cutovers and rollback. Train's canonical database remains TypeScript. | Retire obsolete investigations only after retaining any useful behavior assertions. Historical Rust artifacts remain available for verified recovery. |
+| SDK services and databases | Ticket's private SDK sidecar and Tuvumā application use TypeScript. Operational logging, Tuvumā and Ticket databases passed retained-data TypeScript cutovers and rollback. Train's canonical database remains TypeScript; its obsolete Rust investigation is removed, retaining all-current-table storage/privacy checks in the existing journey. | Historical Rust artifacts remain available for verified recovery; finish remaining provider acceptance. |
 | Android | One Kotlin/Java runtime core and packaged Go root tools are installed with the existing signer. Ordinary APK builds require neither owned Rust/JNI nor the NDK. | Finish code-length, restoration and calibrated hardware acceptance before retiring the retained phone comparisons. |
 | Artifact flow | Selected components are built on the active machine and verified by the existing receiver in pinned reusable runtimes. Ticket's sidecar and Tuvumā use small file packages. Matching Linux builds reuse native outputs. | Complete matched provider results and reduce remaining cloud upload overhead. |
 
-The four-digit Ticket entry/result/acknowledgement/cleanup journey passed on the
-installed Go/JVM release. A separate eight-digit request failed its visual Submit
-guard and settled safely; it remains unresolved. Physical touch, emitted
+Four-digit and fresh eight-digit Ticket entry/result/acknowledgement/cleanup
+journeys passed on installed Go/JVM releases. An earlier eight-digit request
+failed its visual Submit guard and settled safely; its cause remains unproved,
+and the successful later sample does not erase it. Physical touch, emitted
 brightness and installed-iPhone appearance are separate acceptance boundaries.
 The 37 retained Android Rust/Cargo files and four comparison owners remain outside
 ordinary APK inputs until their own accepted disposition. Third-party Dropbear's

@@ -141,4 +141,3 @@ fixtures cover those authentication exchanges without touching live accounts.
 - [Rollback checklist](docs/rollback-checklist.md)
 - [Daily freshness](docs/daily-freshness-check.md)
 - [Missing schedule recovery](docs/missing-schedule-recovery.md)
-- [Historical Rust database compatibility investigation](spacetimedb-rust/README.md); the active database remains TypeScript.

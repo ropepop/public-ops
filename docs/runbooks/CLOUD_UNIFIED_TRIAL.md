@@ -8,6 +8,19 @@ This table preserves measured outcomes, including failures. Passing a source che
 
 ### Current portability checks and bounded repairs
 
+The obsolete Train Rust database investigation has been retired: nine files,
+60,845 bytes and 1,938 lines. Its unchanged schema parser and useful all-table
+storage/privacy assertions moved into the existing TypeScript operator journey.
+The single adopted `train` profile passed in 67.699130 seconds at
+07:42:15–07:43:23Z. All 37 current tables retained synthetic nested/scalar rows
+through canonical publication, real database restart and fixture restoration
+with deletion forbidden. The independent 11-public/26-private access policy
+passed, including the two notification tables absent from the obsolete snapshot.
+All original operator assertions remain, with 371 completed operator checks,
+123 runtime journeys and 214 browser cases. No runtime, live database or deployed
+service changed, so this retirement required no deployment. Rejected Rust error
+envelopes remain historical evidence rather than a current runtime dependency.
+
 The adopted source removes the final two owned C test producers and their unused
 host compiler provisioning. Existing process-retention and privileged-installation
 assertions are unchanged. The host-mirror convenience check also stops invoking
@@ -25,6 +38,8 @@ assertions; historical Rust comparisons remain optional.
 | Current Linux access-release fixture | Not measured | 1.047315 | Passed the conservative incomplete-process-scan retention branch; positive pruning unproved here |
 | Current Linux MeshCentral fixture attempt | Not measured | 0.134357 | Failed before its 22 cases: selected historical revision lacks a staged source file |
 | Signed diagnostic APK build | 12.119504 | Not measured | Passed; existing signer, version, 18 source assets, two Go helpers and 17 runtime asset rows verified |
+| Scoped signed APK deployment | 31.791051 | Not measured | Passed once, 07:32:49–07:33:21Z; install phase 6.827 s |
+| Fresh eight-digit phone owner / operational cleanup | 17.296 / 18.262 | Not measured | Successful exact result/frame acknowledgement and completed cleanup; separate overlapping clocks |
 | Documentation links | 0.281910 | Not measured | Passed; 43 local links in seven changed documents |
 | Repaired mirror convenience fixture | 25.033613 | Not measured | Private candidate; 160 unchanged comparisons and existing interruption/permission cases |
 | Current populated database publication/restart | 10.074353 | Not measured | Private candidate; 55 unchanged assertions and 41 HTTP journeys |
@@ -50,6 +65,18 @@ legacy tree `92f6435f518914a7273669164ef6898a156bf547`. All seven historical
 file reads pass. The ordinary history-preparation owner receives that immutable
 revision when absent. The full direct Linux fixture still needs its corrected
 run; the already-passing infrastructure profile is not repeated for this pin.
+The corrected direct run at 07:41:55–07:42:05Z failed in 9.223873 seconds at case
+18, `rollback-write-failure`; the first 17 cases completed, including the Go
+privilege witness, while the final four did not run. Its native helper is
+2,187,426 bytes, larger than the fixture's fixed 1 MiB filesystem before initial
+publication. That capacity cannot reach the intended later disk-full rollback
+boundary. Per-case temporary files were cleaned, so their exact intermediate
+bytes are unavailable; the public artifact size and source establish this limit.
+No automatic retry or production change was made.
+The adopted correction derives only this rollback-test mount's capacity from
+the old/new file sizes plus native allocation rounding. The separate 4 KiB
+early-write-failure case, actual fill-to-ENOSPC, failed-restore byte assertion and
+later recovery remain unchanged. Its corrected full native run is pending.
 
 The publication journey first failed in 39.595 seconds because the Go incident
 response dropped `sightingLocation`. Restoring its existing optional public field
@@ -63,9 +90,8 @@ actual adopted automation profile resolves the private Git-metadata limitation.
 Android now emits one private fixed-category diagnostic after a completed
 post-typing visual wait. It records no code, image or coordinates and changes no
 input, timing or Submit authority. Its existing classifier test and negative
-control passed. The eight-digit live failure remains unresolved until the signed
-release and a fresh guarded request identify the cause. No phone installation or
-physical action occurred during these source checks. These clocks are not a
+control passed. No phone installation or physical action occurred during the
+source checks. These clocks are not a
 matched cloud comparison or a completed deployment journey.
 
 The signed APK is 38,486,353 bytes, SHA256
@@ -73,7 +99,23 @@ The signed APK is 38,486,353 bytes, SHA256
 release `android-code-diagnostic-20261015T024526Z`, source `1b989a4d`.
 The existing automatic dirty flag is true solely because the unrelated unread
 `error.log` remains untracked; tracked source was clean before and after the
-build. Installation and the fresh eight-digit diagnosis remain pending.
+build. One scoped deployment then installed those exact bytes and preserved the
+production signer, all 17 runtime asset rows, both root-owned Go helpers,
+configuration and input/accessibility preferences. The absent notification
+listener grant remained absent. Our maintenance pause was resumed after the
+complete seven-count durable barrier and phone checkpoint/lock guards cleared.
+
+One new eight-digit request at 07:34:57.558Z succeeded. Its first ready observation
+at 07:35:12.336Z gives a 14.778-second observation bound, not an exact render clock.
+The private diagnostic reported two agreeing `value_ready` samples, with capture,
+completion, input target and Submit target all proved. Exact result/capture frames
+were acknowledged; `captureRequired` and `cleanupPending` cleared with
+`phone_visual_cleanup_complete`. The local result was closed once, pending work
+returned to zero, stream/controls were ready, browser errors were zero and Pixel
+mirror audit was clean. No registration or activation was submitted, and no
+digits, pixels or result images were retained. This successful sample does not
+explain or erase the earlier failed eight-digit request; admission logic was not
+changed. Physical iPhone appearance and calibrated hardware remain separate.
 
 ### Current Kontrole location repair release
 
@@ -99,9 +141,15 @@ certificate, Tailscale and policy projections stayed unchanged. Selected service
 are healthy with zero restarts. Private analyzer authorization and its persistent
 lock survived; its existing atomic session refresh changed file bytes/inode, so
 session byte equality is not claimed. Natural collection returned zero messages;
-model processing and Telegram delivery were not forced. Signed-in Brave map and
-detail acceptance remains pending. A direct Mac Python public request received
-HTTP 403 and was not retried or bypassed; existing server acceptance passed.
+model processing and Telegram delivery were not forced. Signed-in Brave map,
+feed, detail, Show on map and reload passed at 07:38–07:41Z with Arrow mounted
+and zero new browser errors. Its real list/detail returned HTTP 200 with seven
+public incidents and two public positions; a selected position agreed exactly
+between list/detail and private raw fields remained absent. The natural live
+pointer advanced from 07:40:19 to 07:40:55Z. Existing sign-in controls remained;
+only the task-created same-profile tab was closed. An earlier direct Mac Python
+request received HTTP 403 and was not retried or bypassed; the signed-in browser
+and ordinary server checks provide their own successful evidence.
 
 ### Kontrole Go and Tuvumā file-package release
 
@@ -407,8 +455,10 @@ The phone-owner duration was 18.246 seconds; its operational cleanup event was
 the first UI result observation was at most 20.960 seconds, an observation bound
 rather than exact display latency. Installed APK/helpers remained byte-identical,
 the cleanup checkpoint cleared, protection released and the original fresh ticket
-was ready after local dismissal. This proves ordinary live Go entry/result/cleanup,
-not the failed eight-digit boundary, physical brightness or the full 2–8 range.
+was ready after local dismissal. That earlier sample proves ordinary live Go
+entry/result/cleanup; it alone does not cover the failed eight-digit boundary,
+physical brightness or the full 2–8 range. The later successful eight-digit
+request is recorded above.
 No software update, registration, instrumentation or uncertain replay occurred.
 
 The fresh read-only Codex diagnostic at 00:32:42Z found a running, connected

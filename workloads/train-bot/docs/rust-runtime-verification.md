@@ -28,7 +28,13 @@ cookies, settings, routes and separate users. Partial import abort, mutation
 acknowledgement uncertainty, committed-write drain, held publisher lock,
 malformed feed, owned child interruption and final quiet remain explicit.
 `operator-test` covers actual sync/profile/ticket flags, private files, populated
-storage, exact effects and failure/retry contracts. A killed operator's pending
+storage, exact effects and failure/retry contracts. Its existing disposable
+database also retains synthetic rows in every current table through canonical
+TypeScript publication, server restart and fixture restoration with deletion
+disabled, and checks every table's anonymous SQL boundary. The seed includes
+nested optional records, arrays, Unicode, maximum u32 and a large u64; its
+scheduled job is one day ahead and must never execute during this bounded check.
+A killed operator's pending
 import may require explicit abort; automatic cleanup is not assumed.
 `bot-test` asserts current menu/check-in/report/settings/provider/cancellation
 outcomes; bare old-language equality is not an ordinary gate.
@@ -78,9 +84,9 @@ advance the calendar date before choosing that origin.
   candidate receipt did not record separate deployed acceptance. Verify release
   ancestry and the affected behavior before treating that historical gap as
   closed; do not infer deployment from a local test.
-- The [Rust database fixture](../spacetimedb-rust/README.md) records the historical
-  String procedure error blocker. The active database remains TypeScript; its
-  current disposable journeys above own ordinary acceptance.
+- The active database remains TypeScript. The retired Rust investigation and
+  its String procedure error blocker remain recoverable from Git; current real
+  notification transactions retain the HTTP 500 domain-error contract.
 
 Dated migration logs, measurements and exact old release identities are
 recoverable from Git; they are not requirements to repeat every historical test
