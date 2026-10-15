@@ -137,6 +137,155 @@ def preferences():
     return {'async_io_threads':2,'checking_memory_use':8,'connection_speed':10,'disk_io_type':3,'disk_io_read_mode':0,'disk_io_write_mode':0,'disk_queue_size':1048576,'file_pool_size':32,'hashing_threads':1,'max_active_checking_torrents':1,'max_concurrent_http_announces':10,'max_connec':80,'max_connec_per_torrent':20,'max_uploads':12,'max_uploads_per_torrent':4,'queueing_enabled':False,'request_queue_size':50,'save_resume_data_interval':1,'send_buffer_low_watermark':16,'send_buffer_watermark':128,'send_buffer_watermark_factor':25,'socket_receive_buffer_size':65536,'socket_send_buffer_size':65536,'torrent_stop_condition':'MetadataReceived','bypass_local_auth':True,'bypass_auth_subnet_whitelist_enabled':True,'web_ui_reverse_proxy_enabled':True,'web_ui_reverse_proxies_list':'192.0.2.1','web_ui_domain_list':HOST+';localhost;127.0.0.1;qbittorrent','alternative_webui_enabled':True,'alternative_webui_path':'/vuetorrent','web_ui_port':24680,'web_ui_clickjacking_protection_enabled':True,'web_ui_csrf_protection_enabled':True,'web_ui_secure_cookie_enabled':True,'web_ui_host_header_validation_enabled':True,'web_ui_upnp':False,'use_https':False,'listen_port':45123,'temp_path_enabled':True,'max_ratio_enabled':False,'max_ratio_act':0,'max_seeding_time_enabled':False,'max_inactive_seeding_time_enabled':False,
             'save_path':'/downloads/','temp_path':'/downloads/.incomplete///','bypass_auth_subnet_whitelist':'127.0.0.1/32,::1/128,192.0.2.1/28,192.0.2.1/10,2001:db8::1/48','unmanaged':'preserve'}
 
+def ticket_workload_checks(root, native, candidate_deploy, full=True, deadline=False):
+    # Fake transports supply response bytes; the actual CLI owns every decision.
+    import sys
+    fixture=root.resolve()/"ticket fixture's paths";fixture.mkdir()
+    commands=fixture/'commands';commands.mkdir()
+    release=fixture/'release';app=release/'workloads/ticket-remote/internal/web/static/app.js';app.parent.mkdir(parents=True)
+    environment=fixture/'private.env';active=fixture/'active.json';binary=fixture/'running-program';events=fixture/'events.jsonl';state=fixture/'responses.json'
+    required=['control_code_request','requestControlCode','--ticket-viewport-height','touch-action: pan-y','VideoDecoder','EncodedVideoChunk','tsf3']
+    forbidden=['claim-dialog','confirmClaim','mozBrightness','AmbientLightSensor','screen.brightness','setBrightness','ticket_remote_spacetime_token','ticket_remote_pkce',"send({ type: 'tap', x: options.tap.x","snapTarget: 'control_code_button'","type: 'quick_claim_tap'",'runControlMutation','claimControl()','releaseControl(','revokeControl(','inputQueueLimit = 30','inputDrainDelayMs = 35','generate_control_code','navigator.wakeLock.request','requestFullscreen','toolbarCollapseAnchorPx','gesturechange','dblclick']
+    web_forbidden=['RTCPeerConnection','webrtc_ice_config','webrtcVideo','iceTransportPolicy','Savieno WebRTC video','TURN','legacy_frame_in_tsf2_stream',"version: 'legacy'",'configuredFrameEnvelope',"|| 'legacy'"]
+    driver='#!'+sys.executable+'\n'+r'''
+import json,os,pathlib,sys
+root=pathlib.Path(__file__).resolve().parent.parent
+state=json.loads((root/'responses.json').read_text());args=sys.argv[1:];name=pathlib.Path(sys.argv[0]).name
+with (root/'events.jsonl').open('a') as output: output.write(json.dumps([name,args,os.environ.get('COMPOSE_PROFILES')])+'\n')
+services=['ticket_phone_bridge','ticket_remote_spacetime_sidecar','ticket_remote','ticket_remote_tunnel']+(['ticket_hdr_transformer'] if state.get('hdr') else [])
+if name=='docker':
+    if args[:1]==['compose']:
+        assert args[1:7]==['--project-name','example.invalid','--env-file',str(root/'release/release.env'),'-f',str(root/'release/infra/example.invalid/docker/compose.yml')],args
+        args=args[7:]
+        if args==['config','--services']:
+            if state.get('discovery_fail'): print('synthetic-private-never-print');sys.exit(2)
+            print('\n'.join(services))
+        elif args==['ps','--services','--status','running']:
+            if state.get('running_error'): sys.exit(2)
+            print('\n'.join(services))
+        elif args==['ps'] or args[:2]==['logs','--tail=80']: print('bounded synthetic diagnostic')
+        elif args[:4]==['exec','-T','ticket_remote','cat']:
+            assert args[4:]==['/usr/local/bin/ticket-remote']
+            if state.get('cat_fail'): sys.exit(2)
+            sys.stdout.buffer.write((root/'running-program').read_bytes())
+        elif args[:2]==['exec','-T'] and args[3:5]==['sh','-lc']:
+            script=args[5]
+            if state.get('retry_secrets') and '/run/secrets/ticket-remote' in script:
+                calls=[json.loads(line) for line in (root/'events.jsonl').read_text().splitlines()]
+                if sum('/run/secrets/ticket-remote' in str(row[1]) for row in calls)==1: sys.exit(2)
+            if '/api/v1/control-code/' in script:
+                route='request' if '/control-code/request' in script else 'close'
+                print(state.get('retired_'+route,'410'))
+            else: print('synthetic-private-never-print')
+        else: raise AssertionError(args)
+    elif args[:2]==['ps','-aq']:
+        assert args[2:]==['--filter','label=com.docker.compose.project=example.invalid','--filter','label=com.docker.compose.service=ticket_hdr_transformer']
+        if state.get('orphan_hdr'): print('old-hdr-container')
+    else: raise AssertionError(args)
+elif name=='curl':
+    url=args[-1]
+    if '-fsSI' in args: print('HTTP/2 200\nStrict-Transport-Security: x\nContent-Security-Policy: x\nX-Frame-Options: x\nX-Content-Type-Options: x\n')
+    elif url.endswith('/.well-known/openid-configuration'): print('{"issuer":"https://train.fixture.invalid/oidc","jwks_uri":"https://train.fixture.invalid/oidc/jwks.json"}')
+    elif url.endswith('/jwks.json'): print('{"keys":[]}')
+    elif url=='http://ticket.fixture.invalid/': print(state.get('redirect','308 https://ticket.fixture.invalid/'))
+    elif url=='https://ticket.fixture.invalid/': print(state.get('login','302'))
+    else: raise AssertionError(args)
+else: raise AssertionError(name)
+'''
+    for name in ['docker','curl']:
+        path=commands/name;path.write_text(driver);path.chmod(0o755)
+    env=dict(os.environ,PATH=str(commands)+os.pathsep+os.environ['PATH'])
+    env.pop('COMPOSE_PROFILES',None)
+    count=0
+    def run(case, responses=None, program=None, browser=b'current browser\n', accepted=True, preview='0', missing_browser=False, backend='spacetime', mode='spacetime', active_value='{"backendId":"pixel"}'):
+        nonlocal count
+        state.write_text(json.dumps(responses or {}));events.write_text('')
+        binary.write_bytes(b'\x00'.join(p.encode() for p in required) if program is None else program)
+        app.unlink(missing_ok=True)
+        if not missing_browser: app.write_bytes(browser)
+        environment.write_text('TICKET_REMOTE_STATE_BACKEND=wrong\nTICKET_REMOTE_STATE_BACKEND='+backend+'\nTICKET_REMOTE_AUTH_MODE='+mode+'\nTICKET_REMOTE_SPACETIME_AUTH_CLIENT_ID=synthetic\nTICKET_REMOTE_SESSION_SIGNING_KEY=synthetic-private-never-print\nTICKET_REMOTE_SESSION_SIGNING_KEY=\nTICKET_REMOTE_CF_ACCESS_TEAM_DOMAIN=synthetic-private-never-print\nTICKET_REMOTE_CF_ACCESS_AUDIENCE=synthetic\nTICKET_REMOTE_SPACETIME_OIDC_ISSUER=https://train.fixture.invalid/oidc\n')
+        active.unlink(missing_ok=True)
+        if active_value is not None: active.write_text(active_value)
+        argv=[str(native),'ticket-workload',str(release),str(environment),str(active),'19400','ticket.fixture.invalid','train.fixture.invalid',preview]
+        tick=time.monotonic()
+        result=subprocess.run(argv,capture_output=True,env=env,timeout=110 if mode=='dev' else 15)
+        elapsed=time.monotonic()-tick
+        rows=[json.loads(line) for line in events.read_text().splitlines()]
+        assert (result.returncode==0)==accepted,(case,result.stderr,result.stdout)
+        assert b'synthetic-private-never-print' not in result.stdout+result.stderr,(case,'private transport output escaped')
+        if (responses or {}).get('discovery_fail'):
+            assert len(rows)==3 and rows[0][1][-2:]==['config','--services'] and all(row[1][-1] in ['ps','ticket_remote'] for row in rows[1:]),(case,rows)
+        else:
+            assert len([row for row in rows if row[1][-4:]==['ps','--services','--status','running']])==(1 if (responses or {}).get('running_error') else 2),(case,'running gate lost final fresh check')
+            reads=[row for row in rows if row[1][-2:]==['cat','/usr/local/bin/ticket-remote']]
+            assert len(reads)==(0 if missing_browser else 1),(case,reads)
+            if preview=='1': assert rows[0][2] is None and all(row[2]=='tuvuma-preview' for row in rows[1:])
+            hdr_exec=[row for row in rows if row[0]=='docker' and row[1][7:10]==['exec','-T','ticket_hdr_transformer']]
+            hdr_retirement=[row for row in rows if row[0]=='docker' and row[1][:2]==['ps','-aq']]
+            assert len(hdr_exec)==int(bool((responses or {}).get('hdr'))) and len(hdr_retirement)==int(not (responses or {}).get('hdr')),(case,'HDR rollback branch missing')
+        if (responses or {}).get('orphan_hdr'):
+            assert b'Validation failed: retired Ticket HDR transformer is absent' in result.stderr
+            assert b'Validate: ticket-remote stale viewer code absent' in result.stdout and any(row[0]=='curl' for row in rows),(case,'ordinary failure stopped later probes')
+            assert any(row[1][-3:]==['logs','--tail=80','ticket_remote'] for row in rows),(case,'diagnostics missing')
+        if (responses or {}).get('retry_secrets'):
+            assert 5<=elapsed<15 and sum('/run/secrets/ticket-remote' in str(row[1]) for row in rows)==2,(case,'healthy-after-retry cadence',elapsed)
+        if mode=='dev':
+            assert 90<=elapsed<105 and b'Validation failed: ticket-remote auth configured' in result.stderr
+            assert b'Validate: ticket-remote stale viewer code absent' in result.stdout,(case,'timeout stopped later probes')
+        if backend=='spacetimedb':
+            assert not any(row[0]=='curl' and '/oidc/' in row[1][-1] for row in rows),(case,'legacy backend exemption changed')
+        count+=1
+        return rows,result
+    run('healthy')
+    run('historical-HDR',{'hdr':True})
+    run('preview',preview='1')
+    run('discovery-stops',{'discovery_fail':True},accepted=False)
+    run('ordinary-failure-continues',{'orphan_hdr':True},accepted=False)
+    run('running-read-error-continues',{'running_error':True},accepted=False)
+    run('binary-read-error',{'cat_fail':True},accepted=False)
+    run('missing-browser',missing_browser=True,accepted=False)
+    if full:
+        run('healthy-after-retry',{'retry_secrets':True})
+        for backend in ['', 'spacetimedb']: run('backend-'+backend,backend=backend)
+        for mode in ['', 'spacetimeauth', 'oidc', 'cloudflare', 'cloudflare-access', 'cf-access']: run('auth-'+mode,mode=mode)
+        for value in [None,'{}','{"backendId":""}']: run('default-pixel-'+str(value),active_value=value)
+        run('public-200-and-301',{'login':'200','redirect':'301 https://ticket.fixture.invalid/path'})
+        for index,marker in enumerate(forbidden): run('forbidden-'+str(index),program=b'\x00'.join(p.encode() for p in required)+b'\x00'+marker.encode(),accepted=False)
+        for index,marker in enumerate(required): run('missing-required-'+str(index),program=b'\x00'.join(p.encode() for p in required if p!=marker),accepted=False)
+        for index,marker in enumerate(web_forbidden): run('web-forbidden-'+str(index),browser=b'current\x00'+marker.encode(),accepted=False)
+        run('overlapping-required',program=b'control_code_requestControlCode\x00'+b'\x00'.join(p.encode() for p in required[2:]))
+        run('near-forbidden',program=b'\x00'.join(p.encode() for p in required)+b'\x00screenXbrightness')
+        run('retired-request-rejected',{'retired_request':'200'},accepted=False)
+        run('retired-close-rejected',{'retired_close':'409'},accepted=False)
+    if deadline:
+        run('auth-deadline-continues',mode='dev',accepted=False)
+    if candidate_deploy:
+        source=candidate_deploy.read_text()
+        functions=[]
+        for name in ['shell_quote','validate_remote_ticket_remote_workload_health']:
+            found=re.search(r'^'+name+r'\(\) \{\n.*?(?=^[A-Za-z_][A-Za-z0-9_]*\(\) \{|\Z)',source,re.M|re.S)
+            assert found,name
+            functions.append(found.group())
+        capture=fixture/'native-command'
+        for failure in ['0','42']:
+            driver=fixture/'caller.sh'
+            driver.write_text('set -eu\n'+'\n'.join(functions)+'''
+REMOTE_VALIDATION_FAILED=0
+calls=0
+remote_root_shell() { calls=$((calls+1)); printf '%s' "$1" > "$CAPTURE"; return "$FIXTURE_EXIT"; }
+mark_remote_validation_failed() { REMOTE_VALIDATION_FAILED=1; }
+status=0
+validate_remote_ticket_remote_workload_health "$RELEASE" || status=$?
+printf '%s %s %s\n' "$status" "$REMOTE_VALIDATION_FAILED" "$calls"
+''')
+            caller_env=dict(env,DEPLOYMENT_VALIDATE_REMOTE_TOOL=str(native),CAPTURE=str(capture),FIXTURE_EXIT=failure,RELEASE=str(release),ARBUZAS_TICKET_REMOTE_PORT='19400',ARBUZAS_TICKET_REMOTE_HOSTNAME='ticket.fixture.invalid',ARBUZAS_TRAIN_BOT_HOSTNAME='train.fixture.invalid',VALIDATE_TUVUMA='1')
+            result=subprocess.run(['bash',str(driver)],capture_output=True,env=caller_env,timeout=5)
+            assert result.returncode==0 and result.stdout==(b'0 0 1\n' if failure=='0' else b'1 1 1\n'),result
+            parsed=subprocess.run(['bash','-euo','pipefail','-c',"printf '%s\\0' "+capture.read_text().strip()],capture_output=True,env=caller_env,timeout=5)
+            assert parsed.returncode==0 and parsed.stdout.split(b'\0')==[value.encode() for value in [str(native),'ticket-workload',str(release),'/etc/example.invalid/env/ticket-remote.env','/srv/example.invalid/ticket-remote/state/active-phone-backend.json','19400','ticket.fixture.invalid','train.fixture.invalid','1','']],parsed
+            count+=1
+    return count
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--native', type=Path, required=True)
@@ -149,7 +298,7 @@ def main():
         root = Path(temporary)
         oracle = frozen_oracles(root, source)
         env = dict(os.environ, EXPECTED_RELEASE_ID='fixture-r1', EXPECTED_RELEASE_SOURCE_COMMIT='01234567', EXPECTED_RELEASE_SOURCE_DIRTY='clean', EXPECTED_RELEASE_SOURCE_SHA256='a'*64)
-        checks = 0
+        checks = ticket_workload_checks(root,args.native.resolve(),args.candidate_deploy) if args.candidate_deploy else 0
         def compare(command, values, suffix=(), success=None, current_contract=False):
             nonlocal checks
             paths=[]

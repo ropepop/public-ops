@@ -5982,131 +5982,15 @@ validate_remote_tuvuma_workload_health() {
 
 validate_remote_ticket_remote_workload_health() {
   local remote_release_dir="$1"
-  local ticket_hdr_declared=0
-  local ticket_declared_services=''
-  local ticket_sidecar_health="if command -v node >/dev/null; then node -e 'fetch(\"http://127.0.0.1:9346/healthz\",{signal:AbortSignal.timeout(8000),redirect:\"manual\"}).then(r=>{if(!r.ok)throw Error();return r.json()}).then(b=>{if(b.status!==\"ok\")throw Error()}).catch(()=>process.exit(1))'; else curl -fsS http://127.0.0.1:9346/healthz | grep -F '\"status\":\"ok\"' >/dev/null; fi"
-  local ticket_required_services=(ticket_phone_bridge ticket_remote_spacetime_sidecar ticket_remote ticket_remote_tunnel)
-
-  if ! ticket_declared_services="$(remote_root_shell "
-    docker compose --project-name example.invalid \
-      --env-file '${remote_release_dir}/release.env' \
-      -f '${remote_release_dir}/infra/example.invalid/docker/compose.yml' \
-      config --services
-  ")"; then
-    log "Validation failed: Ticket Compose service discovery"
+  if ! remote_root_shell "
+    $(shell_quote "${DEPLOYMENT_VALIDATE_REMOTE_TOOL}") ticket-workload $(shell_quote "${remote_release_dir}") \
+      '/etc/example.invalid/env/ticket-remote.env' '/srv/example.invalid/ticket-remote/state/active-phone-backend.json' \
+      $(shell_quote "${ARBUZAS_TICKET_REMOTE_PORT}") $(shell_quote "${ARBUZAS_TICKET_REMOTE_HOSTNAME}") \
+      $(shell_quote "${ARBUZAS_TRAIN_BOT_HOSTNAME}") $(shell_quote "${VALIDATE_TUVUMA}")
+  "; then
     mark_remote_validation_failed
-    collect_remote_validation_diagnostics "${remote_release_dir}" ticket_remote
     return 1
   fi
-  if printf '%s\n' "${ticket_declared_services}" | grep -Fxq ticket_hdr_transformer; then
-    ticket_hdr_declared=1
-    ticket_required_services+=(ticket_hdr_transformer)
-  fi
-
-  validate_remote_running_services "${remote_release_dir}" "expected services running" "${ticket_required_services[@]}"
-  validate_remote_probe "${remote_release_dir}" "ticket-phone-bridge local health" \
-    "wait_until_ok compose exec -T ticket_phone_bridge sh -lc '/usr/local/bin/ticket-phone-bridge-health >/dev/null 2>/dev/null'" \
-    "${ticket_required_services[@]}"
-  validate_remote_probe "${remote_release_dir}" "ticket-remote direct bridge health" \
-    "wait_until_ok compose exec -T ticket_remote sh -lc 'if command -v curl >/dev/null; then curl -fsS http://ticket_phone_bridge:9388/api/v1/health >/dev/null; else wget -q -T 8 -O /dev/null http://ticket_phone_bridge:9388/api/v1/health; fi'" \
-    ticket_phone_bridge ticket_remote
-  validate_remote_probe "${remote_release_dir}" "ticket-remote Spacetime sidecar health" \
-    "wait_until_ok compose exec -T ticket_remote_spacetime_sidecar sh -lc $(shell_quote "${ticket_sidecar_health}")" \
-    ticket_remote_spacetime_sidecar ticket_remote
-  if (( ticket_hdr_declared == 1 )); then
-    validate_remote_probe "${remote_release_dir}" "ticket HDR transformer health" \
-      "wait_until_ok compose exec -T ticket_hdr_transformer sh -lc 'curl -fsS http://127.0.0.1:9352/healthz | grep -F \"\\\"output\\\":\\\"jpeg-iso-21496-gainmap\\\"\" >/dev/null'" \
-      ticket_hdr_transformer ticket_remote
-  else
-    validate_remote_host_probe "${remote_release_dir}" "retired Ticket HDR transformer is absent" \
-      "test -z \"\$(docker ps -aq --filter 'label=com.docker.compose.project=example.invalid' --filter 'label=com.docker.compose.service=ticket_hdr_transformer')\"" \
-      ticket_remote
-  fi
-  validate_remote_probe "${remote_release_dir}" "ticket-remote local health" \
-    "wait_until_ok compose exec -T ticket_remote sh -lc 'if command -v curl >/dev/null; then curl -fsS http://127.0.0.1:${ARBUZAS_TICKET_REMOTE_PORT}/api/v1/livez >/dev/null; else wget -q -T 8 -O /dev/null http://127.0.0.1:${ARBUZAS_TICKET_REMOTE_PORT}/api/v1/livez; fi'" \
-    "${ticket_required_services[@]}"
-  validate_remote_probe "${remote_release_dir}" "ticket-remote production state backend" \
-    "ticket_state_backend_ok() {
-      file_backend=\$(sed -n 's/^TICKET_REMOTE_STATE_BACKEND=//p' /etc/example.invalid/env/ticket-remote.env | tail -1)
-      case \"\${file_backend}\" in ''|spacetime|spacetimedb) ;; *) return 1 ;; esac
-      compose exec -T ticket_remote sh -lc 'test \"\${TICKET_REMOTE_PRODUCTION}\" = true && case \"\${TICKET_REMOTE_STATE_BACKEND}\" in spacetime|spacetimedb) exit 0 ;; *) exit 1 ;; esac'
-    }; wait_until_ok ticket_state_backend_ok" \
-    ticket_remote
-  validate_remote_probe "${remote_release_dir}" "ticket-remote public container secrets scoped" \
-    "wait_until_ok compose exec -T ticket_remote sh -lc 'test ! -e /root/.android/adbkey && test ! -e /root/.android/adbkey.pub && test ! -e /root/.android/adb_known_hosts.pb && test ! -d /etc/example.invalid/secrets && test -d /run/secrets/ticket-remote'" \
-    ticket_remote
-  validate_remote_probe "${remote_release_dir}" "ticket-remote active configured backend" \
-    "active_configured_backend_ok() {
-      active=\$(sed -n 's/.*\"backendId\"[[:space:]]*:[[:space:]]*\"\\([^\"]*\\)\".*/\\1/p' /srv/example.invalid/ticket-remote/state/active-phone-backend.json 2>/dev/null | head -1)
-      if [[ -z \"\${active}\" ]]; then
-        active=pixel
-      fi
-      [[ \"\${active}\" = pixel ]] || return 1
-      compose exec -T ticket_remote sh -lc 'test \"\${TICKET_REMOTE_PHONE_BACKEND_ID}\" = pixel && test \"\${TICKET_REMOTE_PHONE_BASE_URL}\" = \"http://ticket_phone_bridge:9388\" && { if command -v curl >/dev/null; then curl -fsS http://127.0.0.1:${ARBUZAS_TICKET_REMOTE_PORT}/api/v1/livez >/dev/null; else wget -q -T 8 -O /dev/null http://127.0.0.1:${ARBUZAS_TICKET_REMOTE_PORT}/api/v1/livez; fi; }'
-    }
-    wait_until_ok active_configured_backend_ok" \
-    "${ticket_required_services[@]}"
-  validate_remote_probe "${remote_release_dir}" "ticket-remote public login shell" \
-    "wait_until_ok sh -lc 'code=\$(curl -sS -o /dev/null -w \"%{http_code}\" https://${ARBUZAS_TICKET_REMOTE_HOSTNAME}/ 2>/dev/null || true); case \"\${code}\" in 200|302) exit 0 ;; *) exit 1 ;; esac'" \
-    "${ticket_required_services[@]}"
-  validate_remote_probe "${remote_release_dir}" "ticket-remote public HTTP redirects to HTTPS" \
-    "wait_until_ok sh -lc 'result=\$(curl -sS -o /dev/null -w \"%{http_code} %{redirect_url}\" http://${ARBUZAS_TICKET_REMOTE_HOSTNAME}/ 2>/dev/null || true); case \"\${result}\" in \"301 https://${ARBUZAS_TICKET_REMOTE_HOSTNAME}/\"*|\"308 https://${ARBUZAS_TICKET_REMOTE_HOSTNAME}/\"*) exit 0 ;; *) printf \"%s\\n\" \"\${result}\" >&2; exit 1 ;; esac'" \
-    ticket_remote ticket_remote_tunnel
-  validate_remote_probe "${remote_release_dir}" "ticket-remote public safety headers" \
-    "wait_until_ok sh -lc 'headers=\$(curl -fsSI https://${ARBUZAS_TICKET_REMOTE_HOSTNAME}/ 2>/dev/null | tr -d \"\\r\"); printf \"%s\\n\" \"\${headers}\" | grep -Fi \"strict-transport-security:\" >/dev/null && printf \"%s\\n\" \"\${headers}\" | grep -Fi \"content-security-policy:\" >/dev/null && printf \"%s\\n\" \"\${headers}\" | grep -Fi \"x-frame-options:\" >/dev/null && printf \"%s\\n\" \"\${headers}\" | grep -Fi \"x-content-type-options:\" >/dev/null'" \
-    ticket_remote ticket_remote_tunnel
-  validate_remote_probe "${remote_release_dir}" "ticket-remote auth configured" \
-    "auth_configured_ok() { mode=\$(sed -n 's/^TICKET_REMOTE_AUTH_MODE=//p' /etc/example.invalid/env/ticket-remote.env | tail -1); case \"\${mode}\" in ''|spacetime|spacetimeauth|oidc) grep -Eq '^TICKET_REMOTE_SPACETIME_AUTH_CLIENT_ID=.+' /etc/example.invalid/env/ticket-remote.env && grep -Eq '^TICKET_REMOTE_SESSION_SIGNING_KEY=.+' /etc/example.invalid/env/ticket-remote.env ;; cloudflare|cloudflare-access|cf-access) grep -Eq '^TICKET_REMOTE_CF_ACCESS_TEAM_DOMAIN=.+' /etc/example.invalid/env/ticket-remote.env && grep -Eq '^TICKET_REMOTE_CF_ACCESS_AUDIENCE=.+' /etc/example.invalid/env/ticket-remote.env ;; dev|development|none) return 1 ;; *) return 1 ;; esac; }; wait_until_ok auth_configured_ok" \
-    ticket_remote
-  validate_remote_probe "${remote_release_dir}" "ticket-remote runtime OIDC issuer" \
-    "runtime_oidc_ok() {
-      backend=\$(sed -n 's/^TICKET_REMOTE_STATE_BACKEND=//p' /etc/example.invalid/env/ticket-remote.env | tail -1)
-      case \"\${backend}\" in
-        ''|spacetime) ;;
-        *) return 0 ;;
-      esac
-      expected='https://${ARBUZAS_TRAIN_BOT_HOSTNAME}/oidc'
-      issuer=\$(sed -n 's/^TICKET_REMOTE_SPACETIME_OIDC_ISSUER=//p' /etc/example.invalid/env/ticket-remote.env | tail -1)
-      [[ \"\${issuer}\" = \"\${expected}\" ]] || return 1
-      body=\$(curl -fsS \"\${issuer}/.well-known/openid-configuration\") || return 1
-      printf %s \"\${body}\" | grep -F \"\\\"issuer\\\":\\\"\${expected}\\\"\" >/dev/null || return 1
-      printf %s \"\${body}\" | grep -F \"\\\"jwks_uri\\\":\\\"\${expected}/jwks.json\\\"\" >/dev/null || return 1
-      jwks=\$(curl -fsS \"\${expected}/jwks.json\") || return 1
-      printf %s \"\${jwks}\" | grep -F '\"keys\"' >/dev/null
-    }; wait_until_ok runtime_oidc_ok" \
-    ticket_remote
-  # Local UI preferences are allowed; retired auth-token keys remain forbidden.
-  validate_remote_probe "${remote_release_dir}" "ticket-remote stale viewer code absent" \
-    "compose exec -T ticket_remote sh -lc 'set -e
-      binary=/usr/local/bin/ticket-remote
-      app_js=\$(mktemp)
-      trap \"rm -f \\\"\${app_js}\\\"\" EXIT
-      cat > \"\${app_js}\"
-      test -s \"\${app_js}\"
-      forbidden_status=0
-      grep -aqF -e \"claim-dialog\" -e \"confirmClaim\" -e \"mozBrightness\" -e \"AmbientLightSensor\" -e \"screen.brightness\" -e \"setBrightness\" -e \"ticket_remote_spacetime_token\" -e \"ticket_remote_pkce\" -e \"send({ type: '\\''tap'\\'', x: options.tap.x\" -e \"snapTarget: '\\''control_code_button'\\''\" -e \"type: '\\''quick_claim_tap'\\''\" -e \"runControlMutation\" -e \"claimControl()\" -e \"releaseControl(\" -e \"revokeControl(\" -e \"inputQueueLimit = 30\" -e \"inputDrainDelayMs = 35\" -e \"generate_control_code\" -e \"navigator.wakeLock.request\" -e \"requestFullscreen\" -e \"toolbarCollapseAnchorPx\" -e \"gesturechange\" -e \"dblclick\" \"\${binary}\" >/dev/null || forbidden_status=\$?
-      test \"\${forbidden_status}\" -eq 1
-      grep -aqF -e \"RTCPeerConnection\" -e \"webrtc_ice_config\" -e \"webrtcVideo\" -e \"iceTransportPolicy\" -e \"Savieno WebRTC video\" -e \"TURN\" -e \"legacy_frame_in_tsf2_stream\" -e \"version: '\\''legacy'\\''\" -e \"configuredFrameEnvelope\" -e \"|| '\\''legacy'\\''\" \"\${app_js}\" >/dev/null && exit 1
-      # Compilers may lower these literal comparisons into machine instructions.
-      # Prove the retired HTTP contract instead of searching executable bytes.
-      for retired_route in request close; do
-        if command -v curl >/dev/null; then
-          status=\$(curl -sS -o /dev/null -w \"%{http_code}\" -X POST \"http://127.0.0.1:9338/api/v1/control-code/\${retired_route}\")
-        else
-          headers=\$(wget -S -O /dev/null --post-data=\"\" \"http://127.0.0.1:9338/api/v1/control-code/\${retired_route}\" 2>&1) || true
-          status=\$(printf \"%s\\n\" \"\${headers}\" | sed -n \"s/^[[:space:]]*HTTP\\/[^ ]*[[:space:]]\\([0-9][0-9][0-9]\\).*/\\1/p\" | tail -1)
-        fi
-        test \"\${status}\" = 410
-      done
-      grep -aqF \"control_code_request\" \"\${binary}\" >/dev/null
-      grep -aqF \"requestControlCode\" \"\${binary}\" >/dev/null
-      grep -aqF -- \"--ticket-viewport-height\" \"\${binary}\" >/dev/null
-      grep -aqF \"touch-action: pan-y\" \"\${binary}\" >/dev/null
-      grep -aqF \"VideoDecoder\" \"\${binary}\" >/dev/null
-      grep -aqF \"EncodedVideoChunk\" \"\${binary}\" >/dev/null
-      grep -aqF \"tsf3\" \"\${binary}\" >/dev/null
-    ' < '${remote_release_dir}/workloads/ticket-remote/internal/web/static/app.js'" \
-    ticket_remote
 }
 
 validate_remote_selected_smoke_health() {

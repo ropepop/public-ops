@@ -1938,58 +1938,17 @@ required_snippets = [
     "--out '${remote_release_dir}/generated/cloudflared/satiksme-bot.yml'",
     "--out '${remote_release_dir}/generated/cloudflared/ticket-remote.yml'",
     '"${DEPLOYMENT_VALIDATE_LOCAL_TOOL}" service-plan',
-    "local ticket_required_services=(ticket_phone_bridge ticket_remote_spacetime_sidecar ticket_remote ticket_remote_tunnel)",
-    "ticket-remote Spacetime sidecar health",
-    "ticket_remote_spacetime_sidecar",
-    "ticket-phone-bridge local health",
-    "ticket-remote direct bridge health",
-    "/usr/local/bin/ticket-phone-bridge-health",
+    "ticket-workload",
     "VALIDATE_TICKET_PHONE_BRIDGE",
     "validate_remote_ticket_phone_bridge_workload_health",
     "TICKET_REMOTE_PHONE_BASE_URL",
     "http://ticket_phone_bridge:9388",
-    "ticket-remote stale viewer code absent",
     "ARBUZAS_TICKET_REMOTE_AUTH_MODE=${ARBUZAS_TICKET_REMOTE_AUTH_MODE:-spacetime}",
     "ARBUZAS_TICKET_REMOTE_CF_ACCESS_TEAM_DOMAIN=${ARBUZAS_TICKET_REMOTE_CF_ACCESS_TEAM_DOMAIN:-}",
     "ARBUZAS_TICKET_REMOTE_CF_ACCESS_AUDIENCE=${ARBUZAS_TICKET_REMOTE_CF_ACCESS_AUDIENCE:-}",
     "TICKET_REMOTE_SPACETIME_AUTH_CLIENT_ID",
     "TICKET_REMOTE_SESSION_SIGNING_KEY",
-    "ticket-remote runtime OIDC issuer",
     "TICKET_REMOTE_SPACETIME_OIDC_ISSUER",
-    "https://${ARBUZAS_TRAIN_BOT_HOSTNAME}/oidc",
-    "jwks.json",
-    "/api/v1/livez",
-    "claim-dialog",
-    "confirmClaim",
-    "ticket_remote_spacetime_token",
-    "ticket_remote_pkce",
-    "options.tap.x",
-    "control_code_button",
-    "quick_claim_tap",
-    "runControlMutation",
-    "claimControl()",
-    "releaseControl(",
-    "revokeControl(",
-    "inputQueueLimit = 30",
-    "inputDrainDelayMs = 35",
-    "for retired_route in request close; do",
-    "/api/v1/control-code/",
-    'test \\"\\${status}\\" = 410',
-    "control_code_request",
-    "generate_control_code",
-    "requestControlCode",
-    "navigator.wakeLock.request",
-    "requestFullscreen",
-    "toolbarCollapseAnchorPx",
-    "--ticket-viewport-height",
-    "mozBrightness",
-    "AmbientLightSensor",
-    "screen.brightness",
-    "setBrightness",
-    "gesturechange",
-    "dblclick",
-    "touch-action: pan-y",
-    "ticket-remote active configured backend",
     "validate_remote_selected_workload_health",
     "validate_remote_current_release_link",
     "mark_remote_validation_failed()",
@@ -2266,7 +2225,7 @@ for recovery_name, recovery_validation_block in (
         raise SystemExit(
             f"{recovery_name} recovery validation must use the root boundary for Compose project parsing"
         )
-if 'ticket_declared_services="$(remote_root_shell "' not in ticket_validation_block:
+if 'remote_root_shell "' not in ticket_validation_block:
     raise SystemExit("Ticket Compose discovery cannot read root-only service env files")
 
 for no_swap_snippet in (
@@ -2740,18 +2699,16 @@ for rollback_hdr_snippet in (
 ):
     if rollback_hdr_snippet not in rollback_function_block:
         raise SystemExit(f"targeted Ticket rollback does not restore old server HDR dependency: {rollback_hdr_snippet}")
-for compatibility_snippet in (
-    'local ticket_hdr_declared=0',
-    "local ticket_declared_services=''",
-    'if ! ticket_declared_services="$(remote_root_shell',
-    'Validation failed: Ticket Compose service discovery',
-    'printf \'%s\\n\' "${ticket_declared_services}" | grep -Fxq ticket_hdr_transformer',
-    'if (( ticket_hdr_declared == 1 )); then',
-    'retired Ticket HDR transformer is absent',
-    "--filter 'label=com.docker.compose.service=ticket_hdr_transformer'",
-):
-    if compatibility_snippet not in ticket_validation_block:
-        raise SystemExit(f"standard Ticket rollback validation is not transformer-version aware: {compatibility_snippet}")
+# The shared actual CLI cases own standard Ticket discovery, rollback HDR,
+# markers, host authentication, and ordinary failure continuation.
+import importlib.util
+import tempfile
+repo = script_path.parents[2]
+spec = importlib.util.spec_from_file_location("deployment_validation", repo / "tools/example.invalid/rust/tests/deployment_validate_e2e.py")
+validation = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(validation)
+with tempfile.TemporaryDirectory(prefix="ticket-contract-") as temporary:
+    validation.ticket_workload_checks(Path(temporary), repo / "tools/example.invalid/go/bin/arbuzas-deployment-validate-native", script_path)
 for compatibility_snippet in (
     'compose config --services',
     '== ticket_hdr_transformer',
