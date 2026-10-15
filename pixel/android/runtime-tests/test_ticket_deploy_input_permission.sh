@@ -25,6 +25,7 @@ pixel_transport_selected() { printf 'ssh\n'; }
 pixel_transport_single_quote() { printf "'%s'" "$1"; }
 sleep() { :; }
 pixel_transport_root_shell() {
+  printf '%s\n' "$1" >> "${TEST_DIR}/commands"
   case "$1" in
     'settings get secure enabled_accessibility_services; settings get secure accessibility_enabled; settings get secure enabled_notification_listeners')
       cat "${TEST_DIR}/services" "${TEST_DIR}/enabled" "${TEST_DIR}/listeners" ;;
@@ -43,7 +44,7 @@ pixel_transport_root_shell() {
     'settings put secure enabled_notification_listeners '*)
       printf '%s\n' "$1" | sed "s/^settings put secure enabled_notification_listeners '//;s/'$//" > "${TEST_DIR}/listeners" ;;
     'settings put secure accessibility_enabled 1') printf '1\n' > "${TEST_DIR}/enabled" ;;
-    'cmd appops set '*) : ;;
+    'cmd appops set '*) [[ ! -e "${TEST_DIR}/appops_fail" ]] ;;
     "dumpsys activity services ${accessibility_component}")
       if [[ -e "${TEST_DIR}/bound" ]]; then
         printf 'app=ProcessRecord{fixture}\nrequested=true received=true hasBound=true doRebind=false\n'
@@ -57,6 +58,26 @@ repair_phone_automation_permissions
 [[ "$(cat "${TEST_DIR}/services")" == "other.app/OtherService:${accessibility_component}" ]]
 [[ "$(cat "${TEST_DIR}/listeners")" == "other.app/Listener" ]]
 phone_automation_permissions_ready
+# A fresh APK can already have a live bound service. Allow restricted settings
+# first, then retain that working grant without rewriting secure settings.
+PROFILE=fast
+APK_INSTALLED_THIS_RUN=1
+should_repair_phone_automation_permissions
+: > "${TEST_DIR}/commands"
+repair_phone_automation_permissions
+[[ "$(sed -n '1p' "${TEST_DIR}/commands")" == "cmd appops set ${PKG} ACCESS_RESTRICTED_SETTINGS allow" ]]
+if grep -q '^settings put secure ' "${TEST_DIR}/commands"; then
+  echo 'FAIL: ready fresh-APK input rewrote secure settings' >&2
+  exit 1
+fi
+[[ "$(cat "${TEST_DIR}/listeners")" == "other.app/Listener" ]]
+
+# A failed AppOps allowance must not take the already-ready shortcut.
+touch "${TEST_DIR}/appops_fail"
+: > "${TEST_DIR}/commands"
+repair_phone_automation_permissions
+grep -q '^settings put secure enabled_accessibility_services ' "${TEST_DIR}/commands"
+rm "${TEST_DIR}/appops_fail"
 PROFILE=fast
 APK_INSTALLED_THIS_RUN=0
 ! should_repair_phone_automation_permissions
@@ -80,7 +101,13 @@ PROFILE=standard
 # Android retains the permission after process death but does not rebind on a
 # write of the same setting. It must not report readiness until a real rebind.
 pixel_transport_selected() { printf 'adb\n'; }
-printf '%s\n' "other.app/Listener:${notification_component}" > "${TEST_DIR}/listeners"
+if phone_automation_permissions_ready; then
+  echo 'FAIL: ADB health accepted a missing notification grant' >&2
+  exit 1
+fi
+repair_phone_automation_permissions
+phone_automation_permissions_ready
+[[ "$(cat "${TEST_DIR}/listeners")" == "other.app/Listener:${notification_component}" ]]
 rm "${TEST_DIR}/bound"
 ! phone_automation_permissions_ready
 if (source "${TEST_DIR}/gate.sh") 2>/dev/null; then
@@ -95,4 +122,4 @@ rm "${TEST_DIR}/bound"
 touch "${TEST_DIR}/never_bind"
 ! repair_phone_automation_permissions
 ! phone_automation_permissions_ready
-echo 'PASS: Ticket and orchestrator health require bound input; rebind preserves other services and persistent failure stays closed'
+echo 'PASS: ready input avoids grant rewrites after AppOps allowance; Ticket and ADB permissions, rebind and failure gates remain enforced'

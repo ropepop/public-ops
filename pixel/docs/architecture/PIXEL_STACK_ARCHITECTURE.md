@@ -273,7 +273,9 @@ preview reporting/scratch is separate from the last real cleanup report.
 
 The system uses `PIXEL_RUN_ID` to correlate host deploys, Android actions, component logs, and evidence outputs.
 
-Every orchestrator APK also carries immutable build provenance: release id, source commit, dirty-source flag, and UTC build time. `build_orchestrator_apk.sh` derives these values once and passes them into Android `BuildConfig`; every on-device orchestrator action result embeds the same provenance object. This lets an operator prove which source produced a result without relying on an APK filename, host shell history, or mutable deployment notes. A dirty or uncommitted build remains allowed for local iteration, but it is explicitly visible in the result and must not be described as a clean release.
+Action results carry the packaged APK provenance described above. Dirty or
+uncommitted builds remain allowed for local iteration, but their status is
+explicitly visible in the result and must not be described as a clean release.
 
 Canonical evidence locations:
 

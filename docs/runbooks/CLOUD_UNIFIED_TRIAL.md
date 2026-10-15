@@ -61,6 +61,7 @@ assertions; historical Rust comparisons remain optional.
 | Complete Android scoped check before provenance packaging | 63.493362 | 92.969834 | Both passed; 1,188 app cases and 22 cleanup cases; same Android inputs, cache/Java/host differences remain |
 | Resource-packaged Android scoped check | 61.085546 | 74.260832 | Both passed; 1,188 app cases and 22 cleanup cases each; first affected variant compilation is included |
 | Native-compressed Android scoped check | 55.909531 | 60.281933 | Both passed; 1,188 app cases and 22 cleanup cases each; warm inputs, Mac core test output reused |
+| Already-ready permission POC runtime check | 282.938566 | Not measured | Passed once; all 42 runtime fixture owners and 26 actual cleanup comparisons; no APK build |
 | Adopted Satiksme scoped check | 9.839227 | Not measured | Passed, 02:37:43–02:37:53Z; generated tracked assets unchanged |
 | Adopted automation scoped check | 14.336335 | 9.946155 | Both passed; actual repository provenance fixtures; single warm observations |
 | Adopted infrastructure scoped check | Not measured | 288.717454 | Passed on actual Linux AMD64, 02:47:19–02:52:07Z; not compilation-only time |
@@ -401,6 +402,16 @@ not logical APK size. Private receipts remained regular-user owned and restricte
 The existing Mac Pixel mirror audit, guarded pull and clean re-audit passed in
 1.212895s / 1.040194s / 1.052716s. All 37 managed files were identical; only the
 manifest capture time changed, with no ownership drift.
+
+The next bounded host-only POC checks existing input readiness after a successful
+restricted-settings allowance, before rewriting accessibility grants. Unready
+or failed-allowance cases retain the existing repair/rebind path and final gate.
+The existing permission fixture failed on the old owner for the intended rewrite
+regression and passed after the change in 1.074817s. One `pixel-runtime` profile
+then passed at 11:19:49.867108–11:24:32.805923Z in 282.938566s, exit 0, covering
+all 42 fixtures and 26 cleanup comparisons. No dependency setup or APK compilation
+was needed. Actual cloud timing remains pending; an unready attempt gains the
+existing readiness reads, so a speed improvement is not yet claimed.
 
 The existing Ticket SDK producer then passed independently on both machines
 with installed dependencies and no downloads. Mac ran at 09:07:50–09:07:51Z;
