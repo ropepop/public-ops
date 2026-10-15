@@ -100,7 +100,6 @@ PY
   trap "rm -rf -- $(printf '%q' "$cache")" EXIT
   trap 'exit 130' INT
   trap 'exit 143' TERM
-  mkdir -p "$HOME/.local/bin" "$HOME/.local/share/ops-cloud"
   trap 'rm -rf "$cache"' RETURN
   case "$(uname -m)" in
     x86_64) arch=x64; target=x86_64-unknown-linux-gnu; go_arch=amd64; go_hash=ffb5f8de10c62550dfddab66b36b57030721e0a44a3218e9e1181d7b59f121ca ;;
@@ -110,12 +109,20 @@ PY
   if [[ "$("$CLOUD_PYTHON_ENV/bin/python3" --version 2>/dev/null || true)" != "Python $CLOUD_PYTHON_VERSION" ]] ||
      ! "$CLOUD_PYTHON_ENV/bin/python3" -m pip --version >/dev/null 2>&1 ||
      ! "$CLOUD_PYTHON_ENV/bin/python3" -c 'import ssl, venv, ensurepip, unicodedata' >/dev/null 2>&1; then
-    local python_root="$HOME/.local/share/ops-cloud/cpython-$CLOUD_PYTHON_VERSION" python_executable python_hash python_file pip_wheels
+    local python_root python_executable python_hash python_file pip_wheels
+    CLOUD_PYTHON_ENV="$(cloud_writable_directory "$CLOUD_PYTHON_ENV" "$CLOUD_WORKSPACE_TOOLS/python-$CLOUD_PYTHON_VERSION")" || return
     python_executable="$(python3 -c 'import sys, ssl, venv, ensurepip, unicodedata; print(sys._base_executable)' 2>/dev/null || true)"
-    if [[ "$python_executable" == "$python_root/"* || "$("$python_executable" --version 2>/dev/null || true)" != "Python $CLOUD_PYTHON_VERSION" ]]; then
-      if [[ "$("$python_root/bin/python3" --version 2>/dev/null || true)" != "Python $CLOUD_PYTHON_VERSION" ]] ||
-         ! "$python_root/bin/python3" -c 'import ssl, venv, ensurepip, unicodedata' >/dev/null 2>&1 ||
-         ! "$python_root/bin/python3" -m venv "$cache/python-check" >/dev/null 2>&1; then
+    if [[ "$("$python_executable" --version 2>/dev/null || true)" != "Python $CLOUD_PYTHON_VERSION" ]]; then
+      for python_root in "$CLOUD_HOME_TOOLS/cpython-$CLOUD_PYTHON_VERSION" "$CLOUD_WORKSPACE_TOOLS/cpython-$CLOUD_PYTHON_VERSION"; do
+        if [[ "$("$python_root/bin/python3" --version 2>/dev/null || true)" == "Python $CLOUD_PYTHON_VERSION" ]] &&
+           "$python_root/bin/python3" -c 'import ssl, venv, ensurepip, unicodedata' >/dev/null 2>&1 &&
+           "$python_root/bin/python3" -m venv "$cache/python-check" >/dev/null 2>&1; then
+          python_executable="$python_root/bin/python3"
+          break
+        fi
+      done
+      if [[ "$("$python_executable" --version 2>/dev/null || true)" != "Python $CLOUD_PYTHON_VERSION" ]]; then
+        python_root="$(cloud_writable_directory "$CLOUD_HOME_TOOLS/cpython-$CLOUD_PYTHON_VERSION" "$CLOUD_WORKSPACE_TOOLS/cpython-$CLOUD_PYTHON_VERSION")" || return
         case "$arch" in
           x64) python_hash=0023aa5e9930a70585e1b639055f4928f76080b2e1dcc2458453b595155a50ee ;;
           arm64) python_hash=89e2cfba1b1ca974a8d2b7aa054d8c32a9301b1168fde2bf1c9a5270488c018f ;;
@@ -126,8 +133,8 @@ PY
         (cd "$cache" && printf '%s  %s\n' "$python_hash" "$python_file" | sha256sum --check -)
         mkdir -p "$python_root"
         tar -xzf "$cache/$python_file" --strip-components=1 -C "$python_root"
+        python_executable="$python_root/bin/python3"
       fi
-      python_executable="$python_root/bin/python3"
     fi
     # A versioned recipe-owned environment preserves the previous cached venv.
     "$python_executable" -m venv "$CLOUD_PYTHON_ENV"
@@ -139,6 +146,7 @@ PY
     [[ "$("$CLOUD_PYTHON_ENV/bin/python3" --version)" == "Python $CLOUD_PYTHON_VERSION" ]] || {
       echo 'The recipe Python environment does not match its pinned interpreter.' >&2; exit 1;
     }
+    export OPS_BROWSER_PYTHON="$CLOUD_PYTHON_ENV/bin/python3" PATH="$CLOUD_PYTHON_ENV/bin:$PATH"
     hash -r
   fi
   if [[ "$pixel_tools_local" == 1 ]]; then
@@ -151,6 +159,7 @@ PY
     }
     tool_root="$HOME/.local/share/ops-cloud/pixel-test-tools"
     mkdir -p "$tool_root"
+    mkdir -p "$HOME/.local/bin"
     # Debian 13 supplies the tools and their libraries; system libc is retained.
     while IFS=$'\t' read -r package_path package_hash; do
       package_file="${package_path##*/}"
@@ -200,6 +209,7 @@ LAUNCHER
         echo 'Refusing to replace a linked or non-regular ~/.local/bin/sshd.' >&2; exit 1;
       }
       require_tool dpkg-deb
+      mkdir -p "$HOME/.local/bin" "$HOME/.local/share/ops-cloud"
       local sshd_path sshd_hash sshd_package sshd_package_version sshd_file sshd_files=()
       while IFS=$'\t' read -r sshd_path sshd_hash sshd_package sshd_package_version; do
         sshd_file="${sshd_path##*/}"
@@ -264,17 +274,20 @@ PACKAGES
     pixel_environment
   fi
   if [[ "$web" == 1 && "$(node --version 2>/dev/null || true)" != "v$CLOUD_NODE_VERSION" ]]; then
+    local node_root
+    node_root="$(cloud_writable_directory "$CLOUD_HOME_TOOLS/node" "$CLOUD_WORKSPACE_TOOLS/node")" || return
     local node_file="node-v$CLOUD_NODE_VERSION-linux-$arch.tar.xz"
     curl -fsSL "https://nodejs.org/dist/v$CLOUD_NODE_VERSION/$node_file" -o "$cache/$node_file"
     curl -fsSL "https://nodejs.org/dist/v$CLOUD_NODE_VERSION/SHASUMS256.txt" -o "$cache/node-checksums"
     (cd "$cache" && grep "  $node_file$" node-checksums | sha256sum --check -)
-    mkdir -p "$HOME/.local/share/ops-cloud/node"
-    tar -xJf "$cache/$node_file" --strip-components=1 -C "$HOME/.local/share/ops-cloud/node"
+    tar -xJf "$cache/$node_file" --strip-components=1 -C "$node_root"
+    export PATH="$node_root/bin:$PATH"
+    hash -r
   fi
   if [[ "$typescript_module_needed" == 1 ]]; then
     if ! spacetime --version 2>/dev/null | grep -q "tool version $CLOUD_SPACETIME_VERSION;"; then
       local spacetime_dir="$HOME/.local/share/spacetime/bin/$CLOUD_SPACETIME_VERSION"
-      mkdir -p "$spacetime_dir"
+      mkdir -p "$HOME/.local/bin" "$spacetime_dir"
       curl -fsSL "https://github.com/clockworklabs/SpacetimeDB/releases/download/v$CLOUD_SPACETIME_VERSION/spacetime-$target.tar.gz" -o "$cache/spacetime.tar.gz"
       tar -xzf "$cache/spacetime.tar.gz" -C "$spacetime_dir"
       curl -fsSL "https://github.com/clockworklabs/SpacetimeDB/releases/download/v$CLOUD_SPACETIME_VERSION/spacetimedb-update-$target" -o "$cache/spacetime"
@@ -285,11 +298,16 @@ PACKAGES
   # Codex owns VPN access in its sidecar; only other Linux hosts install this runtime.
   ops_ensure_tailscale
   if [[ "$go_needed" == 1 && "$(go version 2>/dev/null || true)" != *"go$CLOUD_GO_VERSION "* ]]; then
+    local go_root
+    go_root="$(cloud_writable_directory "$CLOUD_HOME_TOOLS/go" "$CLOUD_WORKSPACE_TOOLS/go")" || return
     local go_file="go$CLOUD_GO_VERSION.linux-$go_arch.tar.gz"
     curl -fsSL "https://go.dev/dl/$go_file" -o "$cache/$go_file"
     (cd "$cache" && printf '%s  %s\n' "$go_hash" "$go_file" | sha256sum --check -)
-    tar -xzf "$cache/$go_file" -C "$HOME/.local/share/ops-cloud"
+    tar -xzf "$cache/$go_file" --strip-components=1 -C "$go_root"
+    export PATH="$go_root/bin:$PATH"
+    hash -r
   fi
+  [[ "$go_needed" != 1 ]] || cloud_go_caches
   if [[ "$brave" == 1 ]] && ! require_brave >/dev/null 2>&1; then
     if can_apt_install; then
       local privilege=()
@@ -342,9 +360,22 @@ if [[ -d pixel/access && ! -L pixel && ! -L pixel/access ]]; then
   done
 fi
 npm_prepare() { require_tool node; require_tool npm; (cd "$1" && npm ci --ignore-scripts --no-audit --no-fund); }
+cloud_writable_python_env() {
+  [[ "$system" == Linux ]] || return 0
+  local writable interpreter
+  writable="$(cloud_writable_directory "$CLOUD_PYTHON_ENV" "$CLOUD_WORKSPACE_TOOLS/python-$CLOUD_PYTHON_VERSION")" || return
+  if [[ "$writable" != "$CLOUD_PYTHON_ENV" ]]; then
+    interpreter="$("$CLOUD_PYTHON_ENV/bin/python3" -c 'import sys; print(sys._base_executable)')" || return
+    "$interpreter" -m venv "$writable" || return
+    CLOUD_PYTHON_ENV="$writable"
+    export OPS_BROWSER_PYTHON="$writable/bin/python3" PATH="$writable/bin:$PATH"
+    hash -r
+  fi
+}
 requests_prepare() {
   local probe='import importlib.metadata, requests, sys; sys.exit(importlib.metadata.version("requests") != sys.argv[1])'
   if ! "$CLOUD_PYTHON_ENV/bin/python3" -c "$probe" "$CLOUD_REQUESTS_VERSION" >/dev/null 2>&1; then
+    cloud_writable_python_env || return
     [[ -x "$CLOUD_PYTHON_ENV/bin/python3" ]] || python3 -m venv "$CLOUD_PYTHON_ENV"
     "$CLOUD_PYTHON_ENV/bin/python3" -m pip install --disable-pip-version-check --force-reinstall "requests==$CLOUD_REQUESTS_VERSION"
     "$CLOUD_PYTHON_ENV/bin/python3" -c "$probe" "$CLOUD_REQUESTS_VERSION" >/dev/null 2>&1 || {
@@ -355,6 +386,7 @@ requests_prepare() {
 }
 browser_prepare() {
   if ! "$OPS_BROWSER_PYTHON" -c 'import importlib.metadata, sys; sys.exit(importlib.metadata.version("playwright") != sys.argv[1])' "$CLOUD_PLAYWRIGHT_VERSION" >/dev/null 2>&1; then
+    cloud_writable_python_env || return
     [[ -x "$OPS_BROWSER_PYTHON" ]] || python3 -m venv "$CLOUD_PYTHON_ENV"
     "$OPS_BROWSER_PYTHON" -m pip install --disable-pip-version-check "playwright==$CLOUD_PLAYWRIGHT_VERSION"
   fi
@@ -420,6 +452,7 @@ PY
     fi
   fi
   if ! python3 -c 'import yaml, jsonschema' >/dev/null 2>&1; then
+    cloud_writable_python_env || return
     python3 -m venv "$CLOUD_PYTHON_ENV"
     "$CLOUD_PYTHON_ENV/bin/python3" -m pip install --disable-pip-version-check 'PyYAML==6.0.3' 'jsonschema==4.26.0'
     export PATH="$CLOUD_PYTHON_ENV/bin:$PATH"

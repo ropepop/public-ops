@@ -150,15 +150,30 @@ if os.environ.get('FIXTURE_LINUX')=='1':
                 if os.environ.get('FIXTURE_EXTRACT_FAIL')==json.loads(package.read('package.json'))['Package']: sys.exit(1)
         sys.exit(0)
     if name=='python3' and sys.argv[1:]==['-m','pip','--version']: sys.exit(0)
+    if name=='python3' and sys.argv[1:4]==['-m','pip','install']:
+        assert os.path.realpath(__file__)!=os.path.realpath(os.environ.get('FIXTURE_READONLY_PYTHON','')), 'Package installation reached the prepared read-only environment'
+        sys.exit(0)
     if name=='python3' and sys.argv[1:2]==['-c']:
         if 'platform.freedesktop_os_release' in sys.argv[2]: print(os.environ.get('FIXTURE_OS','ubuntu 24.04')); sys.exit(0)
-        if 'importlib.metadata' in sys.argv[2]: sys.exit(0)
-    if name=='go': print('go version go'+os.environ['FIXTURE_GO_VERSION']+' linux/amd64'); sys.exit(0)
+        if 'importlib.metadata' in sys.argv[2]: sys.exit(int(os.path.realpath(__file__)==os.path.realpath(os.environ.get('FIXTURE_READONLY_PYTHON',''))))
+        if 'sys._base_executable' in sys.argv[2]: print(os.environ['FIXTURE_BASE_PYTHON']); sys.exit(0)
+    if name=='python3' and sys.argv[1:3]==['-m','venv']:
+        import pathlib, shutil
+        destination=pathlib.Path(sys.argv[3])/'bin/python3'
+        destination.parent.mkdir(parents=True,exist_ok=True)
+        shutil.copy2(__file__,destination); sys.exit(0)
+    if name=='go':
+        if os.environ.get('FIXTURE_MISSING_GO')=='1' and os.path.realpath(__file__)==os.path.realpath(os.environ['FIXTURE_OLD_GO']): sys.exit(2)
+        if sys.argv[1:]==['env','GOHOSTOS','GOCACHE','GOMODCACHE']:
+            print('linux'); print(os.environ.get('GOCACHE',os.environ['HOME']+'/.cache/go-build')); print(os.environ.get('GOMODCACHE',os.environ['HOME']+'/go/pkg/mod')); sys.exit(0)
+        print('go version go'+os.environ['FIXTURE_GO_VERSION']+' linux/amd64'); sys.exit(0)
     if name=='python3' and sys.argv[1:]==['--version']: print('Python '+os.environ['FIXTURE_PYTHON_VERSION']); sys.exit(0)
     if name in ('tailscale','tailscaled'): print(os.environ['FIXTURE_TAILSCALE_VERSION']); sys.exit(0)
     if name=='spacetime': print('spacetime tool version '+os.environ['FIXTURE_SPACETIME_VERSION']+';'); sys.exit(0)
     if name=='wasm-opt': print('wasm-opt version '+os.environ['FIXTURE_BINARYEN_VERSION']); sys.exit(0)
-    if name=='node': print('v'+os.environ['FIXTURE_NODE_VERSION']); sys.exit(0)
+    if name=='node':
+        if os.environ.get('FIXTURE_MISSING_NODE')=='1' and os.path.realpath(__file__)==os.path.realpath(os.environ['FIXTURE_OLD_NODE']): sys.exit(2)
+        print('v'+os.environ['FIXTURE_NODE_VERSION']); sys.exit(0)
     if name=='rustup' and sys.argv[1:3]==['target','list']: print('wasm32-unknown-unknown'); sys.exit(0)
 if name=='python3': os.execv(%r,[%r,*sys.argv[1:]])
 if '--version' in sys.argv or 'version' in sys.argv: print('fixture version')
@@ -241,6 +256,120 @@ if profile in ('ticket','satiksme'):
     assert not any(call[0] in ('cmake','wasm-opt') or call[0:3]==['rustup','target','list'] for call in calls), 'TypeScript workload provisioned retired compiler prerequisites'
 PY
 done
+# A protected prepared-image tool directory must not prevent a native Go build.
+# All installer destinations and inherited Go caches stay inside this fixture.
+fallback_home="$fixture/fallback-home"
+mkdir -p "$fallback_home/.local"
+printf 'retained tool parent\n' > "$fallback_home/.local/share"
+printf 'retained build cache parent\n' > "$fallback_home/.cache"
+printf 'retained module cache parent\n' > "$fallback_home/go"
+export FIXTURE_BASE_PYTHON="$fixture/bin/python3" FIXTURE_OLD_GO="$fixture/bin/go" FIXTURE_OLD_NODE="$fixture/bin/node"
+fallback_downloads="$("$python_binary" -S - "$fixture" <<'PYGO'
+import hashlib, io, json, pathlib, tarfile, sys
+root=pathlib.Path(sys.argv[1]); payload=(root/'bin/go').read_bytes()
+archive=root/'go-fixture.tar.gz'
+with tarfile.open(archive,'w:gz') as output:
+    entry=tarfile.TarInfo('go/bin/go'); entry.mode=0o755; entry.size=len(payload)
+    output.addfile(entry,io.BytesIO(payload))
+recipe=root/'tools/cloud/setup.sh'; source=recipe.read_text()
+source=source.replace('ffb5f8de10c62550dfddab66b36b57030721e0a44a3218e9e1181d7b59f121ca',hashlib.sha256(archive.read_bytes()).hexdigest())
+recipe.write_text(source)
+node=root/'node-fixture.tar.xz'; payload=(root/'bin/node').read_bytes()
+with tarfile.open(node,'w:xz') as output:
+    entry=tarfile.TarInfo('node/bin/node'); entry.mode=0o755; entry.size=len(payload)
+    output.addfile(entry,io.BytesIO(payload))
+checksums=root/'node-checksums'; checksums.write_text(hashlib.sha256(node.read_bytes()).hexdigest()+'  node-v26.9.0-linux-x64.tar.xz\n')
+print(json.dumps({'https://go.dev/dl/go1.26.7.linux-amd64.tar.gz':str(archive),
+ 'https://nodejs.org/dist/v26.9.0/node-v26.9.0-linux-x64.tar.xz':str(node),
+ 'https://nodejs.org/dist/v26.9.0/SHASUMS256.txt':str(checksums)}))
+PYGO
+)"
+: > "$FIXTURE_COMMAND_REPORT"
+if ! HOME="$fallback_home" PATH="$fixture/bin:/usr/bin:/bin" FIXTURE_LINUX=1 FIXTURE_MISSING_GO=1 FIXTURE_DOWNLOADS="$fallback_downloads" \
+  bash "$fixture/tools/cloud/setup.sh" housekeeper > "$fixture/fallback-setup.log" 2>&1; then
+  echo 'Native setup did not use the available workspace tool directory.' >&2
+  cat "$fixture/fallback-setup.log" >&2
+  exit 1
+fi
+HOME="$fallback_home" PATH="$fixture/bin:/usr/bin:/bin" FIXTURE_LINUX=1 FIXTURE_MISSING_GO=1 \
+  bash -euc 'source "$1"; [[ "$OPS_FUTURE_RUNTIME_SECRET" == disposable-future-runtime-marker ]];
+    for runtime_input in ${!OPS_@}; do unset "$runtime_input"; done; unset ARBUZAS_TICKET_REMOTE_SERVICE_EVENT_TOKEN;
+    [[ "$(command -v go)" == "$2/.artifacts/ops-cloud/go/bin/go" ]];
+    [[ "$(go version)" == "go version go$CLOUD_GO_VERSION linux/amd64" ]];
+    [[ "$GOCACHE" == "$2/.artifacts/ops-cloud/go-build" && "$GOMODCACHE" == "$2/.artifacts/ops-cloud/go-mod" ]];
+    [[ "$CLOUD_PYTHON_ENV" == "$2/.artifacts/ops-cloud/python-$CLOUD_PYTHON_VERSION" ]]' \
+  _ "$fixture/tools/cloud/env.sh" "$fixture"
+"$python_binary" -S - "$FIXTURE_COMMAND_REPORT" <<'PY'
+import json,sys
+calls=[json.loads(line) for line in open(sys.argv[1])]
+downloads=[call[2] for call in calls if call[0]=='curl']
+assert downloads==['https://go.dev/dl/go1.26.7.linux-amd64.tar.gz'], ('A prepared interpreter or unrelated tool was downloaded',downloads)
+PY
+[[ "$(< "$fallback_home/.local/share")" == 'retained tool parent' && "$(< "$fallback_home/.cache")" == 'retained build cache parent' && "$(< "$fallback_home/go")" == 'retained module cache parent' ]]
+: > "$FIXTURE_COMMAND_REPORT"
+HOME="$fallback_home" PATH="$fixture/bin:/usr/bin:/bin" FIXTURE_LINUX=1 FIXTURE_MISSING_NODE=1 FIXTURE_DOWNLOADS="$fallback_downloads" \
+  bash "$fixture/tools/cloud/setup.sh" infra > "$fixture/node-fallback.log" 2>&1
+HOME="$fallback_home" PATH="$fixture/bin:/usr/bin:/bin" FIXTURE_LINUX=1 FIXTURE_MISSING_NODE=1 \
+  bash -euc 'source "$1"; [[ "$(command -v node)" == "$2/.artifacts/ops-cloud/node/bin/node" ]]' _ "$fixture/tools/cloud/env.sh" "$fixture"
+"$python_binary" -S - "$FIXTURE_COMMAND_REPORT" <<'PY'
+import json,sys
+downloads=[json.loads(line)[2] for line in open(sys.argv[1]) if json.loads(line)[0]=='curl']
+assert downloads==['https://nodejs.org/dist/v26.9.0/node-v26.9.0-linux-x64.tar.xz','https://nodejs.org/dist/v26.9.0/SHASUMS256.txt'], downloads
+PY
+if [[ "$(id -u)" != 0 ]]; then
+  # A prepared read-only interpreter is reusable; missing packages need a new venv.
+  readonly_home="$fixture/readonly-home"
+  readonly_tools="$readonly_home/.local/share/ops-cloud"
+  mkdir -p "$readonly_tools/python-$CLOUD_PYTHON_VERSION/bin" "$readonly_tools/go/bin" "$readonly_tools/node/bin"
+  for tool in python3 go node; do
+    case "$tool" in python3) destination="python-$CLOUD_PYTHON_VERSION" ;; *) destination="$tool" ;; esac
+    cp "$fixture/bin/$tool" "$readonly_tools/$destination/bin/$tool"
+  done
+  chmod -R a-w "$readonly_tools"
+  rm -rf "$fixture/.artifacts/ops-cloud/python-$CLOUD_PYTHON_VERSION"
+  : > "$FIXTURE_COMMAND_REPORT"
+  HOME="$readonly_home" PATH="$fixture/bin:/usr/bin:/bin" FIXTURE_LINUX=1 \
+    GOCACHE="$fixture/working-build" GOMODCACHE="$fixture/working-mod" \
+    bash "$fixture/tools/cloud/setup.sh" housekeeper > "$fixture/prepared-reuse.log" 2>&1
+  HOME="$readonly_home" PATH="$fixture/bin:/usr/bin:/bin" FIXTURE_LINUX=1 \
+    GOCACHE="$fixture/working-build" GOMODCACHE="$fixture/working-mod" \
+    bash -euc 'source "$1"; [[ "$(command -v go)" == "$3/go/bin/go" && "$(command -v node)" == "$3/node/bin/node" ]];
+      [[ "$CLOUD_PYTHON_ENV" == "$3/python-$CLOUD_PYTHON_VERSION" && "$GOCACHE" == "$2/working-build" && "$GOMODCACHE" == "$2/working-mod" ]]' \
+    _ "$fixture/tools/cloud/env.sh" "$fixture" "$readonly_tools"
+  "$python_binary" -S - "$FIXTURE_COMMAND_REPORT" <<'PY'
+import json,sys
+assert not any(json.loads(line)[0]=='curl' for line in open(sys.argv[1])), 'Valid prepared tools were downloaded again'
+PY
+  : > "$FIXTURE_COMMAND_REPORT"
+  HOME="$readonly_home" PATH="$fixture/bin:/usr/bin:/bin" FIXTURE_LINUX=1 FIXTURE_READONLY_PYTHON="$readonly_tools/python-$CLOUD_PYTHON_VERSION/bin/python3" \
+    bash "$fixture/tools/cloud/setup.sh" infra > "$fixture/python-overlay.log" 2>&1
+  "$python_binary" -S - "$FIXTURE_COMMAND_REPORT" <<'PY'
+import json,sys
+calls=[json.loads(line) for line in open(sys.argv[1])]
+assert not any(call[0]=='curl' for call in calls), 'Missing Python packages redownloaded the interpreter'
+assert any(call[:4]==['python3','-m','pip','install'] and any(arg.startswith('requests==') for arg in call) for call in calls), 'Missing Python package was not installed'
+PY
+  for tool in python3 go node; do
+    case "$tool" in python3) destination="python-$CLOUD_PYTHON_VERSION" ;; *) destination="$tool" ;; esac
+    cmp "$fixture/bin/$tool" "$readonly_tools/$destination/bin/$tool"
+    [[ ! -w "$readonly_tools/$destination/bin/$tool" ]]
+  done
+fi
+rm -rf "$fixture/.artifacts/ops-cloud"
+printf 'retained workspace blocker\n' > "$fixture/.artifacts/ops-cloud"
+: > "$FIXTURE_COMMAND_REPORT"
+if HOME="$fallback_home" PATH="$fixture/bin:/usr/bin:/bin" FIXTURE_LINUX=1 FIXTURE_MISSING_GO=1 FIXTURE_DOWNLOADS="$fallback_downloads" \
+  bash "$fixture/tools/cloud/setup.sh" housekeeper > "$fixture/fallback-denied.log" 2>&1; then
+  echo 'Native setup accepted two unavailable installation directories.' >&2; exit 1
+fi
+"$python_binary" -S - "$FIXTURE_COMMAND_REPORT" <<'PY'
+import json,sys
+assert not any(json.loads(line)[0]=='curl' for line in open(sys.argv[1])), 'Unavailable storage reached a download'
+PY
+[[ "$(< "$fixture/.artifacts/ops-cloud")" == 'retained workspace blocker' ]]
+rm -f "$fixture/.artifacts/ops-cloud"
+cp "$(dirname "$source_env")/setup.sh" "$fixture/tools/cloud/setup.sh"
+unset FIXTURE_BASE_PYTHON FIXTURE_OLD_GO FIXTURE_OLD_NODE
 # Without a usable sshd, setup extracts the pinned official server privately;
 # the apt double rejects installing the server package and its maintainer scripts.
 cp "$fixture/bin/git" "$fixture/bin/cmake"

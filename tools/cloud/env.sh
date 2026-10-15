@@ -22,16 +22,62 @@ ops_native() (
   unset ops_cursor_lock_fd OPS_CLOUD_CURSOR_LOCK_FD
   "$@"
 )
+cloud_public_tool() (
+  local runtime_input
+  for runtime_input in ${!OPS_@}; do unset "$runtime_input"; done
+  unset ARBUZAS_TICKET_REMOTE_SERVICE_EVENT_TOKEN
+  ops_native "$@"
+)
+cloud_writable_directory() {
+  local directory probe
+  for directory in "$@"; do
+    if { [[ ! -L "$directory" ]] && cloud_public_tool mkdir -p "$directory" && probe="$(cloud_public_tool mktemp "$directory/.ops-write-check.XXXXXX")"; } 2>/dev/null; then
+      cloud_public_tool rm -f "$probe" || return
+      printf '%s\n' "$directory"
+      return 0
+    fi
+  done
+  echo 'Public tool storage needs a writable user or workspace directory.' >&2
+  return 1
+}
+cloud_go_caches() {
+  local locations build_cache module_cache
+  locations="$(GOTOOLCHAIN=local GOENV=off cloud_public_tool go env GOHOSTOS GOCACHE GOMODCACHE 2>/dev/null)" || return 0
+  [[ "$locations" == linux$'\n'* ]] || return 0
+  locations="${locations#*$'\n'}"
+  build_cache="${locations%%$'\n'*}"; module_cache="${locations#*$'\n'}"
+  [[ "$build_cache" == /* && "$module_cache" == /* && "$module_cache" != *$'\n'* ]] || return 0
+  GOCACHE="$(cloud_writable_directory "$build_cache" "$CLOUD_WORKSPACE_TOOLS/go-build")" || return
+  module_cache="$(cloud_writable_directory "$module_cache/cache/download" "$CLOUD_WORKSPACE_TOOLS/go-mod/cache/download")" || return
+  export GOCACHE GOMODCACHE="${module_cache%/cache/download}"
+}
 cloud_ubuntu_amd64_host() (
   local runtime_input
   for runtime_input in ${!OPS_@}; do unset "$runtime_input"; done
   [[ "$(ops_native uname -m)" == x86_64 && "$(ops_native python3 -c 'import platform; r=platform.freedesktop_os_release(); print(r.get("ID", ""), r.get("VERSION_ID", ""))')" == 'ubuntu 24.04' ]]
 )
 CLOUD_PYTHON_ENV="$HOME/.local/share/ops-cloud/python"
+CLOUD_HOME_TOOLS="$HOME/.local/share/ops-cloud"
+CLOUD_WORKSPACE_TOOLS="$(cd "$CLOUD_ENV_DIR/../.." && pwd)/.artifacts/ops-cloud"
 CLOUD_CREDENTIALS_DIR="$(cd "$CLOUD_ENV_DIR" && pwd)/credentials"
 if [[ "$(ops_native uname -s)" == Linux ]]; then
   CLOUD_PYTHON_ENV="$HOME/.local/share/ops-cloud/python-$CLOUD_PYTHON_VERSION"
   export PATH="$CLOUD_PYTHON_ENV/bin:$HOME/.local/share/ops-cloud/node/bin:$HOME/.local/share/ops-cloud/go/bin:$HOME/.local/share/ops-cloud/binaryen/bin:$HOME/.local/share/ops-cloud/tailscale:$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
+  # Workspace installs supplement prepared tools; a read-only cache is still useful.
+  if [[ -x "$CLOUD_WORKSPACE_TOOLS/python-$CLOUD_PYTHON_VERSION/bin/python3" ]] &&
+     [[ "$(cloud_public_tool "$CLOUD_WORKSPACE_TOOLS/python-$CLOUD_PYTHON_VERSION/bin/python3" --version 2>/dev/null)" == "Python $CLOUD_PYTHON_VERSION" ]]; then
+    CLOUD_PYTHON_ENV="$CLOUD_WORKSPACE_TOOLS/python-$CLOUD_PYTHON_VERSION"
+    export PATH="$CLOUD_PYTHON_ENV/bin:$PATH"
+  fi
+  if [[ -x "$CLOUD_WORKSPACE_TOOLS/node/bin/node" && "$(cloud_public_tool node --version 2>/dev/null || true)" != "v$CLOUD_NODE_VERSION" ]]; then
+    export PATH="$CLOUD_WORKSPACE_TOOLS/node/bin:$PATH"
+  fi
+  if [[ -x "$CLOUD_WORKSPACE_TOOLS/go/bin/go" && "$(cloud_public_tool go version 2>/dev/null || true)" != *"go$CLOUD_GO_VERSION "* ]]; then
+    export PATH="$CLOUD_WORKSPACE_TOOLS/go/bin:$PATH"
+  fi
+  if [[ -x "$CLOUD_WORKSPACE_TOOLS/go/bin/go" || -d "$CLOUD_WORKSPACE_TOOLS/go-build" || -d "$CLOUD_WORKSPACE_TOOLS/go-mod" ]]; then
+    cloud_go_caches || return
+  fi
   export RUSTUP_TOOLCHAIN="$CLOUD_RUST_VERSION"
   if [[ -z "${TICKET_BRAVE_BIN:-}" ]]; then
     if command -v brave-browser >/dev/null 2>&1; then
