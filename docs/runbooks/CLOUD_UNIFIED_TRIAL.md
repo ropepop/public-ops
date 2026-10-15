@@ -2143,6 +2143,8 @@ whole **1.683229 s**, exit 0. Its 1,580,745-byte bundle is
 | --- | ---: | --- | --- | --- |
 | Saved-source dependencies/check/build | **1.683229 s** | Not measured | Not measured | Cached offline dependencies; no Rust build. |
 | Canonical cached current-source build | **0.924608 s** | **1.687874 s** | Not measured | Both exit 0; Mac `9e1df27b`, Cursor `a83ce953`, unchanged module inputs and byte-identical 1,580,745-byte bundle/hash. Cursor 18:45:31Z–18:45:33Z. Excludes dependency setup; single OS/cache-qualified observations. |
+| Portable logging setup on `9d3f649a` | Not repeated | Not measured | **20.048747 s** | Codex exit 0; actual verified Node/npm/native Spacetime installation, reusing Go/Python. |
+| Portable source-only logging build on `9d3f649a` | **0.917813 s** | Not measured | **2.284095 s** | Both exit 0 with identical `d26db02b…fb4f34` bundle; Codex includes fresh-shell environment loading, with different prepared caches/hardware, not a matched speed ratio. |
 | First in-place Maincloud JS publication | **2.000602 s** | Not measured | Not measured | Existing native operator; `--delete-data=never`; 17:40:22–17:40:24Z. |
 | Schema/writers/older completed-run/schedule readback | **5.698022 s** | Not measured | Not measured | Three private tables and retained metadata exact; two writer rows and own older run/phase byte-exact. |
 | Real completed-build report through Go | **1.708931 s** | Not measured | Not measured | Its actual 1,683 ms build and three phases were accepted, then read back. |
@@ -2177,6 +2179,24 @@ synthetic local resources. The follow-up on `a83ce953` passed, including its
 Neither run forced cache eviction or repeated an unchanged timing matrix. The
 profile is faster on the observed Cursor run; its independent small JS build is
 slower. These singles do not establish overall Mac/cloud deployment parity.
+
+Source `9d3f649a` installs pinned native Spacetime2.6.0 without an updater,
+selects writable effective npm cache/log storage, and keeps source-only CLI
+configuration at `/dev/null` across nine build and three generator callers.
+Automation/deployment-environment/logging checks passed in
+21.032397/10.375241/22.702650 seconds; the final isolated environment fixture
+passed in 19.312395 seconds. All 246 generated files match retained bytes; five Tuvumā
+trailing blanks were restored after normalized equality. Actual native Codex
+setup ran 20:29:44.920060–20:30:04.968833Z and fresh-shell source/build ran
+20:30:42.373560–20:30:44.657681Z on clean `9d3f649a`, both exit zero. A
+turn-scoped network-only grant admitted the verified Node26.9.0/npm11.19.1 and
+native Spacetime2.6.0 installation; ten packages and effective npm caches/logs
+used the ignored workspace store, reusing Go/Python. The resulting regular 0644
+bundle is exactly the Mac's 1,580,745-byte hash above. HOME/CLI metadata and
+generated tracked files stayed unchanged; workspace availability changed from
+3,490,881,536 to 2,584,154,112 bytes with no observed OOM. All commands ended.
+No manual environment/cache/configuration workaround, filesystem grant,
+database action, full profile or server deployment was part of this proof.
 
 ### Cursor isolated Maincloud publication and retained-state proof
 
@@ -3211,27 +3231,34 @@ The existing manifest, upload, admission, activation and rollback owners remain.
 | Included component admission | **1.090 s** | **1.411 s** | Not measured | Exact package and pinned-runtime startup probe. |
 | Included activation | **1.387 s** | **1.689 s** | Not measured | Housekeeper only. |
 | Included standard validation | **4.152 s** | **6.403 s** | Not measured | Passed within deployment. |
-| Current compiler-only empty-cache build | **3.589520 s** | **6.947424 s** | Not measured | One task-owned empty compiler cache per host; existing toolchain/dependency/OS caches retained. |
-| Current immediate warm compiler-only build | **0.163376 s** | **0.154986 s** | Not measured | Same private cache immediately afterward; all four outputs byte-identical. |
-| Compiler user CPU, cold / warm | 12.63 / 0.16 s | 18.222944 / 0.180787 s | Not measured | Parallel CPU accounting, not elapsed time. |
-| Compiler system CPU, cold / warm | 3.38 / 0.37 s | 2.752003 / 0.060594 s | Not measured | Native OS collectors; not a whole-workflow resource comparison. |
-| Reported peak RSS, cold / warm | 316.547 / 124.125 MiB | 288.449 / 121.055 MiB | Not measured | Process/child high-water marks, not aggregate compiler-tree memory. |
+| Current compiler-only empty-cache build | **3.589520 s** | **6.947424 s** | **10.100665 s** | One task-owned empty compiler cache per host; existing toolchain/dependency/OS caches retained. |
+| Current immediate warm compiler-only build | **0.163376 s** | **0.154986 s** | **0.266318 s** | Same private cache immediately afterward; all six outputs byte-identical. |
+| Compiler user CPU, cold / warm | 12.63 / 0.16 s | 18.222944 / 0.180787 s | 26.852258 / 0.257057 s | Parallel CPU accounting, not elapsed time. |
+| Compiler system CPU, cold / warm | 3.38 / 0.37 s | 2.752003 / 0.060594 s | 3.950679 / 0.153713 s | Native OS collectors; not a whole-workflow resource comparison. |
+| Reported peak RSS, cold / warm | 316.547 / 124.125 MiB | 288.449 / 121.055 MiB | 283.895 / 121.242 MiB | Process/child high-water marks, not aggregate compiler-tree memory. |
 | Current Codex ordinary native/Linux build | Not paired | Not paired | **0.310031 s** | Fresh shell on `b3fbbce2`, warm after checks; both outputs match the accepted Linux bytes. |
 
-The current compiler pair uses `3e0a1678`, identical five-file input fingerprint
+Mac/Cursor use `3e0a1678`, later Codex uses `b3fbbce2`, with identical five-file input fingerprint
 `8ae59b33dae6b8f07cdb1514839c38f67713dec2875177f8bba7a2b44e94c65d`, and
 the existing native Go1.26.7 Linux/amd64 stripped, CGO-free producer. Mac has
 twelve CPUs/24 GiB; Cursor has four CPUs in its affinity and no own/parent CPU
-or memory quota. Mac ran 19:09:32.845295–19:09:36.599125Z; Cursor ran
-19:15:52.286482–19:15:59.409112Z. All four exited zero and produced the existing
-6,844,578-byte hash below. Mac used native `time -l` RSS bytes; Cursor lacked
-GNU time and used a fresh standard-library Python child-usage collector per
-build, converting KiB to MiB. These differently reported peaks are not identical
+or memory quota; Codex has affinity 0–4, a four-core quota and 16 GiB limit.
+Mac ran 19:09:32.845295–19:09:36.599125Z; Cursor ran
+19:15:52.286482–19:15:59.409112Z; Codex ran
+20:23:59.579111–20:24:09.981353Z. All six exited zero and produced the existing
+6,844,578-byte hash below. Mac used native `time -l` RSS bytes; Cursor/Codex
+lacked native time and used a fresh standard-library Python child-usage collector
+per build, converting KiB to MiB. It reports the largest waited child's peak,
+not summed compiler-tree memory. These differently reported peaks are not identical
 memory-demand measurements. Cursor was **93.55% slower cold, 5.14% faster warm**;
-the warm pair alone meets ±10%, on different hardware. Artifact receipts, CA
+the Mac/Cursor warm pair alone meets ±10%, on different hardware. Codex is
+181.39% slower cold and 63.01% slower warm than Mac, outside that range.
+Artifact receipts, CA
 export, compression, upload and deployment are excluded. Mac's initial offline
 dispatcher preflight and Cursor's missing-time preflight failed before builds;
-Mac's postprocessing display assertion was recovered without rebuilding. Trust
+Mac's postprocessing display assertion was recovered without rebuilding. Codex's
+first closing verifier failed on timestamp precision; an exact native preflight
+recheck passed without rebuilding or replaying either measured command. Trust
 settings/global caches were retained; owned caches/outputs were removed, with
 no runtime effects or new deployment timing.
 

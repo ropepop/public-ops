@@ -89,8 +89,8 @@ source, publish a database, deploy or perform phone actions. A cached checkout
 skips setup, so `check.sh infra` restores private host-mirror modes locally
 before its tests. Preserve existing
 caches, caller Java settings, the inherited proxy and certificate trust.
-On Linux, public Python/Node/Go/Spacetime installs and effective Go/npm caches
-automatically use writable user storage or the ignored `.artifacts/ops-cloud` workspace store;
+On Linux, public Python/Node/Go/Spacetime installs, effective Go/npm caches and npm
+logs use writable user storage or the ignored `.artifacts/ops-cloud` workspace store;
 valid prepared read-only tools remain reusable. Missing Python packages use a
 writable environment with the same base interpreter. This source-owned fallback
 preserves credentials, proxy/checksum trust, `HOME`, VPN/Docker and requires no
@@ -98,9 +98,12 @@ persistent manual environment setup or new filesystem permission. New Linux
 Spacetime installs use the pinned native CLI directly, without an updater;
 Mac tools and existing pinned installations remain reusable. Source-only
 TypeScript module builds and binding generation use `/dev/null` as their
-Spacetime CLI configuration, keeping account settings outside the build. Actual harness denials, missing
-system libraries and Android SDK or Tailscale stores still require their existing
-supported owners; the fallback does not bypass them.
+Spacetime CLI configuration, keeping account settings outside the build;
+publishing retains its existing credential owner. Actual Codex Go and logging
+TypeScript setup/source builds passed through this recipe; broader profiles and
+publishing have separate acceptance. Actual harness denials,
+missing system libraries and Android SDK or Tailscale stores still require their
+existing supported owners; the fallback does not bypass them.
 
 Prepare missing deployment build tools with `bash tools/cloud/setup.sh infra`;
 `all` includes this profile.
