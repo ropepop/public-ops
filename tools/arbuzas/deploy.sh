@@ -4133,35 +4133,42 @@ clone_reused_tiny_release_artifacts() {
   "
 }
 
-clone_retained_component_artifacts() {
-  local expected="" receipt="${RELEASE_REUSE_HOUSEKEEPER_MANIFEST:-}"
-  if [[ -n "${RELEASE_REUSE_HOUSEKEEPER_BASE:-}" ]]; then
-    expected=" $(shell_quote "${RELEASE_REUSE_HOUSEKEEPER_RELEASE}") $(shell_quote "${ARBUZAS_RELEASE_SOURCE_SHA256}")"
+clone_retained_component_artifact() {
+  local component="$1" retained="$2" original="$3" receipt="$4" expected=""
+  if [[ -n "${retained}" ]]; then
+    expected=" $(shell_quote "${original}") $(shell_quote "${ARBUZAS_RELEASE_SOURCE_SHA256}")"
+  elif array_contains "${component}" ${COMPOSE_BUILD_SERVICES[@]+"${COMPOSE_BUILD_SERVICES[@]}"}; then
+    expected=" $(shell_quote "${ARBUZAS_RELEASE_ID}") $(shell_quote "${ARBUZAS_RELEASE_SOURCE_SHA256}")"
   fi
   cat <<REMOTE_COMPONENT_RETAIN
-    application="\${remote_tmp_dir}/generated/artifacts/qbittorrent_housekeeper"
-    if [[ -n $(shell_quote "${RELEASE_REUSE_HOUSEKEEPER_BASE:-}") ]]; then
-      retained=$(shell_quote "${RELEASE_REUSE_HOUSEKEEPER_BASE:-}")
-      '${DEPLOYMENT_VALIDATE_REMOTE_TOOL}' artifact-component-check qbittorrent_housekeeper "\${retained}/generated/artifacts/qbittorrent_housekeeper"${expected} || exit \$?
-      [[ \$('${DEPLOYMENT_VALIDATE_REMOTE_TOOL}' upload-receipt "\${retained}/generated/artifacts/qbittorrent_housekeeper/manifest.json") == $(shell_quote "${receipt}") ]] || { echo 'Retained housekeeper manifest changed after reuse decision' >&2; exit 1; }
+    application="\${remote_tmp_dir}/generated/artifacts/${component}"
+    if [[ -n $(shell_quote "${retained}") ]]; then
+      retained=$(shell_quote "${retained}")
+      '${DEPLOYMENT_VALIDATE_REMOTE_TOOL}' artifact-component-check '${component}' "\${retained}/generated/artifacts/${component}"${expected} || exit \$?
+      [[ \$('${DEPLOYMENT_VALIDATE_REMOTE_TOOL}' upload-receipt "\${retained}/generated/artifacts/${component}/manifest.json") == $(shell_quote "${receipt}") ]] || { echo 'Retained component manifest changed after reuse decision' >&2; exit 1; }
       rm -rf -- "\${application}"
     fi
     if [[ ! -e "\${application}" ]]; then
-      retained=$(shell_quote "${RELEASE_REUSE_HOUSEKEEPER_BASE:-}")
+      retained=$(shell_quote "${retained}")
       [[ -n "\${retained}" ]] || retained=\$(readlink -f '${REMOTE_CURRENT_LINK}' 2>/dev/null || true)
-      case "\${retained}" in '${REMOTE_RELEASES_ROOT}/'*) ;; *) echo 'No retained housekeeper artifact; select qbittorrent_housekeeper for the first deployment' >&2; exit 1 ;; esac
+      case "\${retained}" in '${REMOTE_RELEASES_ROOT}/'*) ;; *) echo 'No retained ${component} artifact; select it for the first deployment' >&2; exit 1 ;; esac
       retained_id=\${retained#'${REMOTE_RELEASES_ROOT}/'}
       [[ "\${retained_id}" =~ ^[A-Za-z0-9._-]+$ && "\${retained_id}" != . && "\${retained_id}" != .. ]] || { echo 'Invalid retained component release' >&2; exit 1; }
-      '${DEPLOYMENT_VALIDATE_REMOTE_TOOL}' artifact-component-check qbittorrent_housekeeper "\${retained}/generated/artifacts/qbittorrent_housekeeper" || exit \$?
+      '${DEPLOYMENT_VALIDATE_REMOTE_TOOL}' artifact-component-check '${component}' "\${retained}/generated/artifacts/${component}" || exit \$?
       mkdir -p "\${remote_tmp_dir}/generated/artifacts"
-      cp -al -- "\${retained}/generated/artifacts/qbittorrent_housekeeper" "\${application}" || exit \$?
+      cp -al -- "\${retained}/generated/artifacts/${component}" "\${application}" || exit \$?
     fi
-    '${DEPLOYMENT_VALIDATE_REMOTE_TOOL}' artifact-component-check qbittorrent_housekeeper "\${application}"${expected} || exit \$?
+    '${DEPLOYMENT_VALIDATE_REMOTE_TOOL}' artifact-component-check '${component}' "\${application}"${expected} || exit \$?
     if [[ -n $(shell_quote "${receipt}") ]]; then
-      [[ \$('${DEPLOYMENT_VALIDATE_REMOTE_TOOL}' upload-receipt "\${application}/manifest.json") == $(shell_quote "${receipt}") ]] || { echo 'Cloned housekeeper manifest differs before publication' >&2; exit 1; }
+      [[ \$('${DEPLOYMENT_VALIDATE_REMOTE_TOOL}' upload-receipt "\${application}/manifest.json") == $(shell_quote "${receipt}") ]] || { echo 'Cloned component manifest differs before publication' >&2; exit 1; }
     fi
 REMOTE_COMPONENT_RETAIN
-  expected=""
+}
+
+clone_retained_component_artifacts() {
+  local expected=""
+  clone_retained_component_artifact qbittorrent_housekeeper "${RELEASE_REUSE_HOUSEKEEPER_BASE:-}" \
+    "${RELEASE_REUSE_HOUSEKEEPER_RELEASE:-}" "${RELEASE_REUSE_HOUSEKEEPER_MANIFEST:-}" || return $?
   if array_contains qbittorrent ${COMPOSE_BUILD_SERVICES[@]+"${COMPOSE_BUILD_SERVICES[@]}"}; then
     expected=" $(shell_quote "${ARBUZAS_RELEASE_ID}") $(shell_quote "${ARBUZAS_RELEASE_SOURCE_SHA256}")"
   fi
@@ -4212,23 +4219,8 @@ REMOTE_TRAIN_RETAIN
     fi
     '${DEPLOYMENT_VALIDATE_REMOTE_TOOL}' artifact-component-check satiksme_bot "\${application}"${expected} || exit \$?
 REMOTE_SATIKSME_RETAIN
-  expected=""
-  if array_contains ticket_remote_spacetime_sidecar ${COMPOSE_BUILD_SERVICES[@]+"${COMPOSE_BUILD_SERVICES[@]}"}; then
-    expected=" $(shell_quote "${ARBUZAS_RELEASE_ID}") $(shell_quote "${ARBUZAS_RELEASE_SOURCE_SHA256}")"
-  fi
-  cat <<REMOTE_TICKET_SIDECAR_RETAIN
-    application="\${remote_tmp_dir}/generated/artifacts/ticket_remote_spacetime_sidecar"
-    if [[ ! -e "\${application}" ]]; then
-      retained=\$(readlink -f '${REMOTE_CURRENT_LINK}' 2>/dev/null || true)
-      case "\${retained}" in '${REMOTE_RELEASES_ROOT}/'*) ;; *) echo 'No retained Ticket sidecar artifact; select ticket_remote_spacetime_sidecar for the first deployment' >&2; exit 1 ;; esac
-      retained_id=\${retained#'${REMOTE_RELEASES_ROOT}/'}
-      [[ "\${retained_id}" =~ ^[A-Za-z0-9._-]+$ && "\${retained_id}" != . && "\${retained_id}" != .. ]] || exit 1
-      '${DEPLOYMENT_VALIDATE_REMOTE_TOOL}' artifact-component-check ticket_remote_spacetime_sidecar "\${retained}/generated/artifacts/ticket_remote_spacetime_sidecar" || exit \$?
-      mkdir -p "\${remote_tmp_dir}/generated/artifacts"
-      cp -al -- "\${retained}/generated/artifacts/ticket_remote_spacetime_sidecar" "\${application}" || exit \$?
-    fi
-    '${DEPLOYMENT_VALIDATE_REMOTE_TOOL}' artifact-component-check ticket_remote_spacetime_sidecar "\${application}"${expected} || exit \$?
-REMOTE_TICKET_SIDECAR_RETAIN
+  clone_retained_component_artifact ticket_remote_spacetime_sidecar "${RELEASE_REUSE_TICKET_SIDECAR_BASE:-}" \
+    "${RELEASE_REUSE_TICKET_SIDECAR_RELEASE:-}" "${RELEASE_REUSE_TICKET_SIDECAR_MANIFEST:-}" || return $?
   expected=""
   if array_contains ticket_remote ${COMPOSE_BUILD_SERVICES[@]+"${COMPOSE_BUILD_SERVICES[@]}"}; then
     expected=" $(shell_quote "${ARBUZAS_RELEASE_ID}") $(shell_quote "${ARBUZAS_RELEASE_SOURCE_SHA256}")"
@@ -4290,6 +4282,7 @@ pack_runtime_release() {
     done
     [[ "${RELEASE_REUSE_IMAGES:-0}" != 1 ]] || exclusions+=(--exclude=generated/artifacts/images.tar.gz)
     [[ -z "${RELEASE_REUSE_HOUSEKEEPER_BASE:-}" ]] || exclusions+=(--exclude=generated/artifacts/qbittorrent_housekeeper)
+    [[ -z "${RELEASE_REUSE_TICKET_SIDECAR_BASE:-}" ]] || exclusions+=(--exclude=generated/artifacts/ticket_remote_spacetime_sidecar)
     if [[ -n "${RELEASE_REUSE_TINY_BASE:-}" ]]; then
       for path in tiny-vless-manager tiny-vless-host-policy tiny-vless-source.sha256 tiny-vless-binaries.sha256; do
         exclusions+=("--exclude=generated/native/${path}")
@@ -4902,19 +4895,21 @@ build_local_release_images() {
   )
 }
 
-prepare_housekeeper_artifact_reuse() {
-  RELEASE_REUSE_HOUSEKEEPER_BASE="" RELEASE_REUSE_HOUSEKEEPER_RELEASE="" RELEASE_REUSE_HOUSEKEEPER_MANIFEST=""
-  array_contains qbittorrent_housekeeper ${COMPOSE_BUILD_SERVICES[@]+"${COMPOSE_BUILD_SERVICES[@]}"} || return 0
-  local decision
+prepare_component_artifact_reuse() {
+  local component="$1" prefix="$2" decision retained original receipt
+  printf -v "${prefix}_BASE" '%s' ''
+  printf -v "${prefix}_RELEASE" '%s' ''
+  printf -v "${prefix}_MANIFEST" '%s' ''
+  array_contains "${component}" ${COMPOSE_BUILD_SERVICES[@]+"${COMPOSE_BUILD_SERVICES[@]}"} || return 0
   decision="$(remote_root_shell "
     retained=\$(readlink -f '${REMOTE_CURRENT_LINK}' 2>/dev/null || true)
     [[ -n \"\${retained}\" ]] || exit 0
-    case \"\${retained}\" in '${REMOTE_RELEASES_ROOT}/'*) ;; *) echo 'Invalid retained housekeeper release' >&2; exit 1 ;; esac
+    case \"\${retained}\" in '${REMOTE_RELEASES_ROOT}/'*) ;; *) echo 'Invalid retained component release' >&2; exit 1 ;; esac
     retained_id=\${retained#'${REMOTE_RELEASES_ROOT}/'}
     [[ \"\${retained_id}\" =~ ^[A-Za-z0-9._-]+$ && \"\${retained_id}\" != . && \"\${retained_id}\" != .. ]] || exit 1
-    application=\"\${retained}/generated/artifacts/qbittorrent_housekeeper\"
+    application=\"\${retained}/generated/artifacts/${component}\"
     [[ -e \"\${application}\" || -L \"\${application}\" ]] || exit 0
-    '${DEPLOYMENT_VALIDATE_REMOTE_TOOL}' artifact-component-check qbittorrent_housekeeper \"\${application}\" || exit \$?
+    '${DEPLOYMENT_VALIDATE_REMOTE_TOOL}' artifact-component-check '${component}' \"\${application}\" || exit \$?
     original=\$(python3 - \"\${application}/manifest.json\" '${ARBUZAS_RELEASE_SOURCE_SHA256}' <<'PY'
 import json, sys
 manifest = json.load(open(sys.argv[1]))
@@ -4922,19 +4917,23 @@ if manifest['source'] == sys.argv[2]: print(manifest['release'])
 PY
     ) || exit \$?
     [[ -n \"\${original}\" ]] || exit 0
-    '${DEPLOYMENT_VALIDATE_REMOTE_TOOL}' artifact-component-check qbittorrent_housekeeper \"\${application}\" \"\${original}\" '${ARBUZAS_RELEASE_SOURCE_SHA256}' || exit \$?
+    '${DEPLOYMENT_VALIDATE_REMOTE_TOOL}' artifact-component-check '${component}' \"\${application}\" \"\${original}\" '${ARBUZAS_RELEASE_SOURCE_SHA256}' || exit \$?
     receipt=\$('${DEPLOYMENT_VALIDATE_REMOTE_TOOL}' upload-receipt \"\${application}/manifest.json\") || exit \$?
     printf '%s\\t%s\\t%s\\n' \"\${retained}\" \"\${original}\" \"\${receipt}\"
   ")" || return $?
   [[ -n "${decision}" ]] || return 0
-  IFS=$'\t' read -r RELEASE_REUSE_HOUSEKEEPER_BASE RELEASE_REUSE_HOUSEKEEPER_RELEASE RELEASE_REUSE_HOUSEKEEPER_MANIFEST <<< "${decision}"
-  [[ "${RELEASE_REUSE_HOUSEKEEPER_BASE}" == "${REMOTE_RELEASES_ROOT}/"* && "${RELEASE_REUSE_HOUSEKEEPER_BASE#"${REMOTE_RELEASES_ROOT}/"}" =~ ^[A-Za-z0-9._-]+$ && "${RELEASE_REUSE_HOUSEKEEPER_BASE##*/}" != . && "${RELEASE_REUSE_HOUSEKEEPER_BASE##*/}" != .. ]] || return 1
-  [[ "${RELEASE_REUSE_HOUSEKEEPER_RELEASE}" =~ ^[A-Za-z0-9._-]+$ && "${RELEASE_REUSE_HOUSEKEEPER_RELEASE}" != . && "${RELEASE_REUSE_HOUSEKEEPER_RELEASE}" != .. && "${RELEASE_REUSE_HOUSEKEEPER_MANIFEST}" =~ ^[1-9][0-9]*\ [0-9a-f]{64}$ ]] || return 1
-  log 'Reusing the verified housekeeper package for the exact public source'
+  IFS=$'\t' read -r retained original receipt <<< "${decision}"
+  [[ "${retained}" == "${REMOTE_RELEASES_ROOT}/"* && "${retained#"${REMOTE_RELEASES_ROOT}/"}" =~ ^[A-Za-z0-9._-]+$ && "${retained##*/}" != . && "${retained##*/}" != .. ]] || return 1
+  [[ "${original}" =~ ^[A-Za-z0-9._-]+$ && "${original}" != . && "${original}" != .. && "${receipt}" =~ ^[1-9][0-9]*\ [0-9a-f]{64}$ ]] || return 1
+  printf -v "${prefix}_BASE" '%s' "${retained}"
+  printf -v "${prefix}_RELEASE" '%s' "${original}"
+  printf -v "${prefix}_MANIFEST" '%s' "${receipt}"
+  log "Reusing the verified ${component} package for the exact public source"
 }
 
 build_local_component_artifacts() {
-  prepare_housekeeper_artifact_reuse || return $?
+  prepare_component_artifact_reuse qbittorrent_housekeeper RELEASE_REUSE_HOUSEKEEPER || return $?
+  prepare_component_artifact_reuse ticket_remote_spacetime_sidecar RELEASE_REUSE_TICKET_SIDECAR || return $?
   if array_contains qbittorrent_housekeeper ${COMPOSE_BUILD_SERVICES[@]+"${COMPOSE_BUILD_SERVICES[@]}"} && [[ -z "${RELEASE_REUSE_HOUSEKEEPER_BASE}" ]]; then
   local application="${ARBUZAS_RELEASE_DIR}/generated/artifacts/qbittorrent_housekeeper"
   check_local_build || return $?
@@ -5042,7 +5041,7 @@ build_local_component_artifacts() {
     "${DEPLOYMENT_VALIDATE_LOCAL_TOOL}" artifact-component-check satiksme_bot "${application}" \
       "${ARBUZAS_RELEASE_ID}" "${ARBUZAS_RELEASE_SOURCE_SHA256}" || return $?
   fi
-  if array_contains ticket_remote_spacetime_sidecar ${COMPOSE_BUILD_SERVICES[@]+"${COMPOSE_BUILD_SERVICES[@]}"}; then
+  if array_contains ticket_remote_spacetime_sidecar ${COMPOSE_BUILD_SERVICES[@]+"${COMPOSE_BUILD_SERVICES[@]}"} && [[ -z "${RELEASE_REUSE_TICKET_SIDECAR_BASE}" ]]; then
     local application="${ARBUZAS_RELEASE_DIR}/generated/artifacts/ticket_remote_spacetime_sidecar"
     require_cmd node || return $?
     require_cmd npm || return $?
@@ -5215,20 +5214,23 @@ load_remote_component_artifacts() {
   )"
   local ticket_application="${REMOTE_RELEASES_ROOT}/${ARBUZAS_RELEASE_ID}/generated/artifacts/ticket_remote_spacetime_sidecar" ticket_expected=""
   if array_contains ticket_remote_spacetime_sidecar ${COMPOSE_BUILD_SERVICES[@]+"${COMPOSE_BUILD_SERVICES[@]}"}; then
-    ticket_expected=" $(shell_quote "${ARBUZAS_RELEASE_ID}") $(shell_quote "${ARBUZAS_RELEASE_SOURCE_SHA256}")"
+    ticket_expected=" $(shell_quote "${RELEASE_REUSE_TICKET_SIDECAR_RELEASE:-${ARBUZAS_RELEASE_ID}}") $(shell_quote "${ARBUZAS_RELEASE_SOURCE_SHA256}")"
   fi
   admission_script+="
   (
     '${DEPLOYMENT_VALIDATE_REMOTE_TOOL}' artifact-component-check ticket_remote_spacetime_sidecar $(shell_quote "${ticket_application}")${ticket_expected} || exit \$?
+    if [[ -n $(shell_quote "${RELEASE_REUSE_TICKET_SIDECAR_MANIFEST:-}") ]]; then
+      [[ \$('${DEPLOYMENT_VALIDATE_REMOTE_TOOL}' upload-receipt $(shell_quote "${ticket_application}/manifest.json")) == $(shell_quote "${RELEASE_REUSE_TICKET_SIDECAR_MANIFEST:-}") ]] || { echo 'Reused Ticket sidecar manifest changed before admission' >&2; exit 1; }
+    fi
     tmp=\$(mktemp -d /tmp/arbuzas-ticket-sidecar-check.XXXXXX)
     trap 'rm -rf -- \"\${tmp}\"' EXIT
     runtime='node:26.9.0-bookworm-slim@sha256:582460f614631b59b824ac6020533b9bf339c7fdf3a6d7db31abb6b4065f0212'
-    timeout 30 docker run --rm --pull never --platform linux/amd64 --network none --read-only --cap-drop ALL --security-opt no-new-privileges:true \
+    timeout 30 docker run --rm --init --pull never --platform linux/amd64 --network none --read-only --cap-drop ALL --security-opt no-new-privileges:true \
       --pids-limit 32 --memory 128m --memory-swap 128m --user 1001:1001 \
       --mount $(shell_quote "type=bind,source=${ticket_application}/ticket-remote-spacetime-sidecar,target=/usr/local/bin/ticket-remote-spacetime-sidecar,readonly") \
       --entrypoint node \"\${runtime}\" --check /usr/local/bin/ticket-remote-spacetime-sidecar || exit \$?
     status=0
-    timeout 30 docker run --rm --pull never --platform linux/amd64 --network none --read-only --cap-drop ALL --security-opt no-new-privileges:true \
+    timeout 30 docker run --rm --init --pull never --platform linux/amd64 --network none --read-only --cap-drop ALL --security-opt no-new-privileges:true \
       --pids-limit 32 --memory 128m --memory-swap 128m --user 1001:1001 \
       --mount $(shell_quote "type=bind,source=${ticket_application}/ticket-remote-spacetime-sidecar,target=/usr/local/bin/ticket-remote-spacetime-sidecar,readonly") \
       --entrypoint node \"\${runtime}\" /usr/local/bin/ticket-remote-spacetime-sidecar > \"\${tmp}/program\" 2>&1 || status=\$?

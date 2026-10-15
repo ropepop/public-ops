@@ -506,6 +506,7 @@ services:
 
   ticket_remote_spacetime_sidecar:
     image: node:26.9.0-bookworm-slim@sha256:582460f614631b59b824ac6020533b9bf339c7fdf3a6d7db31abb6b4065f0212
+    init: true
     entrypoint: []
     working_dir: /srv/ticket-remote-spacetime-sidecar
     user: "1001:1001"
@@ -547,6 +548,7 @@ services:
         test -r "$${TICKET_REMOTE_SPACETIME_JWT_PRIVATE_KEY_FILE}"
         exec /usr/local/bin/ticket-remote-spacetime-sidecar
     healthcheck:
+      start_interval: 2s
       test:
         [
           "CMD-SHELL",

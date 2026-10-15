@@ -255,7 +255,7 @@ status=0
         body = common + f"COMPOSE_BUILD_SERVICES=({service})\nEFFECTS={shlex.quote(str(effects))}\n"
         if service == 'qbittorrent': body += f'ARBUZAS_RELEASE_DIR={shlex.quote(str(root / "qbit-build"))}\n'
         body += """
-prepare_housekeeper_artifact_reuse() { :; }
+prepare_component_artifact_reuse() { :; }
 release_image_references() { printf 'example.invalid/fixture:source\n'; }
 release_image_recipe() { printf 'example.invalid/fixture fixture.Dockerfile .\n'; }
 check_local_build() { :; }
@@ -276,7 +276,7 @@ status=0
         effects.write_text("")
         result = run(["build_local_component_artifacts"], common + f"FAULT={fault}\nEFFECTS={shlex.quote(str(effects))}\n" + """
 COMPOSE_BUILD_SERVICES=(qbittorrent_housekeeper)
-prepare_housekeeper_artifact_reuse() { RELEASE_REUSE_HOUSEKEEPER_BASE=""; }
+prepare_component_artifact_reuse() { printf -v "${2}_BASE" '%s' ''; }
 export GOFLAGS=-overlay=/outside/overlay.json GOWORK=/outside/go.work GOAMD64=v3
 array_contains() { return 0; }
 check_local_build() { :; }
@@ -405,7 +405,7 @@ status=0
     component.unlink()
     result = run(["build_local_component_artifacts"], common + bindings + """
 COMPOSE_BUILD_SERVICES=(qbittorrent_housekeeper)
-prepare_housekeeper_artifact_reuse() { RELEASE_REUSE_HOUSEKEEPER_BASE=""; }
+prepare_component_artifact_reuse() { printf -v "${2}_BASE" '%s' ''; }
 array_contains() { return 0; }
 check_local_build() { :; }
 local_docker() { return 73; }
