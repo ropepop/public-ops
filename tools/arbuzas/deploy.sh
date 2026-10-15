@@ -502,6 +502,7 @@ build_local_native_tools() {
       [[ "${program}" != arbuzas-deployment-validate ]] || target=build-validator-linux
       MAKEFLAGS= MAKEFILES= MFLAGS= GNUMAKEFLAGS= make --silent --no-print-directory -C "${context}/go" "${target}" >&2 || exit $?
       cp "${context}/go/bin/${program}" "${destination}/${program}" || exit $?
+      chmod 0755 "${destination}/${program}" || exit $?
     done
     local -a programs=()
     for program in "$@"; do programs+=("${destination}/${program}"); done

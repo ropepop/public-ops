@@ -345,6 +345,7 @@ status=0
     destination = root / "eight-native"
     body = flags.removesuffix('build_deployment_validator\n')
     body += f"DEPLOYMENT_VALIDATE_LOCAL_TOOL={shlex.quote(str(ROOT / 'tools/example.invalid/go/bin/arbuzas-deployment-validate-native'))}\n"
+    body += "umask 077\n"
     body += "local_docker() { echo 'Go-only producer invoked Docker' >&2; return 75; }\n"
     body += 'build_local_native_tools ' + shlex.quote(str(ROOT / 'tools/example.invalid/go')) + ' ' + shlex.quote(str(destination)) + ' ' + ' '.join(eight) + '\n'
     started = time.perf_counter()
@@ -354,6 +355,8 @@ status=0
     if result.returncode == 0:
         for program in eight:
             actual = destination / program
+            check(actual.stat().st_mode & 0o7777 == 0o755,
+                  f"native producer executable mode differs under private umask: {program}")
             check(actual.read_bytes() == (ROOT / 'tools/example.invalid/go/bin' / program).read_bytes(),
                   f"immutable native-eight producer differs from canonical Linux output: {program}")
         print(f"Native-eight Go-only generation: {elapsed:.6f}s; actual staged compiler and ELF admission; current warm cache.")
