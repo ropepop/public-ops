@@ -609,9 +609,9 @@ raw bytes, and compresses to **7,298,718 bytes** in 0.284328 seconds. Exact
 decompression and all file identities passed. The Go helper remains the accepted
 1,740,962-byte `4d178375…` program. Final infrastructure/logging profiles passed
 once in 233.051277/24.079514 seconds, including 296 artifact-owner cases and
-retained rollback refusal before service stopping. These are source/local package
-checks; production transfer, startup and the cross-format rollback drill are
-pending. The old standalone image target is retained until live acceptance.
+retained rollback refusal before service stopping. These initial source/local
+package checks preceded the deployment acceptance recorded below. The temporary
+standalone image producer remains for its coordinated caller/test retirement.
 
 The first ordinary Mac cutover on `c503d27c`, release `20261015T153948Z`,
 failed during activation: its four new Compose mounts incorrectly consumed the
@@ -641,8 +641,134 @@ input. Actual server Compose parsing and both existing image/program admission
 owners passed against the exact candidate and already-received package in
 0.691101 seconds, with the local staging variable absent. No running service or
 server file changed during that check. The affected infrastructure profile passed
-in 262.883940 seconds. Corrected startup and the cross-format rollback drill
-remain pending.
+in 262.883940 seconds.
+
+Corrected startup, both development-machine routes and the cross-format rollback
+drill are now accepted. The two commands used the standard profile and the same
+public source fingerprint `d35dadfdd68413814858450f5d3a4ad1f688f63a712f99bb728e053e524fc342`.
+Mac ran from clean `364339f1`, UTC 15:51:01.438869–15:52:13.839247Z, release
+`20261015T155101Z`. Cursor ran from its mirror-only successor `259b4912`,
+UTC 15:59:12–16:02:41Z, release `20261015T155917Z`. Both original commands
+ended exit 0; all native phases below passed. Durations are seconds except
+the explicitly labelled archive byte counts.
+
+| Measurement | Mac | Cursor | Codex |
+| --- | ---: | ---: | --- |
+| Whole command | 72.401381 | 209.003716 | Provider blocked |
+| Complete archive (bytes) | 10,675,871 | 7,700,142 | Provider blocked |
+| resolve_current_release | 0.133 | 0.382 | Provider blocked |
+| snapshot_running_services | 4.068 | 11.996 | Provider blocked |
+| package_release | 0.584 | 0.628 | Provider blocked |
+| build_images | 6.532 | 4.041 | Provider blocked |
+| mirror_push | 0.389 | 0.633 | Provider blocked |
+| prepare_ticket_permissions | 0.284 | 0.594 | Provider blocked |
+| prepare_host | 0.886 | 1.821 | Provider blocked |
+| install_config_tools | 0.453 | 0.762 | Provider blocked |
+| upload_release | 6.439 | 124.379 | Provider blocked |
+| install_meshcentral_cert_runtime | 0.006 | 0.004 | Provider blocked |
+| adopt_tiny_vless | 0.006 | 0.005 | Provider blocked |
+| render_tunnels | 0.450 | 0.758 | Provider blocked |
+| prepare_jellyfin | 0.007 | 0.004 | Provider blocked |
+| prepare_compose | 0.504 | 0.796 | Provider blocked |
+| load_components | 5.537 | 5.820 | Provider blocked |
+| load_images | 0.007 | 0.005 | Provider blocked |
+| prepare_qbittorrent | 5.327 | 6.700 | Provider blocked |
+| activate_services | 32.384 | 32.712 | Provider blocked |
+| stabilize_limits | 1.528 | 1.768 | Provider blocked |
+| restart_tiny_vless | 0.006 | 0.004 | Provider blocked |
+| bootstrap_jellyfin | 0.007 | 0.006 | Provider blocked |
+| publish_qbittorrent | 0.798 | 1.677 | Provider blocked |
+| publish_jellyfin | 0.006 | 0.005 | Provider blocked |
+| validate_release | 4.241 | 6.420 | Provider blocked |
+| commit_tiny_vless | 0.006 | 0.005 | Provider blocked |
+| post_deploy_maintenance | 0.762 | 0.676 | Provider blocked |
+| Mirror drift audit | 0.757074 | 6.987059 | Provider blocked |
+| Guarded mirror pull | 0.604123 | 9.215127 | Provider blocked |
+| Clean mirror re-audit | 0.741777 | 6.954647 | Provider blocked |
+
+These are **qualified route observations, not a controlled matched pair**.
+Both used the normally cached pinned frontend build/test layers, runtime and
+operator tools. Mac built and sent Housekeeper; Cursor reused its exact retained
+package, so its archive omitted that component. The 209.003716/72.401381 ratio
+is 2.886737, but it does not establish a platform speed ratio or the ±10% goal.
+The upload owners include packing and verification, not isolated wire time.
+Their 117.940-second difference accounts for most of the 136.602335-second
+whole-command gap. The previous 101,477,344-byte baked-image Cursor release
+and this 7,700,142-byte release also have different cache/reuse conditions.
+
+Independent acceptance proved all 276 manifested running files' hashes, lengths
+and modes, 277 received files including the manifest, directories 0755 and static
+files 0444. The actual pinned upstream image is `6625182c…`, qBittorrent
+5.2.3 and VueTorrent 2.34.1, with four individual read-only artifact mounts and
+the unchanged two writable storage mounts. All 14 unrelated container identities,
+images, configuration and health observations were retained; both selected
+services were healthy and all 16 containers running with zero restarts/OOM
+termination. Mac intentionally changed qBittorrent's image at cutover; Cursor
+retained all 16 image identities. Storage metadata and one admitted torrent were
+retained, with zero requested deletions. Mac used/committed accounting increased
+4,096 bytes; Cursor's later sample matched that amount. This is metadata/count
+proof, not a hash of stored user payloads.
+
+Root's normal private HTTPS Brave page and read-only version endpoint passed.
+An already-open page recorded three transient 502 responses during Cursor's
+restart, at 16:01:54–16:01:58Z; the accepted reload and final restored page had
+no new errors. A separate Cursor observer's direct API request returned 401;
+the standard validator and normal private browser route both confirmed v5.2.3.
+That diagnostic failure remains distinct from the successful deployment.
+The Mac observer's redundant direct binary version request and one local report
+error likewise remain separate; its corrected full artifact observation passed.
+No torrent action or settings change was submitted.
+
+Both ordinary deployment mirror handovers passed drift audit, guarded pull,
+exact private diff review and clean re-audit. Mac closure `259b4912` and Cursor
+closure `1a11e7b0` reached shared main. Root independently reviewed the received
+Cursor diff: only release ID/source commit changed, every other release byte
+and line order was retained, and only the corresponding manifest hash/time
+changed. Private modes were restored through the existing owner after Git
+reception. The original processes and task network runtimes ended.
+
+The existing rollback owner then preflighted **both** retained targets before
+stopping either member. From Mac it switched once to the actual old baked-image
+release `20261015T134302Z`, then once back to the accepted cloud-built file
+package `20261015T155917Z`; no build or new deployment occurred.
+
+| Rollback owner measurement | Old image | Restore file package |
+| --- | ---: | ---: |
+| Whole command, exit 0 | 46.140309 | 46.082008 |
+| Permission protection | 0.227 | 0.256 |
+| Image/package admission | 0.488 | 0.604 |
+| qBittorrent preparation | 5.870 | 5.281 |
+| Runtime switch | 33.995 | 34.239 |
+| Release-link validation | 0.172 | 0.172 |
+| Standard service validation | 4.150 | 4.385 |
+| Maintenance | 0.272 | 0.138 |
+
+Both-target preflight was 1.657562 seconds including its wrapper, exit 0.
+Old switch UTC 16:10:32.378127–16:11:18.518515Z; restoration UTC
+16:12:18.260824–16:13:04.342926Z. The old image `0b0088c3…` and original
+two storage mounts were proved, then the new image, four read-only mounts,
+all 276 running file identities and all 277 retained physical file identities
+were restored. Final selected configuration hashes/mounts match baseline,
+all 14 unrelated observations stayed identical through both switches, and all
+16 final image identities match baseline. Storage metadata, reservation and
+one admitted torrent were retained, zero deletions requested; used/committed
+accounting increased another 4,096 bytes. The final mirror audit was already
+clean (0.763280 seconds, exit 0), exact private diff empty, so no pull or
+commit was needed. The old target remains retained; current is
+`20261015T155917Z`. Fresh final Brave page/API acceptance passed with zero
+browser errors and no action.
+
+The next bounded cleanup can retire the standalone image producer and its
+documented caller together. A separate measured startup opportunity is one native
+`start_interval: 2s` setting for qBittorrent, matching Housekeeper. Actual server
+Docker 26.1.5/API 1.45 and Compose 2.26.1 already store Housekeeper's two-second
+setting. qBittorrent has no startup interval; it started at 16:01:59.137096908Z,
+and its healthy-dependent Housekeeper started 30.910 seconds later. That is
+consistent with the measured 32.712-second activation wait. Retained health
+logs contain only the latest steady-state checks, so the first probe timestamp
+was not recovered. The cadence change and its speed result are **not yet
+implemented or measured**. No additional polling loop or weakened readiness
+check is proposed. Codex remains at its separately reported provider failure.
 
 ### SDK reuse before admission batching
 
