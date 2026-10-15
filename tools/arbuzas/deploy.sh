@@ -5065,11 +5065,11 @@ prepare_local_release_artifacts() {
 }
 
 load_remote_component_artifacts() {
-  local application="${REMOTE_RELEASES_ROOT}/${ARBUZAS_RELEASE_ID}/generated/artifacts/qbittorrent_housekeeper" expected=""
+  local application="${REMOTE_RELEASES_ROOT}/${ARBUZAS_RELEASE_ID}/generated/artifacts/qbittorrent_housekeeper" expected="" admission_script=""
   if array_contains qbittorrent_housekeeper ${COMPOSE_BUILD_SERVICES[@]+"${COMPOSE_BUILD_SERVICES[@]}"}; then
     expected=" $(shell_quote "${RELEASE_REUSE_HOUSEKEEPER_RELEASE:-${ARBUZAS_RELEASE_ID}}") $(shell_quote "${ARBUZAS_RELEASE_SOURCE_SHA256}")"
   fi
-  remote_root_shell "
+  admission_script="(
     '${DEPLOYMENT_VALIDATE_REMOTE_TOOL}' artifact-component-check qbittorrent_housekeeper $(shell_quote "${application}")${expected} || exit \$?
     if [[ -n $(shell_quote "${RELEASE_REUSE_HOUSEKEEPER_MANIFEST:-}") ]]; then
       [[ \$('${DEPLOYMENT_VALIDATE_REMOTE_TOOL}' upload-receipt $(shell_quote "${application}/manifest.json")) == $(shell_quote "${RELEASE_REUSE_HOUSEKEEPER_MANIFEST:-}") ]] || { echo 'Reused housekeeper manifest changed before admission' >&2; exit 1; }
@@ -5088,12 +5088,13 @@ load_remote_component_artifacts() {
       --mount $(shell_quote "type=bind,source=${application}/ca-certificates.crt,target=/etc/ssl/certs/ca-certificates.crt,readonly") \
       --entrypoint /app/qbittorrent-housekeeper \"\${runtime}\" > \"\${tmp}/program\" 2>&1 || status=\$?
     [[ \"\${status}\" == 1 ]] && grep -Fq 'parse SOFT_CAP_BYTES' \"\${tmp}/program\" || { echo 'Component executable did not run under the pinned runtime' >&2; exit 1; }
-  " || return $?
+  )"
   local train_application="${REMOTE_RELEASES_ROOT}/${ARBUZAS_RELEASE_ID}/generated/artifacts/train_bot" train_expected=""
   if array_contains train_bot ${COMPOSE_BUILD_SERVICES[@]+"${COMPOSE_BUILD_SERVICES[@]}"}; then
     train_expected=" $(shell_quote "${ARBUZAS_RELEASE_ID}") $(shell_quote "${ARBUZAS_RELEASE_SOURCE_SHA256}")"
   fi
-  remote_root_shell "
+  admission_script+="
+  (
     '${DEPLOYMENT_VALIDATE_REMOTE_TOOL}' artifact-component-check train_bot $(shell_quote "${train_application}")${train_expected} || exit \$?
     runtime='alpine:3.22@sha256:14358309a308569c32bdc37e2e0e9694be33a9d99e68afb0f5ff33cc1f695dce'
     timeout 30 docker run --rm --pull never --platform linux/amd64 --network none --read-only --cap-drop ALL --security-opt no-new-privileges:true \
@@ -5112,12 +5113,13 @@ load_remote_component_artifacts() {
         test \"\$status\" = 1
         grep -Fq \"usage: train-bundle\" /tmp/train-bundle-admission
       ' || exit \$?
-  " || return $?
+  )"
   local satiksme_application="${REMOTE_RELEASES_ROOT}/${ARBUZAS_RELEASE_ID}/generated/artifacts/satiksme_bot" satiksme_expected=""
   if array_contains satiksme_bot ${COMPOSE_BUILD_SERVICES[@]+"${COMPOSE_BUILD_SERVICES[@]}"}; then
     satiksme_expected=" $(shell_quote "${ARBUZAS_RELEASE_ID}") $(shell_quote "${ARBUZAS_RELEASE_SOURCE_SHA256}")"
   fi
-  remote_root_shell "
+  admission_script+="
+  (
     '${DEPLOYMENT_VALIDATE_REMOTE_TOOL}' artifact-component-check satiksme_bot $(shell_quote "${satiksme_application}")${satiksme_expected} || exit \$?
     runtime='alpine:3.22@sha256:14358309a308569c32bdc37e2e0e9694be33a9d99e68afb0f5ff33cc1f695dce'
     timeout 30 docker run --rm --pull never --platform linux/amd64 --network none --read-only --cap-drop ALL --security-opt no-new-privileges:true \
@@ -5142,12 +5144,13 @@ load_remote_component_artifacts() {
         test \"\$status\" = 1
         grep -Fq \"decode live request\" /tmp/satiksme-live-admission
       ' || exit \$?
-  " || return $?
+  )"
   local ticket_application="${REMOTE_RELEASES_ROOT}/${ARBUZAS_RELEASE_ID}/generated/artifacts/ticket_remote_spacetime_sidecar" ticket_expected=""
   if array_contains ticket_remote_spacetime_sidecar ${COMPOSE_BUILD_SERVICES[@]+"${COMPOSE_BUILD_SERVICES[@]}"}; then
     ticket_expected=" $(shell_quote "${ARBUZAS_RELEASE_ID}") $(shell_quote "${ARBUZAS_RELEASE_SOURCE_SHA256}")"
   fi
-  remote_root_shell "
+  admission_script+="
+  (
     '${DEPLOYMENT_VALIDATE_REMOTE_TOOL}' artifact-component-check ticket_remote_spacetime_sidecar $(shell_quote "${ticket_application}")${ticket_expected} || exit \$?
     tmp=\$(mktemp -d /tmp/arbuzas-ticket-sidecar-check.XXXXXX)
     trap 'rm -rf -- \"\${tmp}\"' EXIT
@@ -5162,12 +5165,13 @@ load_remote_component_artifacts() {
       --mount $(shell_quote "type=bind,source=${ticket_application}/ticket-remote-spacetime-sidecar,target=/usr/local/bin/ticket-remote-spacetime-sidecar,readonly") \
       --entrypoint node \"\${runtime}\" /usr/local/bin/ticket-remote-spacetime-sidecar > \"\${tmp}/program\" 2>&1 || status=\$?
     [[ \"\${status}\" == 2 ]] && grep -Fxq 'ticket_remote_spacetime_sidecar config error: TICKET_REMOTE_SPACETIME_DATABASE is required' \"\${tmp}/program\" || { echo 'Ticket sidecar did not run under the pinned runtime' >&2; exit 1; }
-  " || return $?
+  )"
   local ticket_public_application="${REMOTE_RELEASES_ROOT}/${ARBUZAS_RELEASE_ID}/generated/artifacts/ticket_remote" ticket_public_expected=""
   if array_contains ticket_remote ${COMPOSE_BUILD_SERVICES[@]+"${COMPOSE_BUILD_SERVICES[@]}"}; then
     ticket_public_expected=" $(shell_quote "${ARBUZAS_RELEASE_ID}") $(shell_quote "${ARBUZAS_RELEASE_SOURCE_SHA256}")"
   fi
-  remote_root_shell "
+  admission_script+="
+  (
     '${DEPLOYMENT_VALIDATE_REMOTE_TOOL}' artifact-component-check ticket_remote $(shell_quote "${ticket_public_application}")${ticket_public_expected} || exit \$?
     runtime='alpine:3.22@sha256:14358309a308569c32bdc37e2e0e9694be33a9d99e68afb0f5ff33cc1f695dce'
     timeout 30 docker run --rm --pull never --platform linux/amd64 --network none --read-only --cap-drop ALL --security-opt no-new-privileges:true \
@@ -5184,13 +5188,14 @@ load_remote_component_artifacts() {
         test \"\$status\" = 1
         grep -Fxq \"ticket-remote: load config: TICKET_REMOTE_PORT out of range: 0\" /tmp/ticket-public-admission
       ' || exit \$?
-  " || return $?
+  )"
 
   local tuvuma_application="${REMOTE_RELEASES_ROOT}/${ARBUZAS_RELEASE_ID}/generated/artifacts/tuvuma" tuvuma_expected=""
   if array_contains tuvuma ${COMPOSE_BUILD_SERVICES[@]+"${COMPOSE_BUILD_SERVICES[@]}"}; then
     tuvuma_expected=" $(shell_quote "${ARBUZAS_RELEASE_ID}") $(shell_quote "${ARBUZAS_RELEASE_SOURCE_SHA256}")"
   fi
-  remote_root_shell "
+  admission_script+="
+  (
     if [[ -e $(shell_quote "${tuvuma_application}") || -n $(shell_quote "${tuvuma_expected}") ]]; then
       '${DEPLOYMENT_VALIDATE_REMOTE_TOOL}' artifact-component-check tuvuma $(shell_quote "${tuvuma_application}")${tuvuma_expected} || exit \$?
       runtime='node:26.9.0-bookworm-slim@sha256:582460f614631b59b824ac6020533b9bf339c7fdf3a6d7db31abb6b4065f0212'
@@ -5206,7 +5211,8 @@ load_remote_component_artifacts() {
         --mount $(shell_quote "type=bind,source=${tuvuma_application},target=/app,readonly") \
         --entrypoint node \"\${runtime}\" --check /app/server/dist/tuvuma-server || exit \$?
     fi
-  " || return $?
+  )"
+  remote_root_shell "${admission_script}"
 }
 
 load_remote_release_images() {
