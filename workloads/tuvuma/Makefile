@@ -1,5 +1,5 @@
 SPACETIME ?= spacetime
-export PATH := $(HOME)/.local/share/ops-cloud/node/bin:$(HOME)/.local/bin:$(PATH)
+export PATH := $(PATH):$(HOME)/.local/share/ops-cloud/node/bin:$(HOME)/.local/bin
 
 .PHONY: check web-client-build server-check server-build integration-test integration-owner-test integration-transport-test history-test spacetime-build sdk deployment-check
 
@@ -30,10 +30,10 @@ deployment-check:
 
 spacetime-build:
 	cd spacetimedb && npm run check
-	$(SPACETIME) build --module-path spacetimedb
+	$(SPACETIME) --config-path /dev/null build --module-path spacetimedb
 
 sdk: spacetime-build
-	$(SPACETIME) generate --js-path spacetimedb/dist/bundle.js --lang typescript --out-dir server/src/module_bindings --no-config --yes
+	$(SPACETIME) --config-path /dev/null generate --js-path spacetimedb/dist/bundle.js --lang typescript --out-dir server/src/module_bindings --no-config --yes
 
 # Explicit migration/scan proof retains its immutable pre-change Rust baseline.
 history-test: server-build spacetime-build

@@ -7,6 +7,7 @@ fixture="$(cd "$fixture" && pwd)"
 trap 'chmod -R u+rwX "$fixture"; rm -rf "$fixture"' EXIT
 mkdir -p "$fixture/tmp"
 export TMPDIR="$fixture/tmp"
+unset GOCACHE GOMODCACHE npm_config_cache NPM_CONFIG_CACHE npm_config_logs_dir NPM_CONFIG_LOGS_DIR
 assert_no_install_temp() {
   ! compgen -G "$TMPDIR/ops-cloud-install.*" >/dev/null && ! compgen -G "$TMPDIR/ops-android-install.*" >/dev/null ||
     { echo "Setup left an install temporary: $1" >&2; exit 1; }
@@ -169,7 +170,20 @@ if os.environ.get('FIXTURE_LINUX')=='1':
         print('go version go'+os.environ['FIXTURE_GO_VERSION']+' linux/amd64'); sys.exit(0)
     if name=='python3' and sys.argv[1:]==['--version']: print('Python '+os.environ['FIXTURE_PYTHON_VERSION']); sys.exit(0)
     if name in ('tailscale','tailscaled'): print(os.environ['FIXTURE_TAILSCALE_VERSION']); sys.exit(0)
-    if name=='spacetime': print('spacetime tool version '+os.environ['FIXTURE_SPACETIME_VERSION']+';'); sys.exit(0)
+    if name in ('spacetime','spacetimedb-cli'):
+        if os.environ.get('FIXTURE_MISSING_SPACETIME')=='1' and os.path.realpath(__file__)==os.path.realpath(os.environ['FIXTURE_OLD_SPACETIME']): sys.exit(2)
+        assert sys.argv[1:]==['--version'], 'Unexpected Spacetime operation'
+        print('spacetime tool version '+os.environ['FIXTURE_SPACETIME_VERSION']+';'); sys.exit(0)
+    if name=='npm':
+        import pathlib, tempfile
+        cache=os.environ.get('npm_config_cache',os.environ.get('NPM_CONFIG_CACHE',os.environ['HOME']+'/.npm'))
+        logs=os.environ.get('npm_config_logs_dir',os.environ.get('NPM_CONFIG_LOGS_DIR','null'))
+        if sys.argv[1:]==['config','get','cache','logs-dir']:
+            print('cache='+cache); print('logs-dir='+logs); sys.exit(0)
+        for directory in (pathlib.Path(cache)/'_cacache/tmp',pathlib.Path(logs) if logs!='null' else pathlib.Path(cache)/'_logs'):
+            directory.mkdir(parents=True,exist_ok=True)
+            with tempfile.TemporaryFile(dir=directory): pass
+        sys.exit(0)
     if name=='wasm-opt': print('wasm-opt version '+os.environ['FIXTURE_BINARYEN_VERSION']); sys.exit(0)
     if name=='node':
         if os.environ.get('FIXTURE_MISSING_NODE')=='1' and os.path.realpath(__file__)==os.path.realpath(os.environ['FIXTURE_OLD_NODE']): sys.exit(2)
@@ -210,6 +224,27 @@ if sys.argv[2]=='setup':
 else:
     assert any(call[0]=='make' and 'web-client-build' in call for call in calls) and ['npm','test'] in calls, 'Checks did not reach build/test tools'
 PY
+done
+# Ordinary Makefiles must retain tools already selected by the cloud environment.
+make_binary="$(command -v make)"
+mkdir -p "$fixture/selected-tools" "$fixture/stale-home/.local/bin" "$fixture/stale-home/.local/share/ops-cloud/node/bin"
+for tool in spacetime npm node; do
+  printf '#!/bin/sh\nexit 97\n' > "$fixture/stale-home/.local/bin/$tool"
+  printf '#!/bin/sh\nexit 0\n' > "$fixture/selected-tools/$tool"
+done
+printf '#!/bin/sh\nnode --version\n' > "$fixture/selected-tools/npm"
+cp "$fixture/stale-home/.local/bin/node" "$fixture/stale-home/.local/share/ops-cloud/node/bin/node"
+chmod 0755 "$fixture/stale-home/.local/bin/"* "$fixture/stale-home/.local/share/ops-cloud/node/bin/node" "$fixture/selected-tools/"*
+for workload in ticket-remote tuvuma; do
+  mkdir -p "$fixture/workloads/$workload/spacetimedb"
+  cp "$(dirname "$source_env")/../../workloads/$workload/Makefile" "$fixture/workloads/$workload/Makefile"
+  touch "$fixture/workloads/$workload/spacetimedb/"{package.json,package-lock.json,tsconfig.json}
+  if ! HOME="$fixture/stale-home" PATH="$fixture/selected-tools:/usr/bin:/bin" \
+    cloud_public_tool "$make_binary" -C "$fixture/workloads/$workload" spacetime-build > "$fixture/selected-$workload.log" 2>&1; then
+    cat "$fixture/selected-$workload.log" >&2
+    echo 'The ordinary Makefile replaced the selected public tools with obsolete HOME tools.' >&2
+    exit 1
+  fi
 done
 # A no-sudo Linux host with cached tools must prepare only the selected workload.
 printf '#!/bin/bash\ncase "$1" in -m) echo x86_64 ;; *) echo Linux ;; esac\n' > "$fixture/bin/uname"
@@ -263,7 +298,7 @@ mkdir -p "$fallback_home/.local"
 printf 'retained tool parent\n' > "$fallback_home/.local/share"
 printf 'retained build cache parent\n' > "$fallback_home/.cache"
 printf 'retained module cache parent\n' > "$fallback_home/go"
-export FIXTURE_BASE_PYTHON="$fixture/bin/python3" FIXTURE_OLD_GO="$fixture/bin/go" FIXTURE_OLD_NODE="$fixture/bin/node"
+export FIXTURE_BASE_PYTHON="$fixture/bin/python3" FIXTURE_OLD_GO="$fixture/bin/go" FIXTURE_OLD_NODE="$fixture/bin/node" FIXTURE_OLD_SPACETIME="$fixture/bin/spacetime"
 fallback_downloads="$("$python_binary" -S - "$fixture" <<'PYGO'
 import hashlib, io, json, pathlib, tarfile, sys
 root=pathlib.Path(sys.argv[1]); payload=(root/'bin/go').read_bytes()
@@ -279,9 +314,15 @@ with tarfile.open(node,'w:xz') as output:
     entry=tarfile.TarInfo('node/bin/node'); entry.mode=0o755; entry.size=len(payload)
     output.addfile(entry,io.BytesIO(payload))
 checksums=root/'node-checksums'; checksums.write_text(hashlib.sha256(node.read_bytes()).hexdigest()+'  node-v26.9.0-linux-x64.tar.xz\n')
+spacetime=root/'spacetime-fixture.tar.gz'; payload=(root/'bin/spacetime').read_bytes()
+with tarfile.open(spacetime,'w:gz') as output:
+    for name in ('spacetimedb-cli','spacetimedb-standalone'):
+        entry=tarfile.TarInfo(name); entry.mode=0o755; entry.size=len(payload)
+        output.addfile(entry,io.BytesIO(payload))
 print(json.dumps({'https://go.dev/dl/go1.26.7.linux-amd64.tar.gz':str(archive),
  'https://nodejs.org/dist/v26.9.0/node-v26.9.0-linux-x64.tar.xz':str(node),
- 'https://nodejs.org/dist/v26.9.0/SHASUMS256.txt':str(checksums)}))
+ 'https://nodejs.org/dist/v26.9.0/SHASUMS256.txt':str(checksums),
+ 'https://github.com/clockworklabs/SpacetimeDB/releases/download/v2.6.0/spacetime-x86_64-unknown-linux-gnu.tar.gz':str(spacetime)}))
 PYGO
 )"
 : > "$FIXTURE_COMMAND_REPORT"
@@ -316,25 +357,68 @@ import json,sys
 downloads=[json.loads(line)[2] for line in open(sys.argv[1]) if json.loads(line)[0]=='curl']
 assert downloads==['https://nodejs.org/dist/v26.9.0/node-v26.9.0-linux-x64.tar.xz','https://nodejs.org/dist/v26.9.0/SHASUMS256.txt'], downloads
 PY
+# Public module tooling cannot require a writable HOME install or npm cache.
+rm -rf "$fallback_home/.npm"
+printf 'retained npm cache parent\n' > "$fallback_home/.npm"
+: > "$FIXTURE_COMMAND_REPORT"
+if ! HOME="$fallback_home" PATH="$fixture/bin:/usr/bin:/bin" FIXTURE_LINUX=1 FIXTURE_MISSING_SPACETIME=1 FIXTURE_DOWNLOADS="$fallback_downloads" \
+  bash "$fixture/tools/cloud/setup.sh" logging > "$fixture/spacetime-fallback.log" 2>&1; then
+  echo 'Module setup did not use the available workspace tool and npm directories.' >&2
+  cat "$fixture/spacetime-fallback.log" >&2
+  exit 1
+fi
+HOME="$fallback_home" PATH="$fixture/bin:/usr/bin:/bin" FIXTURE_LINUX=1 FIXTURE_MISSING_SPACETIME=1 \
+  bash -euc 'source "$1"; [[ "$OPS_FUTURE_RUNTIME_SECRET" == disposable-future-runtime-marker ]];
+    [[ "$(command -v spacetime)" == "$2/.artifacts/ops-cloud/spacetime-$CLOUD_SPACETIME_VERSION/spacetime" ]];
+    [[ "$(cloud_public_tool spacetime --version)" == "spacetime tool version $CLOUD_SPACETIME_VERSION;" ]];
+    [[ "$npm_config_cache" == "$2/.artifacts/ops-cloud/npm" ]]
+    cloud_public_tool npm ci' _ "$fixture/tools/cloud/env.sh" "$fixture"
+for tool in spacetimedb-cli spacetimedb-standalone; do
+  [[ -x "$fixture/.artifacts/ops-cloud/spacetime-$CLOUD_SPACETIME_VERSION/$tool" ]]
+  cmp "$fixture/bin/spacetime" "$fixture/.artifacts/ops-cloud/spacetime-$CLOUD_SPACETIME_VERSION/$tool"
+done
+"$python_binary" -S - "$FIXTURE_COMMAND_REPORT" <<'PY'
+import json,sys
+downloads=[json.loads(line)[2] for line in open(sys.argv[1]) if json.loads(line)[0]=='curl']
+assert downloads==['https://github.com/clockworklabs/SpacetimeDB/releases/download/v2.6.0/spacetime-x86_64-unknown-linux-gnu.tar.gz'], downloads
+PY
+[[ "$(< "$fallback_home/.npm")" == 'retained npm cache parent' ]]
+for boundary in cache logs; do
+  npm_cache="$fixture/npm-$boundary"
+  mkdir -p "$npm_cache/_cacache"
+  if [[ "$boundary" == cache ]]; then blocked_npm="$npm_cache/_cacache/tmp"; else blocked_npm="$npm_cache/_logs"; fi
+  printf 'retained npm obstruction\n' > "$blocked_npm"
+  HOME="$fallback_home" PATH="$fixture/bin:/usr/bin:/bin" FIXTURE_LINUX=1 NPM_CONFIG_CACHE="$npm_cache" \
+    bash -euc 'source "$1";
+      if [[ "$3" == cache ]]; then [[ "$npm_config_cache" == "$2/.artifacts/ops-cloud/npm" ]];
+      else [[ "$npm_config_cache" == "$2/npm-logs" && "$npm_config_logs_dir" == "$2/.artifacts/ops-cloud/npm/_logs" ]]; fi
+      cloud_public_tool npm ci' _ "$fixture/tools/cloud/env.sh" "$fixture" "$boundary"
+  [[ "$(< "$blocked_npm")" == 'retained npm obstruction' ]]
+done
 if [[ "$(id -u)" != 0 ]]; then
   # A prepared read-only interpreter is reusable; missing packages need a new venv.
   readonly_home="$fixture/readonly-home"
   readonly_tools="$readonly_home/.local/share/ops-cloud"
-  mkdir -p "$readonly_tools/python-$CLOUD_PYTHON_VERSION/bin" "$readonly_tools/go/bin" "$readonly_tools/node/bin"
+  mkdir -p "$readonly_tools/python-$CLOUD_PYTHON_VERSION/bin" "$readonly_tools/go/bin" "$readonly_tools/node/bin" "$readonly_tools/spacetime-$CLOUD_SPACETIME_VERSION"
   for tool in python3 go node; do
     case "$tool" in python3) destination="python-$CLOUD_PYTHON_VERSION" ;; *) destination="$tool" ;; esac
     cp "$fixture/bin/$tool" "$readonly_tools/$destination/bin/$tool"
   done
+  cp "$fixture/bin/spacetime" "$readonly_tools/spacetime-$CLOUD_SPACETIME_VERSION/spacetimedb-cli"
+  cp "$fixture/bin/spacetime" "$readonly_tools/spacetime-$CLOUD_SPACETIME_VERSION/spacetimedb-standalone"
+  ln -s spacetimedb-cli "$readonly_tools/spacetime-$CLOUD_SPACETIME_VERSION/spacetime"
   chmod -R a-w "$readonly_tools"
   rm -rf "$fixture/.artifacts/ops-cloud/python-$CLOUD_PYTHON_VERSION"
   : > "$FIXTURE_COMMAND_REPORT"
-  HOME="$readonly_home" PATH="$fixture/bin:/usr/bin:/bin" FIXTURE_LINUX=1 \
-    GOCACHE="$fixture/working-build" GOMODCACHE="$fixture/working-mod" \
-    bash "$fixture/tools/cloud/setup.sh" housekeeper > "$fixture/prepared-reuse.log" 2>&1
-  HOME="$readonly_home" PATH="$fixture/bin:/usr/bin:/bin" FIXTURE_LINUX=1 \
-    GOCACHE="$fixture/working-build" GOMODCACHE="$fixture/working-mod" \
+  HOME="$readonly_home" PATH="$fixture/bin:/usr/bin:/bin" FIXTURE_LINUX=1 FIXTURE_MISSING_SPACETIME=1 \
+    GOCACHE="$fixture/working-build" GOMODCACHE="$fixture/working-mod" NPM_CONFIG_CACHE="$fixture/working-npm" NPM_CONFIG_LOGS_DIR="$fixture/working-npm-logs" \
+    bash "$fixture/tools/cloud/setup.sh" logging > "$fixture/prepared-reuse.log" 2>&1
+  HOME="$readonly_home" PATH="$fixture/bin:/usr/bin:/bin" FIXTURE_LINUX=1 FIXTURE_MISSING_SPACETIME=1 \
+    GOCACHE="$fixture/working-build" GOMODCACHE="$fixture/working-mod" NPM_CONFIG_CACHE="$fixture/working-npm" NPM_CONFIG_LOGS_DIR="$fixture/working-npm-logs" \
     bash -euc 'source "$1"; [[ "$(command -v go)" == "$3/go/bin/go" && "$(command -v node)" == "$3/node/bin/node" ]];
-      [[ "$CLOUD_PYTHON_ENV" == "$3/python-$CLOUD_PYTHON_VERSION" && "$GOCACHE" == "$2/working-build" && "$GOMODCACHE" == "$2/working-mod" ]]' \
+      [[ "$(command -v spacetime)" == "$3/spacetime-$CLOUD_SPACETIME_VERSION/spacetime" ]];
+      [[ "$CLOUD_PYTHON_ENV" == "$3/python-$CLOUD_PYTHON_VERSION" && "$GOCACHE" == "$2/working-build" && "$GOMODCACHE" == "$2/working-mod" ]];
+      [[ "$npm_config_cache" == "$2/working-npm" && "$NPM_CONFIG_LOGS_DIR" == "$2/working-npm-logs" ]]' \
     _ "$fixture/tools/cloud/env.sh" "$fixture" "$readonly_tools"
   "$python_binary" -S - "$FIXTURE_COMMAND_REPORT" <<'PY'
 import json,sys
@@ -369,7 +453,7 @@ PY
 [[ "$(< "$fixture/.artifacts/ops-cloud")" == 'retained workspace blocker' ]]
 rm -f "$fixture/.artifacts/ops-cloud"
 cp "$(dirname "$source_env")/setup.sh" "$fixture/tools/cloud/setup.sh"
-unset FIXTURE_BASE_PYTHON FIXTURE_OLD_GO FIXTURE_OLD_NODE
+unset FIXTURE_BASE_PYTHON FIXTURE_OLD_GO FIXTURE_OLD_NODE FIXTURE_OLD_SPACETIME
 # Without a usable sshd, setup extracts the pinned official server privately;
 # the apt double rejects installing the server package and its maintainer scripts.
 cp "$fixture/bin/git" "$fixture/bin/cmake"

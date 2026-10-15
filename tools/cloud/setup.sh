@@ -284,15 +284,18 @@ PACKAGES
     export PATH="$node_root/bin:$PATH"
     hash -r
   fi
+  [[ "$web" != 1 ]] || cloud_npm_cache
   if [[ "$typescript_module_needed" == 1 ]]; then
     if ! spacetime --version 2>/dev/null | grep -q "tool version $CLOUD_SPACETIME_VERSION;"; then
-      local spacetime_dir="$HOME/.local/share/spacetime/bin/$CLOUD_SPACETIME_VERSION"
-      mkdir -p "$HOME/.local/bin" "$spacetime_dir"
+      local spacetime_dir
+      spacetime_dir="$(cloud_writable_directory "$CLOUD_HOME_TOOLS/spacetime-$CLOUD_SPACETIME_VERSION" "$CLOUD_WORKSPACE_TOOLS/spacetime-$CLOUD_SPACETIME_VERSION")" || return
       curl -fsSL "https://github.com/clockworklabs/SpacetimeDB/releases/download/v$CLOUD_SPACETIME_VERSION/spacetime-$target.tar.gz" -o "$cache/spacetime.tar.gz"
       tar -xzf "$cache/spacetime.tar.gz" -C "$spacetime_dir"
-      curl -fsSL "https://github.com/clockworklabs/SpacetimeDB/releases/download/v$CLOUD_SPACETIME_VERSION/spacetimedb-update-$target" -o "$cache/spacetime"
-      install -m 0755 "$cache/spacetime" "$HOME/.local/bin/spacetime"
-      spacetime version use "$CLOUD_SPACETIME_VERSION"
+      [[ -x "$spacetime_dir/spacetimedb-cli" && -x "$spacetime_dir/spacetimedb-standalone" ]] || { echo 'SpacetimeDB archive is missing its native programs.' >&2; return 1; }
+      ln -sf spacetimedb-cli "$spacetime_dir/spacetime"
+      export PATH="$spacetime_dir:$PATH"
+      hash -r
+      spacetime --version | grep -q "tool version $CLOUD_SPACETIME_VERSION;" || { echo 'SpacetimeDB archive has an unexpected CLI version.' >&2; return 1; }
     fi
   fi
   # Codex owns VPN access in its sidecar; only other Linux hosts install this runtime.

@@ -4,7 +4,7 @@ module-check:
 	cd ./spacetimedb && npm run check
 
 build: module-check
-	spacetime build --module-path ./spacetimedb
+	spacetime --config-path /dev/null build --module-path ./spacetimedb
 
 module-test:
 	python3 ./scripts/module_contract_test.py

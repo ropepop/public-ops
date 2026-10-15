@@ -5,7 +5,7 @@
   "description": "SpacetimeDB module for train-bot",
   "scripts": {
     "check": "tsc --noEmit",
-    "build": "npm run check && spacetime build",
+    "build": "npm run check && spacetime --config-path /dev/null build",
     "publish": "npm run check && spacetime publish"
   },
   "license": "UNLICENSED",

@@ -51,6 +51,19 @@ cloud_go_caches() {
   module_cache="$(cloud_writable_directory "$module_cache/cache/download" "$CLOUD_WORKSPACE_TOOLS/go-mod/cache/download")" || return
   export GOCACHE GOMODCACHE="${module_cache%/cache/download}"
 }
+cloud_npm_cache() {
+  local locations cache logs writable
+  locations="$(cloud_public_tool npm config get cache logs-dir)" || return
+  [[ "$locations" == cache=/*$'\n'logs-dir=* ]] || { echo 'npm did not report its cache and log directories.' >&2; return 1; }
+  cache="${locations%%$'\n'*}"; cache="${cache#cache=}"
+  logs="${locations#*$'\n'logs-dir=}"
+  [[ "$logs" == null || ( "$logs" == /* && "$logs" != *$'\n'* ) ]] || { echo 'npm needs an absolute log directory.' >&2; return 1; }
+  writable="$(cloud_writable_directory "$cache/_cacache/tmp" "$CLOUD_WORKSPACE_TOOLS/npm/_cacache/tmp")" || return
+  export npm_config_cache="${writable%/_cacache/tmp}"
+  [[ "$logs" != null ]] || logs="$npm_config_cache/_logs"
+  writable="$(cloud_writable_directory "$logs" "$CLOUD_WORKSPACE_TOOLS/npm/_logs")" || return
+  [[ "$writable" == "$logs" ]] || export npm_config_logs_dir="$writable"
+}
 cloud_ubuntu_amd64_host() (
   local runtime_input
   for runtime_input in ${!OPS_@}; do unset "$runtime_input"; done
@@ -75,9 +88,21 @@ if [[ "$(ops_native uname -s)" == Linux ]]; then
   if [[ -x "$CLOUD_WORKSPACE_TOOLS/go/bin/go" && "$(cloud_public_tool go version 2>/dev/null || true)" != *"go$CLOUD_GO_VERSION "* ]]; then
     export PATH="$CLOUD_WORKSPACE_TOOLS/go/bin:$PATH"
   fi
+  if [[ -x "$CLOUD_HOME_TOOLS/spacetime-$CLOUD_SPACETIME_VERSION/spacetime" || -x "$CLOUD_WORKSPACE_TOOLS/spacetime-$CLOUD_SPACETIME_VERSION/spacetime" ]] &&
+     [[ "$(cloud_public_tool spacetime --version 2>/dev/null || true)" != *"tool version $CLOUD_SPACETIME_VERSION;"* ]]; then
+    for spacetime_dir in "$CLOUD_HOME_TOOLS/spacetime-$CLOUD_SPACETIME_VERSION" "$CLOUD_WORKSPACE_TOOLS/spacetime-$CLOUD_SPACETIME_VERSION"; do
+      if [[ -x "$spacetime_dir/spacetime" && -x "$spacetime_dir/spacetimedb-standalone" &&
+            "$(cloud_public_tool "$spacetime_dir/spacetime" --version 2>/dev/null || true)" == *"tool version $CLOUD_SPACETIME_VERSION;"* ]]; then
+        export PATH="$spacetime_dir:$PATH"
+        break
+      fi
+    done
+    unset spacetime_dir
+  fi
   if [[ -x "$CLOUD_WORKSPACE_TOOLS/go/bin/go" || -d "$CLOUD_WORKSPACE_TOOLS/go-build" || -d "$CLOUD_WORKSPACE_TOOLS/go-mod" ]]; then
     cloud_go_caches || return
   fi
+  [[ ! -d "$CLOUD_WORKSPACE_TOOLS/npm" ]] || cloud_npm_cache || return
   export RUSTUP_TOOLCHAIN="$CLOUD_RUST_VERSION"
   if [[ -z "${TICKET_BRAVE_BIN:-}" ]]; then
     if command -v brave-browser >/dev/null 2>&1; then

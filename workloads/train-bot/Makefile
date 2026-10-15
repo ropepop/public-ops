@@ -8,7 +8,7 @@ export GOFLAGS :=
 export GOWORK := off
 export GOAMD64 := v1
 export GOMAXPROCS := 2
-SPACETIME ?= $(HOME)/.local/bin/spacetime
+SPACETIME ?= spacetime
 SPACETIME_SERVER ?= http://127.0.0.1:3100
 SPACETIME_ENV ?= local
 MODULE_BUNDLE := $(CURDIR)/spacetimedb/dist/bundle.js
@@ -57,7 +57,7 @@ spacetime-install:
 spacetime-build: $(MODULE_BUNDLE)
 $(MODULE_BUNDLE): $(MODULE_SOURCES)
 	cd ./spacetimedb && npm run check
-	$(SPACETIME) build --module-path ./spacetimedb
+	$(SPACETIME) --config-path /dev/null build --module-path ./spacetimedb
 spacetime-publish-local:
 	cd ./spacetimedb && npm run check
 	$(SPACETIME) publish --module-path ./spacetimedb --server $(SPACETIME_SERVER) --yes --env $(SPACETIME_ENV)

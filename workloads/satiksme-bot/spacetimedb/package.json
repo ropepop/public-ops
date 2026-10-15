@@ -4,7 +4,7 @@
   "private": true,
   "description": "SpacetimeDB module for satiksme-bot",
   "scripts": {
-    "build": "spacetime build",
+    "build": "spacetime --config-path /dev/null build",
     "publish": "spacetime publish"
   },
   "license": "UNLICENSED",
