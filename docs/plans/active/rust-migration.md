@@ -64,10 +64,10 @@ Mac and Cursor have accepted source builds, Git handovers and live artifact
 delivery. Their latest warm development checks/builds and complete deployments
 are recorded in the existing cloud acceptance ledger. Cloud upload and whole
 workflow timings still miss the requested comparison. Codex's supported network
-permission restored local Docker access; its managed server TCP grant remains
-absent. Complete its
-actual provider route and deployment proof rather than substituting server-side
-compilation or bypassing the permission owner.
+permission restored local Docker access; its compiler-install directory remains
+read-only even after an exact directory grant, and managed server TCP admission
+remains absent. Complete its actual provider route and deployment proof rather than
+substituting server-side compilation or bypassing the permission owner.
 
 ## Artifact and acceptance contract
 

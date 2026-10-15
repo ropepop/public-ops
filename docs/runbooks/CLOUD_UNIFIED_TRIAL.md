@@ -64,7 +64,7 @@ assertions; historical Rust comparisons remain optional.
 | Current Linux access-release fixture | Not measured | 1.047315 | Passed the conservative incomplete-process-scan retention branch; positive pruning unproved here |
 | Current Linux MeshCentral fixture attempt | Not measured | 0.134357 | Failed before its 22 cases: selected historical revision lacks a staged source file |
 | Corrected complete Linux MeshCentral fixture | Not measured | 11.015837 | Passed all 22 cases on clean `4078c7f3`, 07:47:53–07:48:04Z |
-| Signed diagnostic APK build | 12.119504 | Not measured | Passed; existing signer, version, 18 source assets, two Go helpers and 17 runtime asset rows verified |
+| Signed Android APK build | 12.119504 | 37.656912 | Both passed; Mac `1b989a4d`, Cursor `f320864b`; different compiler/metadata, separate observations rather than matched speed parity |
 | Scoped signed APK deployment | 31.791051 | Not measured | Passed once, 07:32:49–07:33:21Z; install phase 6.827 s |
 | Fresh eight-digit phone owner / operational cleanup | 17.296 / 18.262 | Not measured | Successful exact result/frame acknowledgement and completed cleanup; separate overlapping clocks |
 | Documentation links | 0.281910 | Not measured | Passed; 43 local links in seven changed documents |
@@ -149,6 +149,30 @@ mirror audit was clean. No registration or activation was submitted, and no
 digits, pixels or result images were retained. This successful sample does not
 explain or erase the earlier failed eight-digit request; admission logic was not
 changed. Physical iPhone appearance and calibrated hardware remain separate.
+
+Cursor subsequently received clean `f320864b` and built the APK once, without
+manual cloud environment setup or a phone/deployment wrapper. Its initial source
+sync was interrupted by the provider's reconnecting state, then recovered through
+the same original command; no duplicate was dispatched. The actual build ran at
+08:48:14–08:48:52Z, exit zero, in 37.656912 seconds. The builder reported 37.618
+seconds overall and 37.351 for assembly. Gradle performed seven tasks and reused
+36; both Go helper tasks were up-to-date, no downloads were reported, and its
+single-use daemon stopped normally. The enclosing 7m54s assistant turn includes
+reconnection, inspection and verification and is not compilation time.
+
+The current Cursor APK is 39,971,013 bytes, SHA256
+`970141769b2ec5674839e9fa66acde32a9ee94cd6667a4834e85dffa49d35d63`,
+release `local-20261015T084814Z`, with automatic dirty false. The existing signer
+matched, version remained 1/0.1.0, all 951 ZIP entries passed integrity, and all
+17 runtime assets appeared once and matched current source/generated helpers.
+Its two stripped Android ARM64 Go PIE helpers were 2,949,416 and 1,900,840 bytes.
+Java was 192.0.2.1, Gradle 9.3.1, compile SDK 35, build-tools 34.0.0 and Go
+1.26.7. The regular cloud user owned the readable APK and private log at mode
+0600. Source/generated tracked state remained clean at `f320864b`, build
+processes ended, and Docker stayed PID 2436/default. No source was pushed and
+no server, phone or database action occurred. This fills the current Cursor
+artifact-generation observation; equivalent-source/toolchain speed parity and
+delivery remain separate.
 
 ### Current Kontrole location repair release
 
@@ -243,6 +267,42 @@ environment and refused unadmitted deployment before installation or SSH. Its
 original cold case failed before the fix and passed afterward. No new helper,
 cache location, configuration flag or dependency was introduced. These are
 verification clocks; corrected native Codex setup/build still needs its own run.
+
+Codex then received clean `f320864b` with zero local divergence. Both corrected
+setup attempts stopped before dependency provisioning at the same missing,
+read-only directory, `/home/example/.local/share/ops-cloud`:
+
+| Corrected Codex setup | UTC start | Seconds | Result |
+| --- | --- | ---: | --- |
+| Network-only execution grant | 08:37:17.142625472Z | 0.030576 | Exit 1; compiler-install directory read-only |
+| Exact directory read/write plus network grant | 08:38:19.163508162Z | 0.028144 | Exit 1; same read-only directory after granted turn-scoped permission |
+| Dependent check and native/Linux build | Not started | Not measured | Correctly gated on successful preparation |
+
+The client explicitly granted read/write for that exact directory; it remained
+absent with `ENOENT`. No compiler, download, output pair or release metadata was
+produced. Workspace availability was 4,125,224,960 bytes and 1,486,451 inodes;
+there was no observed out-of-memory failure. No third attempt, cache relocation,
+broader filesystem grant, managed-policy change, denied connection or production
+action occurred. The supported provider configuration owner must resolve
+provisioning before a build timing can be measured.
+
+The fresh supported environment editor exposed HTTP domain controls and the
+existing configured Tailscale identity, but no TCP destination or filesystem
+mount control. Its configuration assistant confirmed the offered network-update
+schema contains only `allowed_domains`; it cannot prepare CIDR/port grants or
+make the installer directory writable. The saved install recipe is not proof
+that installation executed or succeeded. No key or secret value was opened.
+
+The saved Start skill still repeated `setup.sh all` every turn. A single-field
+correction now requires successful source synchronization and conditional setup
+for the relevant profile. Browser draft saving was rejected without a named
+field; one supported native draft update then returned `status: saved` with
+`requires_publish: true`. A fresh page confirmed the corrected field, its setup
+review completed, and publication started through the normal owner. At 08:56Z
+the UI still reported publication in progress after six minutes. No completed
+publication or new-runtime acceptance is claimed. The working environment,
+Only me, HTTP policy, credential bindings and Tailscale identity were retained;
+no TCP grant, mount change or replacement workaround was introduced.
 
 ### Kontrole Go and Tuvumā file-package release
 
@@ -527,9 +587,10 @@ temporary connections closed, accepted identities remained equal and Ticket
 stayed healthy. No production history cleanup, app restart or phone input ran.
 The first 47.986-second attempt hit an undersized timeout after three cases;
 it remains incomplete, with cleanup proved before the corrected isolated run.
-Physical brightness/calibration and the complete code-length range remain
-unverified; unused phone comparison source is retained until its own acceptance
-completes.
+At that checkpoint, physical brightness/calibration and the complete code-length
+range were unverified, and unused phone comparison source was retained. The
+completed source retirement and later phone acceptance are recorded above;
+physical calibration remains separate.
 
 One eight-digit code-only request failed with `control_code_submit_target_unproved`
 after a 16.711-second phone-owner run. Android input completion did not prove
@@ -2061,7 +2122,7 @@ Separate required Mac consumers passed against the changed-package release: Trai
 
 Both used clean source `d1171b31ca9b776d33c7bc04f6ea154223b28d39`, public fingerprint `a881c482f23f96b3de220857ed0b4c748416712b55d33ff168257a6c71a60def` and matching cache/operation/clock boundaries: an eligible fully cached pair. Both exited 0 with all 25 phases, Mac's 19 checks and ROOT's ten independent Cursor checks passed. Releases were Mac `20261013T115137Z` and Cursor `20261013T120320Z`; live state, other containers and private fields were preserved, with clean mirror/task closure.
 
-Cursor's command ran **12:03:14-12:04:16 UTC**; its **305 s** assistant turn is separate and has no Mac-turn pair. Both archive lengths came from the pack owner's ordinary output, without a watcher, extra content read/hash, repack or argument inspection. This does not backfill the earlier missing length or prove **41 MB in under 30 seconds**. Codex has now proved standalone Satiksme build/artifact capability, with an enclosing-status caveat and blocked delivery described in [provider proof and gaps](#provider-proof-and-gaps).
+Cursor's command ran **12:03:14-12:04:16 UTC**; its **305 s** assistant turn is separate and has no Mac-turn pair. Both archive lengths came from the pack owner's ordinary output, without a watcher, extra content read/hash, repack or argument inspection. This does not backfill the earlier missing length or prove **41 MB in under 30 seconds**. Codex's earlier standalone Satiksme build/artifact capability, enclosing-status caveat and blocked delivery are described in [historical provider proof and gaps](#historical-provider-proof-and-gaps).
 
 Full d117 phase and acceptance records are preserved in the [verified saved ledger](https://github.com/ropepop/ops/blob/5673ef91bcf1134b6bf84780205e9a4b30858cbb/docs/runbooks/CLOUD_UNIFIED_TRIAL.md#fully-cached-d117-deployment).
 
@@ -2188,7 +2249,7 @@ The user accepts the San Jose-Riga routing tradeoff. This acceptance does not ch
 | Public Open latest, admission to final result | 10.379219 | ROOT-observed real successful production flow. Provider origin is not paired with a Mac/cloud timing baseline. |
 | Subsequent user registration | 4.538 | ROOT-observed real successful production registration. Not a provider-paired phone benchmark. |
 
-## Provider proof and gaps
+## Historical provider proof and gaps
 
 Codex freshly received clean `44fd9598`, equal to shared source with ahead/behind zero. Its provider is running/connected, HTTP policy is unrestricted/enforced and VPN is configured; transport was not tested. Managed TCP still has zero domain/IP grants and no offered scoped grant tool. Execution permission is separate from managed CONNECT admission, so normal direct delivery remains unavailable. No fresh build or probe ran; existing image/caches/proxy CA were preserved. The 203.358 s readiness assistant turn is not a build/gate clock. The successful d117 standalone build and its enclosing-status caveat below remain unchanged.
 
