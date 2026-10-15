@@ -969,10 +969,11 @@ func (s *Server) healthSnapshot(ctx context.Context, now time.Time, options heal
 			"lastUpdateId":      telegramStatus.LastUpdateID,
 		},
 		"reportDump": map[string]any{
-			"pending":       dumpStatus.Pending,
-			"lastSuccessAt": optionalTimeValue(dumpStatus.LastSuccessAt),
-			"lastAttemptAt": optionalTimeValue(dumpStatus.LastAttemptAt),
-			"lastError":     emptyToNil(dumpStatus.LastError),
+			"pending":        dumpStatus.Pending,
+			"lastSuccessAt":  optionalTimeValue(dumpStatus.LastSuccessAt),
+			"lastDeliveryAt": optionalTimeValue(dumpStatus.LastDeliveryAt),
+			"lastAttemptAt":  optionalTimeValue(dumpStatus.LastAttemptAt),
+			"lastError":      emptyToNil(dumpStatus.LastError),
 		},
 		"chatAnalyzer": map[string]any{
 			"enabled":                      chatAnalyzerStatus.Enabled,

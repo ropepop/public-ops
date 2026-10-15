@@ -175,6 +175,10 @@ transient failures retry, Telegram rate-limit deadlines pause the whole queue
 across restart, and confirmed success or a clear permanent rejection removes
 the entry. Legacy plaintext entries remain readable. Lost provider
 acknowledgement can still cause a later resend; do not claim exactly-once delivery.
+Internal health's `reportDump.lastDeliveryAt` records only a successful Telegram
+send, before outbox cleanup. It is process-local and resets on restart; an empty
+queue or permanent rejection does not advance it. `lastSuccessAt` still records
+successful queue work, including an empty queue.
 
 Ordinary report changes rebuild only affected public incidents, including
 incidents whose data expires during the change. Catalog/import repairs retain

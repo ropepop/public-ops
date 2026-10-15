@@ -13,7 +13,8 @@ from legacy_source import materialize_legacy
 BASELINE="1f97a3ec"
 def cmd(args,**kw):return subprocess.run(args,check=True,capture_output=True,**kw).stdout
 def main():
- native=Path(sys.argv[1]).resolve();legacy=materialize_legacy(ROOT/'rust/target/telegram-oracle-source',BASELINE);target=legacy/'rust/target/telegram-probe';target.mkdir(parents=True,exist_ok=True)
+ current_program='--program' in sys.argv
+ native=Path(sys.argv[sys.argv.index('--program')+1] if current_program else sys.argv[1]).resolve();legacy=materialize_legacy(ROOT/'rust/target/telegram-oracle-source',BASELINE);target=legacy/'rust/target/telegram-probe';target.mkdir(parents=True,exist_ok=True)
  (target/'main.go').write_bytes((ROOT/'rust/tests/support/telegram_probe.go.txt').read_bytes());old=ROOT/'rust/target/telegram-go-baseline';cmd(['go','build','-o',str(old),str(target/'main.go')],cwd=legacy)
  with tempfile.TemporaryDirectory(prefix='satiksme-telegram-') as directory:
   p=Path(directory);cert=p/'ca.pem';key=p/'key.pem';leaf=p/'leaf.pem';request=p/'leaf.csr'
@@ -85,7 +86,7 @@ def main():
   def invoke(binary,q,case):
    nonlocal scenario,deletes
    scenario=case;requests.clear();db_calls.clear();queue.clear();deletes=0
-   if q['operation']=='dump':
+   if q['operation'] in ('dump','dump-status'):
     for index in range(case.get('queue_count',1)):
      queue.append({'id':str(index),'payload':case.get('queue_payload','Synthetic report'),'attempts':case.get('attempts',0),'createdAt':'2026-01-01T00:00:00Z','nextAttemptAt':'2026-01-01T00:00:00Z','lastAttemptAt':'','lastError':'','retryAfterUntil':''})
    q=q|{'proxy':proxy_url,'certificate':str(cert)};start=time.monotonic();result=subprocess.run([str(binary)],input=json.dumps(q),text=True,capture_output=True,cwd=p,env=env,timeout=6);assert result.returncode==0,result.stderr
@@ -96,6 +97,19 @@ def main():
     message=value['error'];value={'error':message if message.startswith('telegram ') else 'transport/decode'}
    return value,trace,state,calls,elapsed
   count=0
+  def rejected(code,description,**extra):return {'status':code,'body':json.dumps({'ok':False,'error_code':code,'description':description,**extra}).encode()}
+  if current_program:
+   for case,delivered,pending in [({},True,0),({'queue_count':0,'no_provider':True},False,0),
+    (rejected(403,'Forbidden: bot was blocked by the user'),False,0),({'delete_no_commit':True},True,1)]:
+    began=time.time()
+    result=invoke(native,{'operation':'dump-status','cancelMs':350,'timeoutMs':300},case)
+    status=result[0]['value'];at=status['LastDeliveryAt']
+    assert status['Pending']==pending and len(result[2])==pending,(case,result)
+    assert (at!='0001-01-01T00:00:00Z')==delivered,(case,result)
+    if delivered:assert began<=datetime.fromisoformat(at.replace('Z','+00:00')).timestamp()<=time.time(),(case,result)
+    if case.get('delete_no_commit'):
+     assert len(result[1])==1 and status['LastSuccessAt']=='0001-01-01T00:00:00Z' and status['LastError'],result
+    count+=1
   cases=[{}, {'body':b'{"ok":false,"description":"denied"}'},{'status':429,'body':b'x'*2100},{'status':429,'body':b'\xe2\x82'},{'body':b'null'},{'body':b''},{'body':b'[]'},{'body':b'{"ok":true'},{'body':b'{"ok":true,"result":null}'},{'body':b'{"ok":true,"result":true} garbage'},{'body':b'{"ok":true,"result":true}','tail':True},{'body':b'{"ok":true,"result":','partial':True},{'drop':True},{'hold':True}]
   for case in cases:
    results=[invoke(b,{'operation':'send','timeoutMs':300},case)for b in (old,native)]
@@ -114,7 +128,6 @@ def main():
    assert results[0][:3]==results[1][:3],(case,results)
    for result in results:assert result[0]=={'value':{'pending':0}} and result[2]==[] and len(result[1])==sends,(case,result)
    count+=1
-  def rejected(code,description,**extra):return {'status':code,'body':json.dumps({'ok':False,'error_code':code,'description':description,**extra}).encode()}
   for case in [rejected(400,'Bad Request: chat not found'),rejected(403,'Forbidden: bot was blocked by the user'),
                rejected(403,'Forbidden: user is deactivated')]:
    for fault,sends in [({},1),({'delete_lost_ack':True},1),({'delete_no_commit':True},2)]:

@@ -107,6 +107,9 @@ func (d *DumpDispatcher) Run(ctx context.Context) error {
 		message, delivery := d.render(item)
 		if delivery == nil {
 			delivery = d.client.SendMessage(ctx, d.chatID, message, telegram.MessageOptions{})
+			if delivery == nil && d.runtimeState != nil {
+				d.runtimeState.RecordDumpDelivery(time.Now().UTC())
+			}
 		}
 		permanentlyFailed := false
 		if delivery != nil {

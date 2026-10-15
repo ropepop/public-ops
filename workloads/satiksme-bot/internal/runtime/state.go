@@ -25,10 +25,11 @@ type TelegramStatus struct {
 }
 
 type DumpStatus struct {
-	Pending       int
-	LastSuccessAt time.Time
-	LastError     string
-	LastAttemptAt time.Time
+	Pending        int
+	LastSuccessAt  time.Time
+	LastDeliveryAt time.Time
+	LastError      string
+	LastAttemptAt  time.Time
 }
 
 type ChatAnalyzerStatus struct {
@@ -312,6 +313,15 @@ func (s *State) RecordDumpAttempt(at time.Time) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.dump.LastAttemptAt = at.UTC()
+}
+
+func (s *State) RecordDumpDelivery(at time.Time) {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.dump.LastDeliveryAt = at.UTC()
 }
 
 func (s *State) RecordDumpSuccess(at time.Time, pending int) {
