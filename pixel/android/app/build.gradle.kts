@@ -1,5 +1,6 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import org.gradle.api.tasks.Exec
+import org.gradle.api.tasks.WriteProperties
 import org.gradle.api.tasks.testing.Test
 import java.time.Instant
 import java.time.temporal.ChronoUnit
@@ -11,11 +12,6 @@ plugins {
   id("org.jetbrains.kotlin.android")
   id("org.jetbrains.kotlin.plugin.compose")
   id("org.jetbrains.kotlin.plugin.serialization")
-}
-
-fun buildConfigString(value: String): String {
-  val escaped = value.replace("\\", "\\\\").replace("\"", "\\\"")
-  return "\"$escaped\""
 }
 
 val fallbackBuildTime = Instant.now().truncatedTo(ChronoUnit.SECONDS).toString()
@@ -50,10 +46,6 @@ android {
     versionName = "0.1.0"
     ndk { abiFilters += "arm64-v8a" }
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-    buildConfigField("String", "ORCHESTRATOR_RELEASE_ID", buildConfigString(orchestratorReleaseId))
-    buildConfigField("String", "ORCHESTRATOR_SOURCE_COMMIT", buildConfigString(orchestratorSourceCommit))
-    buildConfigField("boolean", "ORCHESTRATOR_SOURCE_DIRTY", orchestratorSourceDirty.toString())
-    buildConfigField("String", "ORCHESTRATOR_BUILD_TIME", buildConfigString(orchestratorBuildTime))
   }
 
   buildTypes {
@@ -97,6 +89,20 @@ android {
     compose = true
     buildConfig = true
   }
+}
+
+// Changing release identity only repackages the APK; it does not change compiled code.
+val orchestratorProvenanceDir = layout.buildDirectory.dir("generated/orchestratorProvenance")
+val writeOrchestratorProvenance by tasks.registering(WriteProperties::class) {
+  destinationFile.set(orchestratorProvenanceDir.map { it.file("orchestrator-release.properties") })
+  property("releaseId", orchestratorReleaseId)
+  property("sourceCommit", orchestratorSourceCommit)
+  property("sourceDirty", orchestratorSourceDirty)
+  property("builtAt", orchestratorBuildTime)
+}
+android.sourceSets.getByName("main").resources.srcDir(orchestratorProvenanceDir)
+tasks.matching { it.name.startsWith("process") && it.name.endsWith("JavaRes") }.configureEach {
+  dependsOn(writeOrchestratorProvenance)
 }
 
 val ticketRootKeyboardAssetDir = layout.buildDirectory.dir("generated/ticketRootKeyboardAssets")

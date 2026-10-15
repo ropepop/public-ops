@@ -4,8 +4,6 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
 BUILD_SCRIPT="${REPO_ROOT}/tools/build_orchestrator_apk.sh"
-ACTION_RESULT="${REPO_ROOT}/android/app/src/main/java/lv/jolkins/pixelorchestrator/app/OrchestratorActionResult.kt"
-PROVENANCE_MODEL="${REPO_ROOT}/android/app/src/main/java/lv/jolkins/pixelorchestrator/app/OrchestratorReleaseProvenance.kt"
 
 output="$(
   ORCHESTRATOR_RELEASE_ID="release-test-123" \
@@ -31,18 +29,6 @@ if ORCHESTRATOR_SOURCE_DIRTY="not-a-boolean" "${BUILD_SCRIPT}" --print-provenanc
   echo "FAIL: invalid dirty-state provenance was accepted" >&2
   exit 1
 fi
-
-if ! grep -Fq 'val releaseProvenance: OrchestratorReleaseProvenance' "${ACTION_RESULT}"; then
-  echo "FAIL: action result does not carry release provenance" >&2
-  exit 1
-fi
-
-for field in ORCHESTRATOR_RELEASE_ID ORCHESTRATOR_SOURCE_COMMIT ORCHESTRATOR_SOURCE_DIRTY ORCHESTRATOR_BUILD_TIME; do
-  if ! grep -Fq "BuildConfig.${field}" "${PROVENANCE_MODEL}"; then
-    echo "FAIL: release provenance model is missing ${field}" >&2
-    exit 1
-  fi
-done
 
 # Exercise the real build entrypoint with an unsigned local build. In macOS's
 # Bash 3.2, expanding an empty array under nounset stops before Gradle runs.

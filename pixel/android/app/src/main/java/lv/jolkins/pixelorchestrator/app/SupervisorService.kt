@@ -17,7 +17,6 @@ import android.provider.Settings
 import android.util.Log
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
-import lv.jolkins.pixelorchestrator.BuildConfig
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -559,7 +558,7 @@ class SupervisorService : Service() {
       while (isActive) {
         val configured = OrchestratorTelemetryRuntime.initialize(
           rootExecutor = rootExecutor,
-          buildId = BuildConfig.ORCHESTRATOR_RELEASE_ID
+          buildId = OrchestratorReleaseProvenance.current().releaseId
         )
         if (configured && !sessionRecorded) {
           OrchestratorTelemetryRuntime.enqueueIfReady(

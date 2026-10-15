@@ -27,6 +27,7 @@ import lv.jolkins.pixelorchestrator.BuildConfig
 import lv.jolkins.pixelorchestrator.app.AppGraph
 import lv.jolkins.pixelorchestrator.app.FacadeOperationResult
 import lv.jolkins.pixelorchestrator.app.OrchestratorFacade
+import lv.jolkins.pixelorchestrator.app.OrchestratorReleaseProvenance
 import lv.jolkins.pixelorchestrator.app.OrchestratorShellCommand
 import lv.jolkins.pixelorchestrator.app.SupportBundleExporter
 import lv.jolkins.pixelorchestrator.app.SupervisorService
@@ -804,9 +805,10 @@ internal class DashboardViewModel(
   }
 
   private fun buildIdentity(): String {
-    val commit = BuildConfig.ORCHESTRATOR_SOURCE_COMMIT.take(8)
-    val source = if (BuildConfig.ORCHESTRATOR_SOURCE_DIRTY) "$commit + local changes" else commit
-    return "${BuildConfig.ORCHESTRATOR_RELEASE_ID}  •  $source  •  ${BuildConfig.VERSION_NAME}"
+    val provenance = OrchestratorReleaseProvenance.current()
+    val commit = provenance.sourceCommit.take(8)
+    val source = if (provenance.sourceDirty) "$commit + local changes" else commit
+    return "${provenance.releaseId}  •  $source  •  ${BuildConfig.VERSION_NAME}"
   }
 
   companion object {

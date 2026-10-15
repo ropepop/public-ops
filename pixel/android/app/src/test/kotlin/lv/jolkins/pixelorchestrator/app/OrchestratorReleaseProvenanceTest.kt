@@ -38,7 +38,7 @@ class OrchestratorReleaseProvenanceTest {
   }
 
   @Test
-  fun generatedBuildIdentityIsAlwaysInspectable() {
+  fun packagedBuildIdentityIsAlwaysInspectable() {
     val provenance = OrchestratorReleaseProvenance.current()
 
     assertTrue(provenance.releaseId.isNotBlank())

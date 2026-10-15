@@ -1,7 +1,7 @@
 package lv.jolkins.pixelorchestrator.app
 
 import kotlinx.serialization.Serializable
-import lv.jolkins.pixelorchestrator.BuildConfig
+import java.util.Properties
 
 @Serializable
 data class OrchestratorReleaseProvenance(
@@ -12,11 +12,18 @@ data class OrchestratorReleaseProvenance(
 ) {
   companion object {
     fun current(): OrchestratorReleaseProvenance {
+      val properties = Properties()
+      checkNotNull(OrchestratorReleaseProvenance::class.java.getResourceAsStream("/orchestrator-release.properties")) {
+        "Packaged release provenance is missing"
+      }.use { properties.load(it) }
+      fun required(name: String): String = checkNotNull(properties.getProperty(name)?.takeIf { it.isNotBlank() }) {
+        "Packaged release provenance is missing $name"
+      }
       return OrchestratorReleaseProvenance(
-        releaseId = BuildConfig.ORCHESTRATOR_RELEASE_ID,
-        sourceCommit = BuildConfig.ORCHESTRATOR_SOURCE_COMMIT,
-        sourceDirty = BuildConfig.ORCHESTRATOR_SOURCE_DIRTY,
-        builtAt = BuildConfig.ORCHESTRATOR_BUILD_TIME
+        releaseId = required("releaseId"),
+        sourceCommit = required("sourceCommit"),
+        sourceDirty = required("sourceDirty").toBooleanStrict(),
+        builtAt = required("builtAt")
       )
     }
   }

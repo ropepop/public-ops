@@ -113,6 +113,12 @@ built JNI decision library. The Go root commands keep the existing packaged asse
 and executable paths, and remain outside the JVM core. These boundaries add no
 service, state store, polling loop or physical-action authority.
 
+The signed APK carries its four release-provenance values in one generated Java
+resource. The existing `OrchestratorReleaseProvenance.current()` owner reads it
+for action receipts, dashboard identity and telemetry. Per-build identity changes
+repackage and sign the APK without changing compiled application code; missing
+or malformed packaged identity fails rather than inventing a fallback.
+
 StackStore uses private same-directory atomic replacement. Corrupt or unreadable
 files load defaults without a repair write. Write failures stay visible and
 preserve the previous destination. Interrupted temporary files are ignored,
