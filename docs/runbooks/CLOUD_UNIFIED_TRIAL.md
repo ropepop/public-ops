@@ -765,7 +765,7 @@ not exposed. Server TCP admission remains absent, so no retry, probe or native
 deployment was attempted. The earlier acknowledged provider report was not
 resubmitted.
 
-### Current public staging: Mac SDK seed and Cursor combined delivery
+### Public staging: Mac SDK seed and Cursor combined delivery
 
 `4338ed4a` preserves archived public permissions with one extraction-line change;
 private parents stay 0700, release configuration stays 0600 and exclusions are
@@ -878,6 +878,100 @@ latest read-only observation at 02:15:48Z still found 38,711,296 bytes available
 to the user and 1,773,473,792 underlying free bytes, with no server TCP admission.
 The 02:19 inspection found no safe obsolete owned cache target; provider
 allocation remains unexposed. No workaround cleanup or grant was introduced.
+
+### Current Tuvumā-only delivery: verified dependency reuse
+
+`09558ba` adds dependency-only reuse and two-second startup checks through the
+existing owners. Both runs freshly built the application and complete manifest,
+then retained the same 145 verified dependency rows/inodes. The artifact owner
+passed 390 cases; infra/logging/Tuvumā checks passed in
+374.914877/22.257494/40.590603 seconds, with all five source files and 297 public
+assets exact. Verification overlapped and is not a performance comparison. An
+initial private recorder schema mismatch stopped before the Tuvumā profile;
+one actual profile launch then passed.
+
+All phase durations and native cumulative totals below are seconds. Other rows
+are separate measurements; their cumulative column does not apply.
+
+| Tuvumā-only standard measure | Mac value | Mac native total (s) | Cursor value | Cursor native total (s) | Native Codex |
+| --- | ---: | ---: | ---: | ---: | --- |
+| Whole command (s) | **29.782638** | Not applicable | **44.107606** | Not applicable | Not run |
+| resolve_current_release | 0.123 | 0.177 | 0.369 | 0.400 | Not run |
+| snapshot_running_services | 2.465 | 2.654 | 4.967 | 5.375 | Not run |
+| package_release | 0.605 | 3.276 | 0.605 | 5.990 | Not run |
+| build_images | 3.494 | 6.783 | 3.116 | 9.114 | Not run |
+| mirror_push | 0.408 | 7.201 | 0.569 | 9.692 | Not run |
+| prepare_host | 0.948 | 8.164 | 1.827 | 11.527 | Not run |
+| install_config_tools | 5.492 | 13.669 | 0.761 | 12.297 | Not run |
+| upload_release | 3.706 | 17.387 | 11.386 | 23.692 | Not run |
+| install_meshcentral_cert_runtime | 0.006 | 17.404 | 0.004 | 23.705 | Not run |
+| adopt_tiny_vless | 0.006 | 17.421 | 0.004 | 23.718 | Not run |
+| render_tunnels | 0.380 | 17.813 | 0.772 | 24.498 | Not run |
+| prepare_jellyfin | 0.006 | 17.831 | 0.004 | 24.511 | Not run |
+| prepare_compose | 0.542 | 18.385 | 0.774 | 25.293 | Not run |
+| load_components | 5.427 | 23.824 | 5.799 | 31.100 | Not run |
+| load_images | 0.007 | 23.842 | 0.006 | 31.114 | Not run |
+| prepare_qbittorrent | 0.005 | 23.859 | 0.004 | 31.126 | Not run |
+| activate_services | 1.607 | 25.477 | 1.842 | 32.976 | Not run |
+| stabilize_limits | 1.585 | 27.074 | 1.863 | 34.848 | Not run |
+| restart_tiny_vless | 0.006 | 27.091 | 0.004 | 34.861 | Not run |
+| bootstrap_jellyfin | 0.007 | 27.109 | 0.004 | 34.873 | Not run |
+| publish_qbittorrent | 0.006 | 27.126 | 0.004 | 34.885 | Not run |
+| publish_jellyfin | 0.006 | 27.143 | 0.004 | 34.897 | Not run |
+| validate_release | 1.561 | 28.717 | 2.426 | 37.332 | Not run |
+| commit_tiny_vless | 0.006 | 28.735 | 0.004 | 37.345 | Not run |
+| post_deploy_maintenance | 0.441 | 29.187 | 0.636 | 37.990 | Not run |
+| Complete release archive (bytes) | **550,061** | Not applicable | **550,217** | Not applicable | Not run |
+| First probe start gap (s), both exit 0 | **2.006656** | Not applicable | **2.008939604** | Not applicable | Not run |
+| Pre-deploy mirror audit (s), exit 0 | 1.137069 | Not applicable | 6.150670 | Not applicable | Not run |
+| Post-deploy mirror audit (s), exit 3 | 0.568935 | Not applicable | 6.062372 | Not applicable | Not run |
+| Guarded mirror pull (s), exit 0 | 0.617007 | Not applicable | 5.959079 | Not applicable | Not run |
+| Clean mirror re-audit (s), exit 0 | 0.578134 | Not applicable | 6.058233 | Not applicable | Not run |
+
+Mac ran at 03:45:07.350622–03:45:37.133328Z from `09558ba`, release
+`20261016T034507Z`; Cursor ran once at 03:54:36–03:55:20Z from `328f74ac`,
+release `20261016T035441Z`. Both use public source
+`a946cde0c46d4d3379732d298a3ddeb05c3c94849f7f4c01dd03da00405bf81c`
+and the same Tuvumā-only standard selection. All 25 native phases passed.
+Mac installed the changed native tools; Cursor reused them. These unequal normal
+caches qualify the **48.10% slower** Cursor whole command, which remains outside
+±10%. Upload is its complete owner work, not an isolated network clock.
+
+Both new manifests declare 152 files, locally verified; all 145 dependency rows
+and their actual bytes/modes/owners/device/inodes stayed exact. The fresh
+application and new complete manifest reached the existing read-only mount and
+pinned Node 26.9.0 runtime. The 215,568-byte program remains
+`e628abe3f9ccc20976d24801bc4c3461da6deba37fa2d5af23778d20d35b6d7a`.
+All fifteen unselected controls and sixteen images stayed unchanged; all sixteen
+containers run with zero restarts/OOM flags. Public Ticket, SDK and tunnel/origin
+stayed exact. Expected mirror drift closed through pull, exact review and clean
+re-audit; shared handovers were `328f74ac` and `0aa18e35`.
+Cloud publication is independently verified, but its finish/remote-verification
+clocks were not saved. A local-only observation at 04:09:20.417222Z found no
+owned deployment tmux/process, publisher or deploy directory; proof files remain.
+That current absence is not a historical connection-cleanup clock.
+
+The offline component-compression POC shrank 8,682,138 to 148,133 bytes, **98.29%**.
+That is the component-only compressed payload, not either complete archive above
+or a measured network saving. The earlier 198.336161-second combined deployment
+and matched SDK histories remain separate; neither the whole-workflow ±10%
+target nor 41 MB under thirty seconds is proved by this smaller package.
+
+Cursor's startup-observation helper files were initially absent. At 03:57:36Z
+a later shell invocation recovered its retained first-probe result; the original
+deployment process ran once. That probe began at 03:55:17.396774086Z and exited zero
+at 03:55:18.092226486Z. The recovery observation is not a new startup clock.
+
+Root's long-idle Ticket tab was STALE before one ordinary reload, then showed
+LIVE_FRESH with sequence 31→47, four enabled actions and no visible alerts,
+dialogs or new captured errors. Tuvumā restored the existing profile after reload
+and opened/closed Places without new captured errors. An automatic location
+update toast appeared; no new permission was granted, and zero automatic app
+writes are not claimed. No explicit account/photo/message or phone operation was
+submitted. Only the task-created Brave tab closed; the user's original tab and
+session were preserved. Fresh provider login, upload UI and physical-phone/
+iPhone/GPS acceptance remain unproved. Native capacity/TCP remains pending;
+no new native refresh or provider workaround was performed.
 
 ### Earlier SDK deployment with verified package reuse
 

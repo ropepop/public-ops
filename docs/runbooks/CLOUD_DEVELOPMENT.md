@@ -446,6 +446,10 @@ consumed-input digest matches and existing artifact checks pass. Reuse preserves
 the original source/release, manifest and receipt, rechecking retained bytes
 before and after staging. A selected legacy SDK manifest rebuilds once.
 Housekeeper still requires its complete public source fingerprint to match.
+Tuvumā always builds a fresh local application and complete manifest. It omits
+only dependencies whose exact rows and pinned runtime match a verified retained
+receipt; otherwise it sends the full package. Receiver checks still cover every
+declared file, including reused dependencies.
 Missing or changed inputs take the normal local build path; invalid retained
 artifacts stop deployment. Component admission and private configuration use
 their existing Go owners; Bash retains deployment sequencing.

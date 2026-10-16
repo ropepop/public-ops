@@ -112,6 +112,12 @@ accepted combined deployment reused the Mac SDK and built Tuvumā on Cursor.
 Whole-workflow speed parity, native delivery and remaining acceptance gaps are
 still open; the existing per-operation spending attestation was retained.
 
+Tuvumā dependency reuse and two-second startup checks now pass on Mac/Cursor.
+The same-source, Tuvumā-only standard commands took 29.782638/44.107606 seconds:
+Cursor is 48.10% slower, outside ±10%, with unequal native-tool cache work.
+The [timing ledger](../../runbooks/CLOUD_UNIFIED_TRIAL.md) records every phase,
+payload and startup observation; native capacity/TCP and physical/UI gaps remain.
+
 ## Artifact and acceptance contract
 
 Build changed components and affected dependencies only. Keep browser assets,
