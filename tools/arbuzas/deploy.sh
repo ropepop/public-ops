@@ -2785,7 +2785,7 @@ copy_tree_into_release() {
       -cf - "${path}"
   ) | (
     cd "${ARBUZAS_RELEASE_DIR}" || exit $?
-    tar -xf -
+    tar -xpf -
   )
 }
 

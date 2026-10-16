@@ -21,6 +21,8 @@ ORACLE = Path(__file__).with_name("release_source_oracle.py")
 SCRIPT = (REPO / "tools/example.invalid/deploy.sh").read_text()
 OLD = [sys.executable, str(ORACLE)]
 NEW = [str(NATIVE)]
+INPUTS = [str(REPO / "tools/example.invalid/go/bin/arbuzas-deployment-validate-native"),
+          "artifact-component-inputs", "ticket_remote_spacetime_sidecar"]
 checked = 0
 
 
@@ -79,10 +81,12 @@ FUNCTIONS = "\n".join(function(name) for name in (
     "prepare_local_release_bundle", "copy_tree_into_fast_release_overlay",
     "prepare_local_fast_release_overlay",
 ))
-def stage(destination, native, services=None, metadata_only=False, source=REPO):
+def stage(destination, native, services=None, metadata_only=False, source=REPO, caller_umask=None):
     # Only external identity/UID reads are replaced. Real copying, exclusions, hash
     # invocation and release.env writing execute unchanged; no env file is sourced.
     command = "set -eo pipefail\n" + FUNCTIONS + "\n"
+    if caller_umask is not None:
+        command += f"umask {caller_umask:03o}\n"
     command += "\ncompute_release_source_commit() { printf 'fixture-commit\\n'; }\n"
     command += "compute_release_source_dirty() { printf 'clean\\n'; }\n"
     command += f"remote_inline_shell() {{ printf '{os.getuid()}:{os.getgid()}\\n'; }}\n"
@@ -269,7 +273,7 @@ with tempfile.TemporaryDirectory(prefix="release-source-e2e-", dir="/tmp") as di
     # Freeze the actual checkout through the real full-copy boundary once, so
     # unrelated concurrent source edits cannot change one side of a comparison.
     source = temp / "source"
-    result = stage(source, False)
+    result = stage(source, False, caller_umask=0o022)
     assert result.returncode == 0, result.stderr
     shared = source / "workloads/shared-web"
     shared.mkdir(exist_ok=True)
@@ -294,6 +298,28 @@ with tempfile.TemporaryDirectory(prefix="release-source-e2e-", dir="/tmp") as di
         path = source / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text("synthetic excluded fixture")
+    # Public source permissions must survive a private cloud caller's umask.
+    public_modes = {"tools/example.invalid/deploy.sh": 0o755,
+                    "workloads/ticket-remote/spacetime-sidecar/package.json": 0o644}
+    assert {name: stat.S_IMODE((source / name).stat().st_mode) for name in public_modes} == public_modes
+    expected_inputs = run(INPUTS, source)
+    assert expected_inputs.returncode == 0, expected_inputs.stderr
+    staging_permissions = []
+    for caller_umask in (0o022, 0o077):
+        destination = temp / f"permissions-{caller_umask:03o}"
+        result = stage(destination, True, ["ticket_remote_spacetime_sidecar"],
+                       source=source, caller_umask=caller_umask)
+        assert result.returncode == 0, result.stderr
+        inputs = run(INPUTS, destination)
+        assert inputs.returncode == 0, inputs.stderr
+        modes = {name: stat.S_IMODE((destination / name).stat().st_mode) for name in public_modes}
+        staging_permissions.append(dict(umask=f"{caller_umask:03o}", public_modes=modes,
+                                        inputs=inputs.stdout.decode().strip()))
+        assert stat.S_IMODE(temp.stat().st_mode) == 0o700, "private temporary parent became public"
+        assert stat.S_IMODE((destination / "release.env").stat().st_mode) == 0o600
+        assert not any((destination / name).exists() for name in excluded)
+    assert all(item["public_modes"] == public_modes and item["inputs"] == expected_inputs.stdout.decode().strip()
+               for item in staging_permissions), staging_permissions
     journeys = []
     for name, services in (
         ("full", None), ("train", ["train_bot"]),
@@ -370,5 +396,6 @@ with tempfile.TemporaryDirectory(prefix="release-source-e2e-", dir="/tmp") as di
         "512_MiB_file": {"python": measurement(OLD, huge), "native": measurement(NEW, huge)},
     }
     print(json.dumps(dict(comparisons=checked, actual_local_journeys=journeys,
+        staging_permissions=staging_permissions,
         metadata_failure_preserved=failures, interrupted_native_retry="passed",
         invalid_utf8=invalid_name, unix_socket=socket_case, measurements=measured), indent=2))
