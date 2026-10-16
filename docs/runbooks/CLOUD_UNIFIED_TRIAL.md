@@ -6,6 +6,20 @@ This table preserves measured outcomes, including failures. Passing a source che
 
 ## Current proof and targets
 
+### Latest Android build and delivery — October 16
+
+| Same published source `2346a52a`, normal standard build | Mac | Cursor |
+| --- | ---: | ---: |
+| Fresh release metadata; compiled code and tests reused | **6.147179 s** | **8.167565 s** |
+
+Cursor's preceding changed-code build passed in **44.806966 s**. Its corrected
+standard APK deployment passed in **163.237777 s**, with an exact installed hash,
+successful runtime result, 17 fresh assets and the temporary pause restored.
+Independent Mac health and mirror checks passed. The warm build difference is
+**32.87%**, outside ±10%; native Codex delivery remains environment-blocked.
+[Full timings, qualifications and acceptance](#cursor-phone-delivery-and-maintenance-admission-correction-october-16)
+retain the earlier failure and distinguish whole commands from nested phases.
+
 ### Current portability checks and bounded repairs
 
 The final owned Rust source retirement is verified locally: 37 obsolete Android
@@ -2974,12 +2988,138 @@ The second build executed exactly `:app:checkComponentRegistry`,
 `:app:compressDebugAssets`, `:app:packageDebug` and `:app:assembleDebug`.
 Kotlin/Java compilation and core/debug unit tests were up-to-date; runtime Java
 was NO-SOURCE. No download lines were logged, which does not prove zero network
-use. Neither APK was installed; owned processes ended and Docker stayed unchanged.
+use. At those build measurements, neither APK was installed; owned processes ended and Docker stayed unchanged.
 No before/after public generated-file bytes/modes/owners or credential/user-state
 snapshots were captured, so those preservation comparisons are unverified.
 The 8.739216-second run is descriptively 42.17% slower than the prior Mac
 6.146955-second observation, with different source/hardware/work boundaries;
 it is not a matched speed result. Earlier three-platform results remain unchanged.
+
+### Cursor phone delivery and maintenance admission correction (October 16)
+
+The second `104b15ca` Cursor APK was subsequently installed once from Cursor,
+without a build on the server or phone. Android-consumed source inputs were
+unchanged through `405357b0`; the APK retained its original release provenance.
+The command ran at 05:22:37–05:25:13Z in **156.468435 seconds, exit 1**.
+Its APK transfer/install phase took **96.477 seconds** and package installation
+succeeded, but the explicit runtime redeploy was refused before its effect.
+
+The existing phone maintenance report records a non-deferred maintenance interval
+at 05:25:04.207058–05:25:08.120157Z. The refusal was recorded on the same phone
+at 05:25:05.359203Z, inside that interval. The startup grace did not protect the
+whole cloud permission-repair interval. This was an admission collision, not a
+failed compiler or permission to replay a physical action.
+
+Independent Mac observation subsequently confirmed the exact installed Cursor
+hash, healthy Ticket, successful adoption and no mutation/control owner in
+**1.657848 seconds**. Cursor's existing byte check passed all **17 runtime assets
+in 12.051063 seconds**. The five durable guards passed again with their exact
+schemas and zero rows; the task restored its saved false maintenance state once
+at 05:35:34.076576–05:35:38.992298Z, with strict false readback. Signed-in Brave
+then showed fresh state and advancing live frames, with no captured browser
+errors. Mac's configuration mirror audit was clean in **1.333013 seconds**;
+no pull was needed. No real registration or code-entry action was submitted.
+
+Published correction `2346a52a` keeps admission in the existing app owner:
+redeploy can add at most ten seconds of scheduled, cancellable waiting for
+positively identified in-process maintenance, then acquires the same lock and
+executes once. Other active in-process owners still refuse; disk stale-lock
+recovery and existing operation timeouts are unchanged. The host now reuses its
+existing native service-binding check before redundant state reads. Healthy
+permission repair uses **six remote calls rather than eight**, with no new
+parser, helper, option or production state.
+
+| Correction verification | Seconds | Result |
+| --- | ---: | --- |
+| Maintenance regression against unchanged owner | 10.150533 | Failed for the intended busy-admission reason |
+| Corrected redeploy fixture | 24.540262 | All 18 tests passed, including one effect after waiting, timeout, cancellation and competing-owner refusal |
+| Canonical Android profile | 60.220450 | Passed; 600 debug and 600 release tests, APK assembly and 22 cleanup cases |
+| Permission-call budget against unchanged owner | 0.072846 | Failed for eight calls, above the six-call budget |
+| Corrected permission fixture | 0.711291 | Passed; six calls and retained binding/recovery/preservation cases |
+| Pixel tools profile | 73.332850 | Passed |
+
+Both changes received independent review. All 297 retained public generated
+files kept their bytes, modes and owners. These check clocks are not APK-only
+or whole-deployment timings.
+
+| Ordinary standard producer on `2346a52a` | Mac | Cursor | Qualification |
+| --- | ---: | ---: | --- |
+| Changed-code build | Not isolated; included in the Android profile above | **44.806966 s** | Cursor compiled the changed app and reran debug tests; 13 tasks executed, 42 up-to-date |
+| Fresh metadata with compiled code/tests reused | **6.147179 s** | **8.167565 s** | Both ran six tasks and reused 49; normal platform caches and hardware differ |
+
+Mac ran at 05:55:39.600392–05:55:45.747671Z. Cursor's first and second commands
+ran at 05:54:46–05:55:31Z and 05:56:17–05:56:25Z. The warm Cursor observation
+is **32.87% slower**, outside the requested ±10% range; this is one observation
+per boundary, not controlled hardware parity or a cold-build claim. No download
+lines were logged, which does not establish zero network use. Mac's dirty=true
+truthfully retains unread `error.log`; Cursor's tracked source was clean.
+
+The selected Cursor APK is 17,728,864 bytes, approved-signer verified, SHA256
+`2eeb0fe2ef36763d537684e40632acafd324300828c204d49fde618128fd068b`,
+release `local-20261016T055617Z`, source `2346a52a`, dirty=false,
+built `2026-10-16T05:56:17Z`. The ordinary Mac output is 17,465,949 bytes,
+SHA256 `ba79367dfbd7299cd26785385e9b6839481959d6503e45b7d242fd0cf8eb3fc0`,
+release `local-20261016T055539Z`, same source, dirty=true. Both have all four
+asset-based release fields and no obsolete root Java properties entry; APK
+byte parity is not claimed. The previous verified Mac recovery APK was retained.
+
+The new guard ran at 06:02:04.672097–06:02:10.747851Z: operator verified,
+prior false, one true call/confirmation and all five exact schemas with zero
+rows. The corrected Cursor installer then passed once at **06:02:10–06:04:54Z** in
+**163.237777 seconds, exit 0**, with an artifact-backed successful runtime
+result and all 17 runtime assets fresh. Its owner-total clock was 157.424 seconds;
+the outer wrapper and nested phases are different boundaries.
+
+| Corrected Cursor delivery phase | Seconds |
+| --- | ---: |
+| APK transfer and package installation | 60.432 |
+| Battery whitelist | 1.952 |
+| Superuser-toast handling | 3.998 |
+| Runtime precheck | 5.223 |
+| Provision/stage | 0.010 |
+| Process preparation | 4.249 |
+| Permission readiness | **14.266** |
+| Action dispatch | 2.057 |
+| Artifact result wait | 44.483 |
+| Runtime asset postcheck | 5.477 |
+
+Permission readiness was 20.213 seconds in the earlier run. The six-call
+contract is fixture-proved; these live durations also include device work,
+the existing bind wait and changing network conditions. The 96.477→60.432-second
+transfer/install observations do not establish a code-caused throughput gain.
+The failed 156.468435-second earlier command and successful 163.237777-second
+corrected command have different outcomes and cannot prove a deployment speedup.
+
+A separate read-only installed-package hash check passed in **10.019917 seconds**
+at 06:05:43–06:05:53Z and matched the exact selected Cursor APK. Its four
+packaged release values are verified above. The successful action's JSON release
+fields were not printed separately: a private task driver incorrectly expected
+them in success console output and stopped after the successful installer.
+Only the not-yet-executed hash check and pause restoration followed; no installer
+or runtime action was replayed. The five guards again had exact schemas and
+zero rows. Restoration ran once at **06:05:53.921098–06:05:58.740085Z**, with
+strict false readback and publisher-temp cleanup confirmed.
+The guard-to-restoration span was **234.068 seconds**, including task-driver
+failure handling; it is a different boundary from the 163.237777-second installer.
+
+Independent Mac observation at **06:08:16.733957–06:08:18.538470Z** passed in
+**1.804397 seconds**: installed size/hash matched the selected Cursor APK,
+Ticket and capture were healthy, adoption had succeeded, code/reauth were idle,
+and no mutation lock or physical-control lease was active. The temporary forward
+and listener were removed. Final Mac mirror audit at
+**06:08:50.042476–06:08:51.076844Z** was clean in **1.034245 seconds**;
+no pull was required. All 37 eligible files and the manifest retained restricted
+permissions and regular-user ownership. The new and recovery Mac APKs remained
+unchanged. PHONE and mirror owners returned idle.
+At 06:13:16.151596Z, Cursor's four known task processes and its driver session
+were absent; publisher/deployment/SSH-error temporary directories were absent.
+Its retained task directory/APKs were regular-user owned with 0700/0600 modes.
+
+Post-install signed-in Brave showed live connection, fresh Ticket state and
+fresh advancing frames, with no captured browser errors. No real Ticket action
+or installed-iPhone appearance is proved by this delivery measurement. Current
+source checks, successful cloud installation and live viewer acceptance passed;
+whole-workflow speed parity and native Codex environment limits remain open.
 
 ### Earlier Android ordinary build: duplicate release tests removed
 
