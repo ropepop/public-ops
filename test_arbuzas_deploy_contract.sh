@@ -2834,41 +2834,10 @@ if "/srv/example.invalid/satiksme-bot/" not in satiksme_layout_scope or "/srv/ex
     raise SystemExit("Satiksme host layout gate creates unrelated Train state")
 if "validate_remote_private_configuration_permissions" not in host_baseline_block:
     raise SystemExit("full host validation omits private configuration permissions")
-for permission_validation_snippet in (
-    "private deployment configuration permissions",
-    "stat -c '%u:%g:%a'",
-    "Satiksme analyzer credentials remain inline",
-    "retired Satiksme analyzer model-key setting remains in the host env",
-    "restricted Satiksme analyzer credential is empty",
-    "restricted Satiksme analyzer session is empty",
-    "SATIKSME_CHAT_ANALYZER_ENABLED must remain false in the public container",
-    "Satiksme analyzer session remains exposed inside public application state",
-    "Satiksme analyzer private root has unsafe ownership or mode",
-    "Satiksme analyzer state directory has unsafe ownership or mode",
-    "unmanaged host environment history remains",
-):
-    if permission_validation_snippet not in private_configuration_block:
-        raise SystemExit(
-            f"private deployment permission validation is missing: {permission_validation_snippet}"
-        )
-if "^SATIKSME_CHAT_ANALYZER_ENABLED=false$" not in private_configuration_block:
-    raise SystemExit("private validation does not fail closed with the public analyzer disabled")
-for analyzer_session_path in (
-    "'/srv/example.invalid/satiksme-bot/state/chat-analyzer.session'",
-    "'/srv/example.invalid/satiksme-chat-analyzer/state/chat-analyzer.session'",
-):
-    if analyzer_session_path not in private_configuration_block:
-        raise SystemExit(f"private validation omits analyzer session boundary: {analyzer_session_path}")
-if "model-api-key.secret" in private_configuration_block:
-    raise SystemExit("private validation still requires the redundant model-key secret")
-if "^SATIKSME_CHAT_ANALYZER_MODEL_API_KEY(_FILE)?=" not in private_configuration_block:
-    raise SystemExit("private validation still accepts the retired model-key settings")
 if "validate_remote_root_probe" not in private_configuration_block:
     raise SystemExit("private configuration is no longer checked through the root-only probe")
 if 'validate_remote_private_configuration_permissions "${remote_release_dir}" satiksme' not in script:
     raise SystemExit("Satiksme preflight is not limited to Satiksme private configuration")
-if "if [[ '${scope}' == 'all' ]]; then" not in private_configuration_block:
-    raise SystemExit("full private validation no longer includes the other service-owned files")
 for upload_security_snippet in (
     "umask 077",
     "mktemp -d",

@@ -309,11 +309,10 @@ status=0
     for fault, expected in (("go", "74"), ("export", "73")):
         effects = root / "component-effects"
         effects.write_text("")
-        result = run(["build_local_component_artifacts"], common + f"FAULT={fault}\nEFFECTS={shlex.quote(str(effects))}\n" + """
+        result = run(["array_contains", "build_local_component_artifacts"], common + f"FAULT={fault}\nEFFECTS={shlex.quote(str(effects))}\n" + """
 COMPOSE_BUILD_SERVICES=(qbittorrent_housekeeper)
 prepare_component_artifact_reuse() { printf -v "${2}_BASE" '%s' ''; }
 export GOFLAGS=-overlay=/outside/overlay.json GOWORK=/outside/go.work GOAMD64=v3
-array_contains() { return 0; }
 check_local_build() { :; }
 require_cmd() { :; }
 go() {
@@ -438,10 +437,9 @@ status=0
         print(f"Native-eight Go-only generation: {elapsed:.6f}s; actual staged compiler and ELF admission; current warm cache.")
     component = root / "release/generated/artifacts/qbittorrent_housekeeper/qbittorrent-housekeeper"
     component.unlink()
-    result = run(["build_local_component_artifacts"], common + bindings + """
+    result = run(["array_contains", "build_local_component_artifacts"], common + bindings + """
 COMPOSE_BUILD_SERVICES=(qbittorrent_housekeeper)
 prepare_component_artifact_reuse() { printf -v "${2}_BASE" '%s' ''; }
-array_contains() { return 0; }
 check_local_build() { :; }
 local_docker() { return 73; }
 status=0

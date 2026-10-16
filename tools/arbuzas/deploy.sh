@@ -4138,12 +4138,13 @@ clone_reused_tiny_release_artifacts() {
 }
 
 clone_retained_component_artifact() {
-  local component="$1" retained="$2" original="$3" receipt="$4" expected=""
+  local component="$1" retained="$2" original="$3" receipt="$4" source="${5:-${ARBUZAS_RELEASE_SOURCE_SHA256:-}}" inputs="${6:-}" expected=""
   if [[ -n "${retained}" ]]; then
-    expected=" $(shell_quote "${original}") $(shell_quote "${ARBUZAS_RELEASE_SOURCE_SHA256}")"
+    expected=" $(shell_quote "${original}") $(shell_quote "${source}")"
   elif array_contains "${component}" ${COMPOSE_BUILD_SERVICES[@]+"${COMPOSE_BUILD_SERVICES[@]}"}; then
     expected=" $(shell_quote "${ARBUZAS_RELEASE_ID}") $(shell_quote "${ARBUZAS_RELEASE_SOURCE_SHA256}")"
   fi
+  [[ -z "${expected}" || -z "${inputs}" ]] || expected+=" $(shell_quote "${inputs}")"
   cat <<REMOTE_COMPONENT_RETAIN
     application="\${remote_tmp_dir}/generated/artifacts/${component}"
     if [[ -n $(shell_quote "${retained}") ]]; then
@@ -4224,7 +4225,8 @@ REMOTE_TRAIN_RETAIN
     '${DEPLOYMENT_VALIDATE_REMOTE_TOOL}' artifact-component-check satiksme_bot "\${application}"${expected} || exit \$?
 REMOTE_SATIKSME_RETAIN
   clone_retained_component_artifact ticket_remote_spacetime_sidecar "${RELEASE_REUSE_TICKET_SIDECAR_BASE:-}" \
-    "${RELEASE_REUSE_TICKET_SIDECAR_RELEASE:-}" "${RELEASE_REUSE_TICKET_SIDECAR_MANIFEST:-}" || return $?
+    "${RELEASE_REUSE_TICKET_SIDECAR_RELEASE:-}" "${RELEASE_REUSE_TICKET_SIDECAR_MANIFEST:-}" \
+    "${RELEASE_REUSE_TICKET_SIDECAR_SOURCE:-${ARBUZAS_RELEASE_SOURCE_SHA256:-}}" "${RELEASE_TICKET_SIDECAR_INPUTS:-}" || return $?
   expected=""
   if array_contains ticket_remote ${COMPOSE_BUILD_SERVICES[@]+"${COMPOSE_BUILD_SERVICES[@]}"}; then
     expected=" $(shell_quote "${ARBUZAS_RELEASE_ID}") $(shell_quote "${ARBUZAS_RELEASE_SOURCE_SHA256}")"
@@ -4900,9 +4902,10 @@ build_local_release_images() {
 }
 
 prepare_component_artifact_reuse() {
-  local component="$1" prefix="$2" decision retained original receipt
+  local component="$1" prefix="$2" inputs="${3:-}" decision retained original original_source receipt
   printf -v "${prefix}_BASE" '%s' ''
   printf -v "${prefix}_RELEASE" '%s' ''
+  printf -v "${prefix}_SOURCE" '%s' ''
   printf -v "${prefix}_MANIFEST" '%s' ''
   array_contains "${component}" ${COMPOSE_BUILD_SERVICES[@]+"${COMPOSE_BUILD_SERVICES[@]}"} || return 0
   decision="$(remote_root_shell "
@@ -4914,30 +4917,41 @@ prepare_component_artifact_reuse() {
     application=\"\${retained}/generated/artifacts/${component}\"
     [[ -e \"\${application}\" || -L \"\${application}\" ]] || exit 0
     '${DEPLOYMENT_VALIDATE_REMOTE_TOOL}' artifact-component-check '${component}' \"\${application}\" || exit \$?
-    original=\$(python3 - \"\${application}/manifest.json\" '${ARBUZAS_RELEASE_SOURCE_SHA256}' <<'PY'
+    original=\$(python3 - \"\${application}/manifest.json\" '${ARBUZAS_RELEASE_SOURCE_SHA256}' '${inputs}' <<'PY'
 import json, sys
 manifest = json.load(open(sys.argv[1]))
-if manifest['source'] == sys.argv[2]: print(manifest['release'])
+matches = manifest.get('inputs') == sys.argv[3] if sys.argv[3] else manifest['source'] == sys.argv[2]
+if matches: print(manifest['release'] + '\\t' + manifest['source'])
 PY
     ) || exit \$?
     [[ -n \"\${original}\" ]] || exit 0
-    '${DEPLOYMENT_VALIDATE_REMOTE_TOOL}' artifact-component-check '${component}' \"\${application}\" \"\${original}\" '${ARBUZAS_RELEASE_SOURCE_SHA256}' || exit \$?
+    IFS=\$'\\t' read -r original original_source <<< \"\${original}\"
+    '${DEPLOYMENT_VALIDATE_REMOTE_TOOL}' artifact-component-check '${component}' \"\${application}\" \"\${original}\" \"\${original_source}\" ${inputs:+$(shell_quote "${inputs}")} || exit \$?
     receipt=\$('${DEPLOYMENT_VALIDATE_REMOTE_TOOL}' upload-receipt \"\${application}/manifest.json\") || exit \$?
-    printf '%s\\t%s\\t%s\\n' \"\${retained}\" \"\${original}\" \"\${receipt}\"
+    printf '%s\\t%s\\t%s\\t%s\\n' \"\${retained}\" \"\${original}\" \"\${original_source}\" \"\${receipt}\"
   ")" || return $?
   [[ -n "${decision}" ]] || return 0
-  IFS=$'\t' read -r retained original receipt <<< "${decision}"
+  IFS=$'\t' read -r retained original original_source receipt <<< "${decision}"
   [[ "${retained}" == "${REMOTE_RELEASES_ROOT}/"* && "${retained#"${REMOTE_RELEASES_ROOT}/"}" =~ ^[A-Za-z0-9._-]+$ && "${retained##*/}" != . && "${retained##*/}" != .. ]] || return 1
-  [[ "${original}" =~ ^[A-Za-z0-9._-]+$ && "${original}" != . && "${original}" != .. && "${receipt}" =~ ^[1-9][0-9]*\ [0-9a-f]{64}$ ]] || return 1
+  [[ "${original}" =~ ^[A-Za-z0-9._-]+$ && "${original}" != . && "${original}" != .. && "${original_source}" =~ ^[0-9a-f]{64}$ && "${receipt}" =~ ^[1-9][0-9]*\ [0-9a-f]{64}$ ]] || return 1
   printf -v "${prefix}_BASE" '%s' "${retained}"
   printf -v "${prefix}_RELEASE" '%s' "${original}"
+  printf -v "${prefix}_SOURCE" '%s' "${original_source}"
   printf -v "${prefix}_MANIFEST" '%s' "${receipt}"
-  log "Reusing the verified ${component} package for the exact public source"
+  if [[ -n "${inputs}" ]]; then
+    log "Reusing the verified ${component} package for equal component inputs"
+  else
+    log "Reusing the verified ${component} package for the exact public source"
+  fi
 }
 
 build_local_component_artifacts() {
   prepare_component_artifact_reuse qbittorrent_housekeeper RELEASE_REUSE_HOUSEKEEPER || return $?
-  prepare_component_artifact_reuse ticket_remote_spacetime_sidecar RELEASE_REUSE_TICKET_SIDECAR || return $?
+  RELEASE_TICKET_SIDECAR_INPUTS=""
+  if array_contains ticket_remote_spacetime_sidecar ${COMPOSE_BUILD_SERVICES[@]+"${COMPOSE_BUILD_SERVICES[@]}"}; then
+    RELEASE_TICKET_SIDECAR_INPUTS="$("${DEPLOYMENT_VALIDATE_LOCAL_TOOL}" artifact-component-inputs ticket_remote_spacetime_sidecar "${ARBUZAS_RELEASE_DIR}")" || return $?
+  fi
+  prepare_component_artifact_reuse ticket_remote_spacetime_sidecar RELEASE_REUSE_TICKET_SIDECAR "${RELEASE_TICKET_SIDECAR_INPUTS}" || return $?
   if array_contains qbittorrent_housekeeper ${COMPOSE_BUILD_SERVICES[@]+"${COMPOSE_BUILD_SERVICES[@]}"} && [[ -z "${RELEASE_REUSE_HOUSEKEEPER_BASE}" ]]; then
   local application="${ARBUZAS_RELEASE_DIR}/generated/artifacts/qbittorrent_housekeeper"
   check_local_build || return $?
@@ -5064,18 +5078,37 @@ build_local_component_artifacts() {
     ) || return $?
     chmod 0755 "${application%/*/*}" "${application%/*}" "${application}" "${application}/ticket-remote-spacetime-sidecar" || return $?
     "${DEPLOYMENT_VALIDATE_LOCAL_TOOL}" artifact-component-receipt ticket_remote_spacetime_sidecar "${application}" \
-      "${ARBUZAS_RELEASE_ID}" "${ARBUZAS_RELEASE_SOURCE_SHA256}" > "${application}/manifest.json" || return $?
+      "${ARBUZAS_RELEASE_ID}" "${ARBUZAS_RELEASE_SOURCE_SHA256}" "${RELEASE_TICKET_SIDECAR_INPUTS}" > "${application}/manifest.json" || return $?
     chmod 0644 "${application}/manifest.json" || return $?
     "${DEPLOYMENT_VALIDATE_LOCAL_TOOL}" artifact-component-check ticket_remote_spacetime_sidecar "${application}" \
-      "${ARBUZAS_RELEASE_ID}" "${ARBUZAS_RELEASE_SOURCE_SHA256}" || return $?
+      "${ARBUZAS_RELEASE_ID}" "${ARBUZAS_RELEASE_SOURCE_SHA256}" "${RELEASE_TICKET_SIDECAR_INPUTS}" || return $?
   fi
   if array_contains tuvuma ${COMPOSE_BUILD_SERVICES[@]+"${COMPOSE_BUILD_SERVICES[@]}"}; then
     local application="${ARBUZAS_RELEASE_DIR}/generated/artifacts/tuvuma"
-    check_local_build || return $?
-    local_docker buildx build --builder default --platform linux/amd64 --target artifact \
-      --output "type=local,dest=${application}" \
-      "${ARBUZAS_RELEASE_DIR}/workloads/tuvuma" >&2 || return $?
-    chmod 0755 "${application%/*/*}" "${application%/*}" "${application}" "${application}/server/dist/tuvuma-server" || return $?
+    require_cmd node || return $?
+    require_cmd npm || return $?
+    [[ "$(node --version)" == v26.9.0 ]] || { echo 'Tuvuma producer requires Node26.9.0' >&2; return 1; }
+    (
+      umask 077
+      stage="$(mktemp -d "${TMPDIR:-/tmp}/tuvuma-source.XXXXXX")" || exit $?
+      trap 'rm -rf -- "$stage"' EXIT
+      archive_tar -C "${ARBUZAS_RELEASE_DIR}/workloads/tuvuma" -cf - \
+        server/package.json server/package-lock.json server/build.mjs server/src \
+        web-client/package.json web-client/package-lock.json web-client/tsconfig.json \
+        web-client/build.mjs web-client/index.html web-client/src | tar -C "$stage" -xf - || exit $?
+      cd "$stage/web-client" || exit $?
+      npm ci --ignore-scripts --no-audit --no-fund >&2 && npm run build >&2 || exit $?
+      cd "$stage/server" || exit $?
+      npm ci --ignore-scripts --no-audit --no-fund >&2 && npm run build >&2 || exit $?
+      node --check dist/tuvuma-server || exit $?
+      npm ci --omit=dev --ignore-scripts --os=linux --cpu=x64 --libc=glibc --no-audit --no-fund >&2 || exit $?
+      rm -rf -- node_modules/.bin || exit $?
+      mkdir -p "${application}/server" "${application}/web-client" || exit $?
+      cp -R dist node_modules "${application}/server/" || exit $?
+      cp -R "$stage/web-client/dist" "${application}/web-client/" || exit $?
+    ) || return $?
+    chmod -R u=rwX,go=rX "${application}" || return $?
+    chmod 0755 "${application%/*/*}" "${application%/*}" "${application}/server/dist/tuvuma-server" || return $?
     "${DEPLOYMENT_VALIDATE_LOCAL_TOOL}" artifact-component-receipt tuvuma "${application}" \
       "${ARBUZAS_RELEASE_ID}" "${ARBUZAS_RELEASE_SOURCE_SHA256}" > "${application}/manifest.json" || return $?
     chmod 0644 "${application}/manifest.json" || return $?
@@ -5110,187 +5143,18 @@ prepare_local_release_artifacts() {
 }
 
 load_remote_component_artifacts() {
-  local application="${REMOTE_RELEASES_ROOT}/${ARBUZAS_RELEASE_ID}/generated/artifacts/qbittorrent_housekeeper" expected="" admission_script=""
-  if array_contains qbittorrent_housekeeper ${COMPOSE_BUILD_SERVICES[@]+"${COMPOSE_BUILD_SERVICES[@]}"}; then
-    expected=" $(shell_quote "${RELEASE_REUSE_HOUSEKEEPER_RELEASE:-${ARBUZAS_RELEASE_ID}}") $(shell_quote "${ARBUZAS_RELEASE_SOURCE_SHA256}")"
-  fi
-  admission_script="(
-    '${DEPLOYMENT_VALIDATE_REMOTE_TOOL}' artifact-component-check qbittorrent_housekeeper $(shell_quote "${application}")${expected} || exit \$?
-    if [[ -n $(shell_quote "${RELEASE_REUSE_HOUSEKEEPER_MANIFEST:-}") ]]; then
-      [[ \$('${DEPLOYMENT_VALIDATE_REMOTE_TOOL}' upload-receipt $(shell_quote "${application}/manifest.json")) == $(shell_quote "${RELEASE_REUSE_HOUSEKEEPER_MANIFEST:-}") ]] || { echo 'Reused housekeeper manifest changed before admission' >&2; exit 1; }
-    fi
-    tmp=\$(mktemp -d /tmp/arbuzas-component-check.XXXXXX)
-    trap 'rm -rf -- \"\${tmp}\"' EXIT
-    runtime='alpine:3.22@sha256:14358309a308569c32bdc37e2e0e9694be33a9d99e68afb0f5ff33cc1f695dce'
-    timeout 30 docker run --rm --pull never --platform linux/amd64 --network none --read-only --cap-drop ALL --security-opt no-new-privileges:true \
-      --pids-limit 32 --memory 64m --memory-swap 64m --user '${ARBUZAS_QBITTORRENT_PUID}:${ARBUZAS_QBITTORRENT_PGID}' \
-      --mount $(shell_quote "type=bind,source=${application}/ca-certificates.crt,target=/etc/ssl/certs/ca-certificates.crt,readonly") \
-      --entrypoint /bin/sh \"\${runtime}\" -c 'test -s /etc/ssl/certs/ca-certificates.crt && command -v wget >/dev/null' || exit \$?
-    status=0
-    timeout 30 docker run --rm --pull never --platform linux/amd64 --network none --read-only --cap-drop ALL --security-opt no-new-privileges:true \
-      --pids-limit 32 --memory 64m --memory-swap 64m --user '${ARBUZAS_QBITTORRENT_PUID}:${ARBUZAS_QBITTORRENT_PGID}' \
-      --mount $(shell_quote "type=bind,source=${application},target=/app,readonly") --env SOFT_CAP_BYTES=invalid \
-      --mount $(shell_quote "type=bind,source=${application}/ca-certificates.crt,target=/etc/ssl/certs/ca-certificates.crt,readonly") \
-      --entrypoint /app/qbittorrent-housekeeper \"\${runtime}\" > \"\${tmp}/program\" 2>&1 || status=\$?
-    [[ \"\${status}\" == 1 ]] && grep -Fq 'parse SOFT_CAP_BYTES' \"\${tmp}/program\" || { echo 'Component executable did not run under the pinned runtime' >&2; exit 1; }
-  )"
-  local qbittorrent_application="${REMOTE_RELEASES_ROOT}/${ARBUZAS_RELEASE_ID}/generated/artifacts/qbittorrent" qbittorrent_expected=""
-  if array_contains qbittorrent ${COMPOSE_BUILD_SERVICES[@]+"${COMPOSE_BUILD_SERVICES[@]}"}; then
-    qbittorrent_expected=" $(shell_quote "${ARBUZAS_RELEASE_ID}") $(shell_quote "${ARBUZAS_RELEASE_SOURCE_SHA256}")"
-  fi
-  admission_script+="
-  (
-    '${DEPLOYMENT_VALIDATE_REMOTE_TOOL}' artifact-component-check qbittorrent $(shell_quote "${qbittorrent_application}")${qbittorrent_expected} || exit \$?
-    runtime='lscr.io/linuxserver/qbittorrent:5.2.3@sha256:1a4641fa759dee784708ed277ece10adbbc5810ebb8bb9fdfe1cf00031f5ab2b'
-    timeout 30 docker run --rm --pull never --platform linux/amd64 --network none --read-only --cap-drop ALL --security-opt no-new-privileges:true \
-      --pids-limit 32 --memory 64m --memory-swap 64m --user 0:0 --tmpfs /tmp:rw,noexec,nosuid,nodev,size=8m,mode=1777 \
-      --mount $(shell_quote "type=bind,source=${qbittorrent_application}/vuetorrent,target=/vuetorrent,readonly") \
-      --mount $(shell_quote "type=bind,source=${qbittorrent_application}/arbuzas-qbittorrent-runtime,target=/usr/local/bin/arbuzas-qbittorrent-runtime,readonly") \
-      --mount $(shell_quote "type=bind,source=${qbittorrent_application}/qbittorrent-entrypoint,target=/usr/local/bin/qbittorrent-entrypoint,readonly") \
-      --mount $(shell_quote "type=bind,source=${qbittorrent_application}/qbittorrent-memory-health,target=/usr/local/bin/qbittorrent-memory-health,readonly") \
-      --entrypoint /bin/sh \"\${runtime}\" -c '
-        set -eu
-        test -x /init
-        test -s /vuetorrent/public/index.html
-        sh -n /usr/local/bin/qbittorrent-entrypoint
-        sh -n /usr/local/bin/qbittorrent-memory-health
-        status=0
-        /usr/local/bin/qbittorrent-entrypoint >/tmp/qbittorrent-admission 2>&1 || status=\$?
-        test \"\$status\" = 78
-        grep -Fq \"the capped /downloads volume marker is missing or invalid\" /tmp/qbittorrent-admission
-        status=0
-        /usr/local/bin/qbittorrent-memory-health /tmp/no-such-cgroup >/tmp/qbittorrent-memory-admission 2>&1 || status=\$?
-        test \"\$status\" = 1
-        grep -Fq \"qBittorrent memory health:\" /tmp/qbittorrent-memory-admission
-      ' || exit \$?
-  )"
-  local train_application="${REMOTE_RELEASES_ROOT}/${ARBUZAS_RELEASE_ID}/generated/artifacts/train_bot" train_expected=""
-  if array_contains train_bot ${COMPOSE_BUILD_SERVICES[@]+"${COMPOSE_BUILD_SERVICES[@]}"}; then
-    train_expected=" $(shell_quote "${ARBUZAS_RELEASE_ID}") $(shell_quote "${ARBUZAS_RELEASE_SOURCE_SHA256}")"
-  fi
-  admission_script+="
-  (
-    '${DEPLOYMENT_VALIDATE_REMOTE_TOOL}' artifact-component-check train_bot $(shell_quote "${train_application}")${train_expected} || exit \$?
-    runtime='alpine:3.22@sha256:14358309a308569c32bdc37e2e0e9694be33a9d99e68afb0f5ff33cc1f695dce'
-    timeout 30 docker run --rm --pull never --platform linux/amd64 --network none --read-only --cap-drop ALL --security-opt no-new-privileges:true \
-      --pids-limit 32 --memory 64m --memory-swap 64m --user 1001:1001 --tmpfs /tmp:rw,noexec,nosuid,nodev,size=8m,mode=1777 \
-      --mount $(shell_quote "type=bind,source=${train_application},target=/usr/local/bin,readonly") \
-      --mount $(shell_quote "type=bind,source=${train_application}/ca-certificates.crt,target=/etc/ssl/certs/ca-certificates.crt,readonly") \
-      --entrypoint /bin/sh \"\${runtime}\" -c '
-        set -eu
-        test -s /etc/ssl/certs/ca-certificates.crt
-        command -v wget >/dev/null
-        command -v nslookup >/dev/null
-        train-bot spacetime-sync -help >/dev/null 2>&1
-        train-scrape -help >/dev/null 2>&1
-        status=0
-        train-bundle >/tmp/train-bundle-admission 2>&1 || status=\$?
-        test \"\$status\" = 1
-        grep -Fq \"usage: train-bundle\" /tmp/train-bundle-admission
-      ' || exit \$?
-  )"
-  local satiksme_application="${REMOTE_RELEASES_ROOT}/${ARBUZAS_RELEASE_ID}/generated/artifacts/satiksme_bot" satiksme_expected=""
-  if array_contains satiksme_bot ${COMPOSE_BUILD_SERVICES[@]+"${COMPOSE_BUILD_SERVICES[@]}"}; then
-    satiksme_expected=" $(shell_quote "${ARBUZAS_RELEASE_ID}") $(shell_quote "${ARBUZAS_RELEASE_SOURCE_SHA256}")"
-  fi
-  admission_script+="
-  (
-    '${DEPLOYMENT_VALIDATE_REMOTE_TOOL}' artifact-component-check satiksme_bot $(shell_quote "${satiksme_application}")${satiksme_expected} || exit \$?
-    runtime='alpine:3.22@sha256:14358309a308569c32bdc37e2e0e9694be33a9d99e68afb0f5ff33cc1f695dce'
-    timeout 30 docker run --rm --pull never --platform linux/amd64 --network none --read-only --cap-drop ALL --security-opt no-new-privileges:true \
-      --pids-limit 32 --memory 64m --memory-swap 64m --user 1001:1001 --tmpfs /tmp:rw,noexec,nosuid,nodev,size=8m,mode=1777 \
-      --mount $(shell_quote "type=bind,source=${satiksme_application},target=/usr/local/bin,readonly") \
-      --mount $(shell_quote "type=bind,source=${satiksme_application}/ca-certificates.crt,target=/etc/ssl/certs/ca-certificates.crt,readonly") \
-      --entrypoint /bin/sh \"\${runtime}\" -c '
-        set -eu
-        test -s /etc/ssl/certs/ca-certificates.crt
-        command -v wget >/dev/null
-        command -v nslookup >/dev/null
-        satiksme-server --help >/dev/null
-        satiksme-analyzer --help >/dev/null
-        satiksme-chat-analyzer-session -help >/dev/null 2>&1
-        satiksme-mtproto </dev/null
-        status=0
-        satiksme-catalog >/tmp/satiksme-catalog-admission 2>&1 || status=\$?
-        test \"\$status\" = 1
-        grep -Fq \"usage: satiksme-catalog\" /tmp/satiksme-catalog-admission
-        status=0
-        satiksme-live </dev/null >/tmp/satiksme-live-admission 2>&1 || status=\$?
-        test \"\$status\" = 1
-        grep -Fq \"decode live request\" /tmp/satiksme-live-admission
-      ' || exit \$?
-  )"
-  local ticket_application="${REMOTE_RELEASES_ROOT}/${ARBUZAS_RELEASE_ID}/generated/artifacts/ticket_remote_spacetime_sidecar" ticket_expected=""
-  if array_contains ticket_remote_spacetime_sidecar ${COMPOSE_BUILD_SERVICES[@]+"${COMPOSE_BUILD_SERVICES[@]}"}; then
-    ticket_expected=" $(shell_quote "${RELEASE_REUSE_TICKET_SIDECAR_RELEASE:-${ARBUZAS_RELEASE_ID}}") $(shell_quote "${ARBUZAS_RELEASE_SOURCE_SHA256}")"
-  fi
-  admission_script+="
-  (
-    '${DEPLOYMENT_VALIDATE_REMOTE_TOOL}' artifact-component-check ticket_remote_spacetime_sidecar $(shell_quote "${ticket_application}")${ticket_expected} || exit \$?
-    if [[ -n $(shell_quote "${RELEASE_REUSE_TICKET_SIDECAR_MANIFEST:-}") ]]; then
-      [[ \$('${DEPLOYMENT_VALIDATE_REMOTE_TOOL}' upload-receipt $(shell_quote "${ticket_application}/manifest.json")) == $(shell_quote "${RELEASE_REUSE_TICKET_SIDECAR_MANIFEST:-}") ]] || { echo 'Reused Ticket sidecar manifest changed before admission' >&2; exit 1; }
-    fi
-    tmp=\$(mktemp -d /tmp/arbuzas-ticket-sidecar-check.XXXXXX)
-    trap 'rm -rf -- \"\${tmp}\"' EXIT
-    runtime='node:26.9.0-bookworm-slim@sha256:582460f614631b59b824ac6020533b9bf339c7fdf3a6d7db31abb6b4065f0212'
-    timeout 30 docker run --rm --init --pull never --platform linux/amd64 --network none --read-only --cap-drop ALL --security-opt no-new-privileges:true \
-      --pids-limit 32 --memory 128m --memory-swap 128m --user 1001:1001 \
-      --mount $(shell_quote "type=bind,source=${ticket_application}/ticket-remote-spacetime-sidecar,target=/usr/local/bin/ticket-remote-spacetime-sidecar,readonly") \
-      --entrypoint node \"\${runtime}\" --check /usr/local/bin/ticket-remote-spacetime-sidecar || exit \$?
-    status=0
-    timeout 30 docker run --rm --init --pull never --platform linux/amd64 --network none --read-only --cap-drop ALL --security-opt no-new-privileges:true \
-      --pids-limit 32 --memory 128m --memory-swap 128m --user 1001:1001 \
-      --mount $(shell_quote "type=bind,source=${ticket_application}/ticket-remote-spacetime-sidecar,target=/usr/local/bin/ticket-remote-spacetime-sidecar,readonly") \
-      --entrypoint node \"\${runtime}\" /usr/local/bin/ticket-remote-spacetime-sidecar > \"\${tmp}/program\" 2>&1 || status=\$?
-    [[ \"\${status}\" == 2 ]] && grep -Fxq 'ticket_remote_spacetime_sidecar config error: TICKET_REMOTE_SPACETIME_DATABASE is required' \"\${tmp}/program\" || { echo 'Ticket sidecar did not run under the pinned runtime' >&2; exit 1; }
-  )"
-  local ticket_public_application="${REMOTE_RELEASES_ROOT}/${ARBUZAS_RELEASE_ID}/generated/artifacts/ticket_remote" ticket_public_expected=""
-  if array_contains ticket_remote ${COMPOSE_BUILD_SERVICES[@]+"${COMPOSE_BUILD_SERVICES[@]}"}; then
-    ticket_public_expected=" $(shell_quote "${ARBUZAS_RELEASE_ID}") $(shell_quote "${ARBUZAS_RELEASE_SOURCE_SHA256}")"
-  fi
-  admission_script+="
-  (
-    '${DEPLOYMENT_VALIDATE_REMOTE_TOOL}' artifact-component-check ticket_remote $(shell_quote "${ticket_public_application}")${ticket_public_expected} || exit \$?
-    runtime='alpine:3.22@sha256:14358309a308569c32bdc37e2e0e9694be33a9d99e68afb0f5ff33cc1f695dce'
-    timeout 30 docker run --rm --pull never --platform linux/amd64 --network none --read-only --cap-drop ALL --security-opt no-new-privileges:true \
-      --pids-limit 32 --memory 64m --memory-swap 64m --user 1001:1001 --tmpfs /tmp:rw,noexec,nosuid,nodev,size=8m,mode=1777 \
-      --mount $(shell_quote "type=bind,source=${ticket_public_application},target=/usr/local/bin,readonly") \
-      --mount $(shell_quote "type=bind,source=${ticket_public_application}/ca-certificates.crt,target=/etc/ssl/certs/ca-certificates.crt,readonly") \
-      --env TICKET_REMOTE_PORT=0 --entrypoint /bin/sh \"\${runtime}\" -c '
-        set -eu
-        test -s /etc/ssl/certs/ca-certificates.crt
-        command -v wget >/dev/null
-        command -v nslookup >/dev/null
-        status=0
-        ticket-remote >/tmp/ticket-public-admission 2>&1 || status=\$?
-        test \"\$status\" = 1
-        grep -Fxq \"ticket-remote: load config: TICKET_REMOTE_PORT out of range: 0\" /tmp/ticket-public-admission
-      ' || exit \$?
-  )"
-
-  local tuvuma_application="${REMOTE_RELEASES_ROOT}/${ARBUZAS_RELEASE_ID}/generated/artifacts/tuvuma" tuvuma_expected=""
-  if array_contains tuvuma ${COMPOSE_BUILD_SERVICES[@]+"${COMPOSE_BUILD_SERVICES[@]}"}; then
-    tuvuma_expected=" $(shell_quote "${ARBUZAS_RELEASE_ID}") $(shell_quote "${ARBUZAS_RELEASE_SOURCE_SHA256}")"
-  fi
-  admission_script+="
-  (
-    if [[ -e $(shell_quote "${tuvuma_application}") || -n $(shell_quote "${tuvuma_expected}") ]]; then
-      '${DEPLOYMENT_VALIDATE_REMOTE_TOOL}' artifact-component-check tuvuma $(shell_quote "${tuvuma_application}")${tuvuma_expected} || exit \$?
-      runtime='node:26.9.0-bookworm-slim@sha256:582460f614631b59b824ac6020533b9bf339c7fdf3a6d7db31abb6b4065f0212'
-      timeout 30 docker run --rm --pull never --platform linux/amd64 --network none --read-only --cap-drop ALL --security-opt no-new-privileges:true \
-        --pids-limit 128 --memory 512m --memory-swap 512m --user 1000:1000 --workdir /app/server \
-        --mount $(shell_quote "type=bind,source=${tuvuma_application},target=/app,readonly") \
-        --entrypoint node \"\${runtime}\" --input-type=module -e '
-          import sharp from \"sharp\";
-          await sharp({create:{width:1,height:1,channels:3,background:\"black\"}}).webp().toBuffer();
-        ' || exit \$?
-      timeout 30 docker run --rm --pull never --platform linux/amd64 --network none --read-only --cap-drop ALL --security-opt no-new-privileges:true \
-        --pids-limit 128 --memory 512m --memory-swap 512m --user 1000:1000 \
-        --mount $(shell_quote "type=bind,source=${tuvuma_application},target=/app,readonly") \
-        --entrypoint node \"\${runtime}\" --check /app/server/dist/tuvuma-server || exit \$?
-    fi
-  )"
-  remote_root_shell "${admission_script}"
+  local argument command="$(shell_quote "${DEPLOYMENT_VALIDATE_REMOTE_TOOL}") artifact-components-admit"
+  for argument in \
+    "${REMOTE_RELEASES_ROOT}/${ARBUZAS_RELEASE_ID}" "${ARBUZAS_RELEASE_ID}" "${ARBUZAS_RELEASE_SOURCE_SHA256}" \
+    "${ARBUZAS_QBITTORRENT_PUID}:${ARBUZAS_QBITTORRENT_PGID}" \
+    "${RELEASE_REUSE_HOUSEKEEPER_RELEASE:-${ARBUZAS_RELEASE_ID}}" "${RELEASE_REUSE_HOUSEKEEPER_MANIFEST:-}" \
+    "${RELEASE_REUSE_TICKET_SIDECAR_RELEASE:-${ARBUZAS_RELEASE_ID}}" \
+    "${RELEASE_REUSE_TICKET_SIDECAR_SOURCE:-${ARBUZAS_RELEASE_SOURCE_SHA256}}" \
+    "${RELEASE_TICKET_SIDECAR_INPUTS:-}" "${RELEASE_REUSE_TICKET_SIDECAR_MANIFEST:-}" \
+    ${COMPOSE_BUILD_SERVICES[@]+"${COMPOSE_BUILD_SERVICES[@]}"}; do
+    command+=" $(shell_quote "${argument}")"
+  done
+  remote_root_shell "${command}"
 }
 
 load_remote_release_images() {
@@ -6293,108 +6157,7 @@ validate_remote_private_configuration_permissions() {
   populate_current_diagnostic_services diagnostics_services
   validate_remote_root_probe "${remote_release_dir}" \
     "private deployment configuration permissions" \
-    "
-      assert_private_file() {
-        local path=\"\$1\"
-        local expected=\"\$2\"
-        [[ -f \"\${path}\" && ! -L \"\${path}\" ]] || {
-          echo \"missing or unsafe private deployment file: \${path}\" >&2
-          return 1
-        }
-        [[ \"\$(stat -c '%u:%g:%a' \"\${path}\")\" == \"\${expected}\" ]] || {
-          echo \"private deployment file has unsafe ownership or mode: \${path}\" >&2
-          return 1
-        }
-      }
-
-      assert_private_file '/etc/example.invalid/env/satiksme-bot.env' '1001:1001:600'
-      assert_private_file '/etc/example.invalid/secrets/satiksme-bot-spacetime.key' '1001:1001:600'
-      assert_private_file '/etc/example.invalid/secrets/satiksme-bot-web-session-secret' '1001:1001:600'
-      assert_private_file '/etc/example.invalid/secrets/satiksme-telegram-client.secret' '1001:1001:600'
-      assert_private_file '/etc/example.invalid/cloudflared/satiksme-bot.json' '501:50:600'
-      if [[ '${scope}' == 'all' ]]; then
-        assert_private_file '/etc/example.invalid/env/train-bot.env' '1001:1001:600'
-        assert_private_file '/etc/example.invalid/secrets/train-bot-spacetime.key' '1001:1001:600'
-        assert_private_file '/etc/example.invalid/secrets/train-bot-web-session-secret' '1001:1001:600'
-        assert_private_file '/etc/example.invalid/cloudflared/train-bot.json' '501:50:600'
-        assert_private_file '/etc/example.invalid/env/ticket-remote.env' '1001:1001:600'
-        assert_private_file '/etc/example.invalid/env/meshcentral.env' '0:0:600'
-        assert_private_file '/etc/example.invalid/env/meshcentral-config.json' '0:0:600'
-      fi
-
-      if grep -Eq '^SATIKSME_CHAT_ANALYZER_(PHONE|PASSWORD|API_ID|API_HASH|GOOGLE_API_KEY|MODEL_API_KEY)=.+' \
-          '/etc/example.invalid/env/satiksme-bot.env'; then
-        echo 'Satiksme analyzer credentials remain inline in the host env' >&2
-        exit 1
-      fi
-      if grep -Eq '^SATIKSME_CHAT_ANALYZER_MODEL_API_KEY(_FILE)?=' \
-          '/etc/example.invalid/env/satiksme-bot.env'; then
-        echo 'retired Satiksme analyzer model-key setting remains in the host env' >&2
-        exit 1
-      fi
-
-      if ! grep -Eq '^SATIKSME_CHAT_ANALYZER_ENABLED=false$' \
-          '/etc/example.invalid/env/satiksme-bot.env'; then
-        echo 'SATIKSME_CHAT_ANALYZER_ENABLED must remain false in the public container' >&2
-        exit 1
-      fi
-
-      if grep -Eq '^  satiksme_analyzer:' '${remote_release_dir}/infra/example.invalid/docker/compose.yml'; then
-        assert_private_file '/etc/example.invalid/env/satiksme-chat-analyzer.env' '0:0:600'
-        grep -Eq '^SATIKSME_CHAT_ANALYZER_ENABLED=true$' '/etc/example.invalid/env/satiksme-chat-analyzer.env'
-        if grep -Eq '^(BOT_TOKEN|SATIKSME_CHAT_ANALYZER_(PHONE|PASSWORD|API_ID|API_HASH|GOOGLE_API_KEY|MODEL_API_KEY))=.+' '/etc/example.invalid/env/satiksme-chat-analyzer.env'; then
-          echo 'private analyzer env contains inline credentials or a bot delivery credential' >&2
-          exit 1
-        fi
-      fi
-
-      old_analyzer_session='/srv/example.invalid/satiksme-bot/state/chat-analyzer.session'
-      analyzer_session='/srv/example.invalid/satiksme-chat-analyzer/state/chat-analyzer.session'
-      if [[ -e \"\${old_analyzer_session}\" || -L \"\${old_analyzer_session}\" ]]; then
-        echo 'Satiksme analyzer session remains exposed inside public application state' >&2
-        exit 1
-      fi
-      assert_private_file \"\${analyzer_session}\" '0:0:600'
-      [[ -s \"\${analyzer_session}\" ]] || {
-        echo 'restricted Satiksme analyzer session is empty' >&2
-        exit 1
-      }
-      [[ \"\$(stat -c '%u:%g:%a' '/srv/example.invalid/satiksme-chat-analyzer')\" == '0:0:700' ]] || {
-        echo 'Satiksme analyzer private root has unsafe ownership or mode' >&2
-        exit 1
-      }
-      [[ \"\$(stat -c '%u:%g:%a' '/srv/example.invalid/satiksme-chat-analyzer/state')\" == '0:0:700' ]] || {
-        echo 'Satiksme analyzer state directory has unsafe ownership or mode' >&2
-        exit 1
-      }
-      for path in \
-        '/etc/example.invalid/secrets/satiksme-chat-analyzer/telegram-api-id.secret' \
-        '/etc/example.invalid/secrets/satiksme-chat-analyzer/telegram-api-hash.secret' \
-        '/etc/example.invalid/secrets/satiksme-chat-analyzer/google-api-key.secret'; do
-        if [[ -e \"\${path}\" || -L \"\${path}\" ]]; then
-          assert_private_file \"\${path}\" '0:0:600'
-          [[ -s \"\${path}\" ]] || {
-            echo \"restricted Satiksme analyzer credential is empty: \${path}\" >&2
-            exit 1
-          }
-        fi
-      done
-
-      if [[ '${scope}' == 'all' ]]; then
-        history_match=\$(find '/etc/example.invalid/env' -mindepth 1 -maxdepth 1 \
-          \( -name '*.bak*' -o -name '*.before-*' -o -name '*.retired-*' -o -name '*~' \) \
-          -print -quit)
-      else
-        history_match=\$(find '/etc/example.invalid/env' -mindepth 1 -maxdepth 1 \
-          \( -name 'satiksme-bot.env.bak*' -o -name 'satiksme-bot.env.before-*' \
-             -o -name 'satiksme-bot.env.retired-*' -o -name 'satiksme-bot.env~' \) \
-          -print -quit)
-      fi
-      if [[ -n \"\${history_match}\" ]]; then
-        echo 'unmanaged host environment history remains under /etc/example.invalid/env' >&2
-        exit 1
-      fi
-    " \
+    "'${DEPLOYMENT_VALIDATE_REMOTE_TOOL}' private-configuration '${remote_release_dir}' '${scope}'" \
     ${diagnostics_services[@]+"${diagnostics_services[@]}"}
 }
 

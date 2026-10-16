@@ -357,7 +357,7 @@ profile=sys.argv[2]
 assert not any(call[0]=='apt-get' for call in calls), 'No-sudo setup attempted package installation'
 assert not any(call[0] in ('curl','sudo','dpkg-deb') for call in calls), 'Cached setup tried administrator access or downloads'
 assert not any(call[0] in ('cargo','rustc','rustup','cmake') for call in calls), 'An active profile provisioned retired Rust/CMake prerequisites'
-if profile in ('housekeeper','infra','logging','satiksme'):
+if profile in ('housekeeper','infra','logging','satiksme','tuvuma'):
     assert any(call[0]=='go' for call in calls), 'Required Go prerequisite was omitted'
 if profile in ('housekeeper','infra'):
     assert [call for call in calls if call[0]=='spacetime']==[['spacetime','--version']], 'A non-module profile provisioned Spacetime'
@@ -440,7 +440,7 @@ PYGO
 )"
 : > "$FIXTURE_COMMAND_REPORT"
 if ! HOME="$fallback_home" PATH="$fixture/bin:/usr/bin:/bin" FIXTURE_LINUX=1 FIXTURE_MISSING_GO=1 FIXTURE_DOWNLOADS="$fallback_downloads" \
-  bash "$fixture/tools/cloud/setup.sh" housekeeper > "$fixture/fallback-setup.log" 2>&1; then
+  bash "$fixture/tools/cloud/setup.sh" tuvuma > "$fixture/fallback-setup.log" 2>&1; then
   echo 'Native setup did not use the available workspace tool directory.' >&2
   cat "$fixture/fallback-setup.log" >&2
   exit 1
@@ -448,7 +448,7 @@ fi
 HOME="$fallback_home" PATH="$fixture/bin:/usr/bin:/bin" FIXTURE_LINUX=1 FIXTURE_MISSING_GO=1 \
   bash -euc 'source "$1"; [[ "$OPS_FUTURE_RUNTIME_SECRET" == disposable-future-runtime-marker ]];
     for runtime_input in ${!OPS_@}; do unset "$runtime_input"; done; unset ARBUZAS_TICKET_REMOTE_SERVICE_EVENT_TOKEN;
-    [[ "$(command -v go)" == "$2/.artifacts/ops-cloud/go/bin/go" ]];
+    [[ "$(command -v go)" == "$2/.artifacts/ops-cloud/go/bin/go" ]] || { echo "Tuvuma setup omitted its required Go toolchain." >&2; exit 1; };
     [[ "$(go version)" == "go version go$CLOUD_GO_VERSION linux/amd64" ]];
     [[ "$GOCACHE" == "$2/.artifacts/ops-cloud/go-build" && "$GOMODCACHE" == "$2/.artifacts/ops-cloud/go-mod" ]];
     [[ "$CLOUD_PYTHON_ENV" == "$2/.artifacts/ops-cloud/python-$CLOUD_PYTHON_VERSION" ]]' \

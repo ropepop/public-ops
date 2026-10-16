@@ -36,7 +36,7 @@ provision_linux() {
     esac
     case "$component" in ticket-web|ticket|train|satiksme|tuvuma|logging|infra) web=1 ;; esac
     case "$component" in ticket-web|ticket|train|satiksme|logging|tuvuma) typescript_module_needed=1 ;; esac
-    case "$component" in ticket|train|satiksme|pixel-access|logging) go_needed=1 ;; esac
+    case "$component" in ticket|train|satiksme|pixel-access|logging|tuvuma) go_needed=1 ;; esac
     case "$component" in ticket-web|ticket) brave=1 ;; esac
     case "$component" in infra) sshd_needed=1 ;; esac
   done
@@ -515,6 +515,7 @@ for component in $components; do
       (cd workloads/satiksme-bot && GOENV=off GOFLAGS= GOWORK=off GOTOOLCHAIN=go1.27.2 go mod download)
       (cd workloads/shared-go && GOENV=off GOFLAGS= GOWORK=off GOTOOLCHAIN=go1.27.2 go mod download) ;;
     tuvuma)
+      require_tool go
       npm_prepare workloads/tuvuma/web-client
       npm_prepare workloads/tuvuma/server
       (cd workloads/tuvuma/server && node --input-type=module -e 'import sharp from "sharp"; await sharp({create:{width:1,height:1,channels:3,background:"black"}}).png().toBuffer();')

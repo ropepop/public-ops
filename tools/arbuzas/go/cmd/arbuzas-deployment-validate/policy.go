@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
@@ -13,6 +14,94 @@ import (
 )
 
 func modeBits(m os.FileInfo) uint32 { return uint32(m.Sys().(*syscall.Stat_t).Mode) & 07777 }
+
+func runPrivateConfiguration(args []string) {
+	require(len(args) == 2, "private-configuration requires RELEASE all|satiksme")
+	release, scope := args[0], args[1]
+	require(scope == "all" || scope == "satiksme", "unsupported private configuration validation scope: "+scope)
+	privateFile := func(path string, uid, gid uint32) os.FileInfo {
+		info, err := os.Lstat(path)
+		require(err == nil && info.Mode().IsRegular(), "missing or unsafe private deployment file: "+path)
+		metadata := info.Sys().(*syscall.Stat_t)
+		require(metadata.Uid == uid && metadata.Gid == gid && modeBits(info) == 0600, "private deployment file has unsafe ownership or mode: "+path)
+		return info
+	}
+	files := []struct {
+		path     string
+		uid, gid uint32
+	}{
+		{"/etc/example.invalid/env/satiksme-bot.env", 1001, 1001},
+		{"/etc/example.invalid/secrets/satiksme-bot-spacetime.key", 1001, 1001},
+		{"/etc/example.invalid/secrets/satiksme-bot-web-session-secret", 1001, 1001},
+		{"/etc/example.invalid/secrets/satiksme-telegram-client.secret", 1001, 1001},
+		{"/etc/example.invalid/cloudflared/satiksme-bot.json", 501, 50},
+		{"/etc/example.invalid/env/train-bot.env", 1001, 1001},
+		{"/etc/example.invalid/secrets/train-bot-spacetime.key", 1001, 1001},
+		{"/etc/example.invalid/secrets/train-bot-web-session-secret", 1001, 1001},
+		{"/etc/example.invalid/cloudflared/train-bot.json", 501, 50},
+		{"/etc/example.invalid/env/ticket-remote.env", 1001, 1001},
+		{"/etc/example.invalid/env/meshcentral.env", 0, 0},
+		{"/etc/example.invalid/env/meshcentral-config.json", 0, 0},
+	}
+	if scope == "satiksme" {
+		files = files[:5]
+	}
+	for _, file := range files {
+		privateFile(file.path, file.uid, file.gid)
+	}
+	matches := func(path, pattern string) bool {
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return false
+		}
+		return regex("(?m)" + pattern).Match(raw)
+	}
+	environment := "/etc/example.invalid/env/satiksme-bot.env"
+	require(!matches(environment, `^SATIKSME_CHAT_ANALYZER_(PHONE|PASSWORD|API_ID|API_HASH|GOOGLE_API_KEY|MODEL_API_KEY)=.+`), "Satiksme analyzer credentials remain inline in the host env")
+	require(!matches(environment, `^SATIKSME_CHAT_ANALYZER_MODEL_API_KEY(_FILE)?=`), "retired Satiksme analyzer model-key setting remains in the host env")
+	require(matches(environment, `^SATIKSME_CHAT_ANALYZER_ENABLED=false$`), "SATIKSME_CHAT_ANALYZER_ENABLED must remain false in the public container")
+	if matches(filepath.Join(release, "infra/example.invalid/docker/compose.yml"), `^  satiksme_analyzer:`) {
+		privateFile("/etc/example.invalid/env/satiksme-chat-analyzer.env", 0, 0)
+		analyzer := "/etc/example.invalid/env/satiksme-chat-analyzer.env"
+		if !matches(analyzer, `^SATIKSME_CHAT_ANALYZER_ENABLED=true$`) {
+			os.Exit(1)
+		}
+		require(!matches(analyzer, `^(BOT_TOKEN|SATIKSME_CHAT_ANALYZER_(PHONE|PASSWORD|API_ID|API_HASH|GOOGLE_API_KEY|MODEL_API_KEY))=.+`), "private analyzer env contains inline credentials or a bot delivery credential")
+	}
+	_, err := os.Lstat("/srv/example.invalid/satiksme-bot/state/chat-analyzer.session")
+	require(err != nil, "Satiksme analyzer session remains exposed inside public application state")
+	require(privateFile("/srv/example.invalid/satiksme-chat-analyzer/state/chat-analyzer.session", 0, 0).Size() > 0, "restricted Satiksme analyzer session is empty")
+	for _, directory := range []struct{ path, label string }{
+		{"/srv/example.invalid/satiksme-chat-analyzer", "private root"},
+		{"/srv/example.invalid/satiksme-chat-analyzer/state", "state directory"},
+	} {
+		info, err := os.Lstat(directory.path)
+		require(err == nil && modeBits(info) == 0700 && info.Sys().(*syscall.Stat_t).Uid == 0 && info.Sys().(*syscall.Stat_t).Gid == 0, "Satiksme analyzer "+directory.label+" has unsafe ownership or mode")
+	}
+	for _, name := range []string{"telegram-api-id.secret", "telegram-api-hash.secret", "google-api-key.secret"} {
+		path := "/etc/example.invalid/secrets/satiksme-chat-analyzer/" + name
+		if _, err := os.Lstat(path); err == nil {
+			require(privateFile(path, 0, 0).Size() > 0, "restricted Satiksme analyzer credential is empty: "+path)
+		}
+	}
+	if info, err := os.Lstat("/etc/example.invalid/env"); err == nil && info.Mode()&os.ModeSymlink != 0 {
+		return
+	}
+	history, err := os.ReadDir("/etc/example.invalid/env")
+	checked(err)
+	prefix := "*"
+	if scope == "satiksme" {
+		prefix = "satiksme-bot.env"
+	}
+	for _, entry := range history {
+		for _, suffix := range []string{".bak*", ".before-*", ".retired-*", "~"} {
+			match, err := filepath.Match(prefix+suffix, entry.Name())
+			checked(err)
+			require(!match, "unmanaged host environment history remains under /etc/example.invalid/env")
+		}
+	}
+}
 func uploadReceipt(path string) (uint64, string) {
 	f, e := os.Open(path)
 	checked(e)
