@@ -358,7 +358,9 @@ if sys.argv[1]=='example.invalid':
     control=pathlib.Path(settings['controlpath'])
     assert control.parent==key.parent and control.name.startswith('master-') and stat.S_ISSOCK(control.stat().st_mode), 'Server command did not receive the live private master socket'
 else:
-    assert 'controlpath' not in settings
+    control=pathlib.Path(settings['controlpath'])
+    assert control.parent==key.parent/'control' and stat.S_ISSOCK(control.stat().st_mode), 'Pixel command did not receive its live private master socket'
+    assert stat.S_IMODE(control.parent.stat().st_mode)==0o700
 assert settings['proxycommand'].endswith(sys.argv[2])
 assert '--socket='+str(key.parent/'tailscale.sock') in settings['proxycommand']
 assert settings['hostname']==sys.argv[3]
@@ -378,7 +380,7 @@ if sys.argv[1]=='192.0.2.1':
     effective=dict(line.split(' ',1) for line in parsed.splitlines())
     assert effective['stricthostkeychecking']=='true'
     assert effective['controlpersist']=='no'
-    assert effective['controlpath'].startswith(str(key.parent/'control')+'/')
+    assert effective['controlpath']==settings['controlpath']
 proof={'runtime':str(key.parent),'signing':signing,'pid':os.getpid()}
 if sys.argv[5]=='wait':
     import time
@@ -470,6 +472,7 @@ assert 'OPS_FUTURE_RUNTIME_SECRET' not in os.environ, 'Mac deployment inherited 
 assert pathlib.Path(os.environ['HOME']+'/.ssh/config').read_text()=='Host unrelated\\n  HostName example.invalid\\n'
 assert not any(os.environ.get(k) for k in ['OPS_DEPLOY_SSH_KEY_B64','OPS_DEPLOY_KNOWN_HOSTS_B64','OPS_TAILSCALE_OAUTH_SECRET','OPS_ANDROID_KEYSTORE_B64'])
 if sys.argv[1]=='pixel':
+    assert os.environ['PIXEL_SSH_USER']=='fixture-caller-user', 'Mac transport user override changed'
     assert os.environ['OPS_ANDROID_KEYSTORE_FILE']==sys.argv[2], 'Mac signing override changed'
     assert pathlib.Path(sys.argv[2]).read_bytes()==b'disposable-mac-signing-marker'
     assert os.environ['OPS_ANDROID_KEYSTORE_PASSWORD']=='disposable-password-marker'
@@ -481,7 +484,8 @@ else:
 ''']
         for target in ['server', 'pixel']:
             result = invoke(target, command=command + [target, str(mac_signer)], provider='mac',
-                            extra={'AUTH_DEBUG': 'banner', 'AUTH_DEBUG_SECRET': leak, 'OPS_ANDROID_KEYSTORE_FILE': str(mac_signer)})
+                            extra={'AUTH_DEBUG': 'banner', 'AUTH_DEBUG_SECRET': leak, 'OPS_ANDROID_KEYSTORE_FILE': str(mac_signer),
+                                   'PIXEL_SSH_USER': 'fixture-caller-user'})
             assert result.returncode == 0, result.stderr
             assert mac_signer.read_bytes()==b'disposable-mac-signing-marker' and stat.S_IMODE(mac_signer.stat().st_mode)==0o600
             restored()
@@ -524,6 +528,7 @@ printf '%s\\n' "$SOCAT_EXECUTABLE"
         policy.write_text(json.dumps({'vpn_configured': True, 'tcp_network_access': {'ip_ranges': ['192.0.2.1/32']}}))
         result = invoke('pixel', provider='codex', operation='check', extra=prerequisite_env)
         assert result.returncode == 0 and not install_report.exists(), 'Existing Socat unexpectedly ran an installer: ' + result.stderr
+        assert master_pid_file.exists(), 'Cloud Pixel admission did not own a foreground SSH master'
         restored()
         cold_env = prerequisite_env | {'PATH': str(codex_bin)}
         result = invoke('pixel', provider='codex', operation='check', extra=cold_env)
@@ -567,7 +572,7 @@ with socket.socket(socket.AF_UNIX) as client:
 ''')
     (cleanup_bin / 'ssh').chmod(0o755)
     worker = '''import json, pathlib, signal, socket, sys, time
-role, raw, mode = sys.argv[1:]; root = pathlib.Path(raw)
+role, raw, mode, target = sys.argv[1:]; root = pathlib.Path(raw)
 def record(reason):
     (root / (role + '-stopped')).write_text(json.dumps({'reason': reason, 'config': (root / 'home/.ssh/config').read_text(), 'runtime': (root / 'runtime').is_dir()}))
 def stopped(*_):
@@ -577,7 +582,7 @@ def stopped(*_):
 signal.signal(signal.SIGTERM, stopped)
 if role == 'master':
     listener = socket.socket(socket.AF_UNIX)
-    listener.bind(str(root / 'runtime' / ('master-' + 'a' * 40) if mode != 'pixel' else root / 'runtime/control/master'))
+    listener.bind(str(root / 'runtime' / ('master-' + 'a' * 40) if target == 'server' else root / 'runtime/control' / ('a' * 40)))
     listener.listen(); (root / 'master-ready').touch()
     while True:
         client, _ = listener.accept()
@@ -587,8 +592,8 @@ else:
     (root / 'daemon-ready').touch()
     while True: time.sleep(1)
 '''
-    for mode in ['graceful', 'failed', 'stalled', 'pixel']:
-        case = root / ('cleanup-' + mode)
+    for target, mode in [(target, mode) for target in ['server', 'pixel'] for mode in ['graceful', 'failed', 'stalled']]:
+        case = root / (target + '-' + mode)
         (case / 'home/.ssh').mkdir(parents=True)
         (case / 'home/.ssh/config').write_text('temporary')
         (case / 'runtime/control').mkdir(parents=True)
@@ -599,10 +604,9 @@ HOME="$1/home" runtime="$1/runtime" target="$2" port=22 user=fixture host=fixtur
 config_changed=1 had_config=1 command_pid='' master_pid='' daemon_pid='' ops_cursor_lock_fd=''
 ''' + cleanup_owner + '''
 set -m
-python3 -c "$3" master "$1" "$CLOSE_MODE" &
-worker_pid=$!
-[[ "$target" == pixel ]] || master_pid=$worker_pid
-python3 -c "$3" daemon "$1" "$CLOSE_MODE" &
+python3 -c "$3" master "$1" "$CLOSE_MODE" "$target" &
+master_pid=$!
+python3 -c "$3" daemon "$1" "$CLOSE_MODE" "$target" &
 daemon_pid=$!
 set +m
 trap cleanup EXIT
@@ -613,13 +617,13 @@ done
 [[ -f "$1/master-ready" && -f "$1/daemon-ready" ]]
 exit 17
 '''
-        result = subprocess.run(['bash', '-c', script, 'cleanup', str(case), 'pixel' if mode == 'pixel' else 'server', worker],
+        result = subprocess.run(['bash', '-c', script, 'cleanup', str(case), target, worker],
                                 env=os.environ | {'CLOSE_MODE': mode, 'PATH': str(cleanup_bin) + ':' + os.environ['PATH']},
                                 capture_output=True, text=True, timeout=12)
         assert result.returncode == 17, (mode, result.stderr)
         master = json.loads((case / 'master-stopped').read_text())
         daemon = json.loads((case / 'daemon-stopped').read_text())
-        assert master == {'reason': 'exit' if mode in ['graceful', 'pixel'] else 'TERM', 'config': 'temporary', 'runtime': True}, (mode, master)
+        assert master == {'reason': 'exit' if mode == 'graceful' else 'TERM', 'config': 'temporary', 'runtime': True}, (target, mode, master)
         assert daemon == {'reason': 'TERM', 'config': 'original', 'runtime': True}, (mode, daemon)
         assert not (case / 'runtime').exists() and (case / 'home/.ssh/config').read_text() == 'original'
     print('Owned SSH cleanup: graceful server/Pixel close, failed/stalled close fallback, restoration order and nonzero status passed.')
@@ -995,8 +999,7 @@ ops_load_credential OPS_SPACETIME_PUBLISH_TOKEN
         assert result.returncode == 0, result.stderr
         proof = json.loads(report.read_text())
         assert not Path(proof['runtime']).exists()
-        # Only the server master socket needs a short runtime base; Pixel keeps TMPDIR.
-        assert target == 'server' or Path(proof['runtime']).parent == temp, proof['runtime']
+        assert Path(proof['runtime']).parent == Path('/tmp'), proof['runtime']
         restored()
     for fields in [{'OPS_DEPLOY_SSH_KEY_B64': ''}, {'OPS_TAILSCALE_OAUTH_SECRET': ''},
                    {'OPS_TAILSCALE_OAUTH_SECRET': 'invalid oauth marker'},
@@ -1515,11 +1518,17 @@ LogLevel VERBOSE
                 time.sleep(0.05)
         source = adapter.read_text()
         assert source.count('user=ropepop') == 1
-        native_adapter.write_text(source.replace('user=ropepop', 'user=' + account.pw_name))
+        native_adapter.write_text(source.replace('user=ropepop', 'user=' + account.pw_name).replace('user=root', 'user=' + account.pw_name))
         counter, proxies = native / 'executions', root / 'native-proxies.jsonl'
         native_result, native_ready = root / 'native-result.json', root / 'native-ready.json'
         native_code = '''import hashlib,json,os,pathlib,re,shlex,signal,subprocess,sys,time
-mode,counter,proxies,lock,result,ready,probe=sys.argv[1:]
+mode,counter,proxies,lock,result,ready,probe,target,transport=sys.argv[1:]
+host='example.invalid' if target=='server' else '192.0.2.1'
+transport_args=[]
+if target=='pixel':
+    script='source "$1"; pixel_transport_build_ssh_args args; python3 -c "import json,sys; print(json.dumps(sys.argv[1:]))" "${args[@]}"'
+    transport_args=json.loads(subprocess.check_output(['bash','-c',script,'transport',transport],text=True))
+    transport_args+=['-p',os.environ['PIXEL_SSH_PORT']]
 ident=(os.stat(lock).st_dev,os.stat(lock).st_ino)
 def clean(pid):
     base='/proc/%d/'%pid
@@ -1532,24 +1541,25 @@ def clean(pid):
     names={item.split(b'=',1)[0] for item in open(base+'environ','rb').read().split(b'\\0')}
     return not names & {b'OPS_CLOUD_CURSOR_LOCK_FD',b'ops_cursor_lock_fd'}
 def ssh(*args):
-    return subprocess.run(['ssh',*args],capture_output=True,text=True,timeout=20,close_fds=False,stdin=subprocess.DEVNULL)
+    return subprocess.run(['ssh',*transport_args,*args],capture_output=True,text=True,timeout=20,close_fds=False,stdin=subprocess.DEVNULL)
 def proxy_pids():
     return [json.loads(line)['pid'] for line in pathlib.Path(proxies).read_text().splitlines()]
-master=int(re.search(r'pid=([0-9]+)',ssh('-O','check','example.invalid').stderr).group(1))
+master=int(re.search(r'pid=([0-9]+)',ssh('-O','check',host).stderr).group(1))
 run='echo run >> '+shlex.quote(counter)
 out={}
 if mode=='healthy':
-    path=pathlib.Path(dict(line.split(' ',1) for line in ssh('-G','example.invalid').stdout.splitlines())['controlpath'])
-    out['socket']=path.is_socket() and path.name.startswith('master-') and oct(path.parent.stat().st_mode & 0o777)
-    out['user']=ssh('example.invalid','id -un').stdout.strip()
-    out['exits']=[ssh('example.invalid',run).returncode,ssh('example.invalid','true').returncode]
-    out['status']=ssh('example.invalid','exit 3').returncode
+    path=pathlib.Path(dict(line.split(' ',1) for line in ssh('-G',host).stdout.splitlines())['controlpath'])
+    out['socket']=path.is_socket() and re.fullmatch(('master-' if target=='server' else '')+r'[0-9a-f]{40}',path.name) and oct(path.parent.stat().st_mode & 0o777)
+    out['socket_bytes']=len(os.fsencode(path))
+    out['user']=ssh(host,'id -un').stdout.strip()
+    out['exits']=[ssh(host,run).returncode,ssh(host,'true').returncode]
+    out['status']=ssh(host,'exit 3').returncode
     out['uploads']=[]
     wire=pathlib.Path(os.environ['PROXY_UPLOAD_REPORT'])
     receive='python3 -c '+shlex.quote('import hashlib,sys; print(hashlib.sha256(sys.stdin.buffer.read()).hexdigest())')
     for payload in (bytes(range(256))*4096, b'configuration archive raw transport receipt'*32768):
         before=int(wire.read_text())
-        received=subprocess.run(['ssh','example.invalid',receive],input=payload,capture_output=True,timeout=20,close_fds=False)
+        received=subprocess.run(['ssh',*transport_args,host,receive],input=payload,capture_output=True,timeout=20,close_fds=False)
         out['uploads'].append({'bytes':len(payload),'wire':int(wire.read_text())-before,
                                'exact':received.stdout.strip().decode()==hashlib.sha256(payload).hexdigest(),'exit':received.returncode})
     subprocess.run([probe,'grandchild'],close_fds=False,check=True)
@@ -1558,11 +1568,11 @@ elif mode=='die-before':
     os.kill(master,signal.SIGKILL)
     while os.path.exists('/proc/%d'%master) and not open('/proc/%d/stat'%master).read().rsplit(')',1)[1].split()[0]=='Z':
         time.sleep(0.01)
-    out['exits']=[ssh('example.invalid',run).returncode]
+    out['exits']=[ssh(host,run).returncode]
 elif mode=='die-during':
     # Record the loopback server's sleep before the counter so cleanup can stop exactly it.
     remote='echo $$ > '+shlex.quote(counter+'.sleep-pid')+'; '+run+'; exec sleep 30'
-    client=subprocess.Popen(['ssh','example.invalid',remote],close_fds=False,stdin=subprocess.DEVNULL)
+    client=subprocess.Popen(['ssh',*transport_args,host,remote],close_fds=False,stdin=subprocess.DEVNULL)
     deadline=time.monotonic()+10
     while not pathlib.Path(counter).read_text():
         assert time.monotonic()<deadline; time.sleep(0.01)
@@ -1583,9 +1593,14 @@ raise SystemExit(out['exits'][-1])
                 path.unlink(missing_ok=True)
             counter.write_text('')
             native_run.accepted = sshd_log.read_text().count('Accepted publickey')
-            args = ['bash', str(native_adapter), 'cursor', 'server', '--', 'python3', '-c', native_code, mode, str(counter),
-                    str(proxies), str(persistent / 'runner.lock'), str(native_result), str(native_ready), str(fd_probe)]
-            kwargs = dict(env=env | native_env | (extra or {}), stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+            current = env | native_env | (extra or {})
+            if native_target == 'pixel':
+                (access / 'pixel_ssh').write_bytes(base64.b64decode(current['OPS_DEPLOY_SSH_KEY_B64']))
+                (access / 'known_hosts').write_bytes(base64.b64decode(current['OPS_DEPLOY_KNOWN_HOSTS_B64']).replace(b'192.0.2.1 ', b'[192.0.2.1]:2222 '))
+            args = ['bash', str(native_adapter), 'cursor', native_target, '--', 'python3', '-c', native_code, mode, str(counter),
+                    str(proxies), str(persistent / 'runner.lock'), str(native_result), str(native_ready), str(fd_probe),
+                    native_target, str(repo / 'pixel/tools/transport.sh')]
+            kwargs = dict(env=current, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
             if background:
                 return subprocess.Popen(args, start_new_session=True, **kwargs)
             result = subprocess.run(args, timeout=60, **kwargs)
@@ -1600,61 +1615,65 @@ raise SystemExit(out['exits'][-1])
                 if count == connections or time.monotonic() > deadline:
                     return count, connections
                 time.sleep(0.05)
-        native_fd = root / 'native-fd-report'
-        # The generated server default overrides a caller's inherited forking.
-        inherited = (original + 'Host example.invalid\n  ForkAfterAuthentication yes\n').encode()
-        config.write_bytes(inherited)
-        try:
-            result = native_run('healthy', {'FD_REPORT': str(native_fd)})
-            assert config.read_bytes() == inherited, 'The adapter did not restore the inherited caller configuration'
-        finally:
-            config.write_text(original)
-        assert result.returncode == 0, result.stderr + ''.join(path.read_text() for path in temp.glob('ops-ssh-error.*'))
-        out = json.loads(native_result.read_text())
-        assert out['socket'] == '0o700' and out['user'] == account.pw_name and out['exits'] == [0, 0] and out['status'] == 3, out
-        assert all(out['clean']) and len(out['clean']) == 3, 'Master, proxy or delegated command kept the lock or binding'
-        assert authentications() == (1, 1), 'Native commands did not reuse the one network authentication'
-        assert all(upload['exit']==0 and upload['exact'] and 0 < upload['wire'] < upload['bytes']//4 for upload in out['uploads']), out['uploads']
-        assert counter.read_text() == 'run\n'
-        records = [json.loads(line) for line in native_fd.read_text().splitlines()]
-        assert {'ssh-master', 'ssh-control', 'ssh-session', 'grandchild'} <= {record['argv'][0] for record in records}, records
-        assert all(record['fds'] == [] and not record['binding'] for record in records), records
-        restored()
-        print('Native SSH reuse: one authenticated master served admission and several delegated commands.')
-        print('Native SSH raw upload compression: '+json.dumps(out['uploads'],sort_keys=True))
-        # Credential, pin, route and master failures stop before the delegated command, without replay.
-        for name, extra, category in [
-            ('wrong key', {'OPS_DEPLOY_SSH_KEY_B64': base64.b64encode((native / 'other-client').read_bytes()).decode()}, 'permission_denied'),
-            ('wrong pin', {'OPS_DEPLOY_KNOWN_HOSTS_B64': base64.b64encode(b'192.0.2.1 ' + (native / 'other-host.pub').read_bytes()).decode()}, 'host_key_verification'),
-            ('route', {'LOOPBACK_SSHD_PORT': ''}, None),
-            ('known-dead master', {'NATIVE_MASTER_DIE': '1'}, None),
-            ('occupied control path', {'NATIVE_OCCUPY_CONTROL': '1'}, 'preflight_timeout'),
-        ]:
-            started = time.monotonic()
-            result = native_run('healthy', extra)
-            elapsed = time.monotonic() - started
-            assert result.returncode != 0 and not native_result.exists() and counter.read_text() == '', name
-            assert 'Authenticated server preflight failed; the deployment command was not run.' in result.stderr, name + ': ' + result.stderr
-            diagnostic = json.loads(next(line.removeprefix('Cursor network diagnostic: ') for line in result.stderr.splitlines()
-                                         if line.startswith('Cursor network diagnostic: ')))
-            assert category is None or diagnostic['ssh_error'] == category, (name, diagnostic['ssh_error'])
-            assert authentications()[1] == 1, name + ' opened another network connection'
-            assert (20 <= elapsed < 26) if category == 'preflight_timeout' else elapsed < 10, (name, elapsed)
-            restored(failed_ssh=True)
-        print('Native SSH admission failures: key, pin, route, known-dead master and occupied socket stopped before delegation.')
-        # Without a live master, OpenSSH connects again through the same pins and proxy.
-        result = native_run('die-before')
-        assert result.returncode == 0 and json.loads(native_result.read_text())['exits'] == [0], result.stderr
-        assert authentications() == (2, 2) and counter.read_text() == 'run\n'
-        restored()
-        # A command whose master dies mid-session fails with its own exit and is not replayed.
-        result = native_run('die-during')
-        assert result.returncode == 255 and json.loads(native_result.read_text())['exits'] == [255], result.stderr
-        time.sleep(0.5)
-        assert authentications() == (1, 1) and counter.read_text() == 'run\n', 'Interrupted command was replayed'
-        restored()
-        print('Native SSH fallback: dead socket reconnects; master death during a command fails once without replay.')
-        native_observer = '''import fcntl, json, os, pathlib, subprocess, sys
+        long_tmp = root / ('long-' + 'x' * 110)
+        long_tmp.mkdir()
+        for native_target in ['server', 'pixel']:
+            native_fd = root / 'native-fd-report'
+            # Cloud defaults override a caller's inherited forking.
+            inherited = (original + 'Host ' + ('example.invalid' if native_target == 'server' else '192.0.2.1') + '\n  ForkAfterAuthentication yes\n').encode()
+            config.write_bytes(inherited)
+            try:
+                result = native_run('healthy', {'FD_REPORT': str(native_fd), 'TMPDIR': str(long_tmp)})
+                assert config.read_bytes() == inherited, 'The adapter did not restore the inherited caller configuration'
+            finally:
+                config.write_text(original)
+            assert result.returncode == 0, result.stderr + ''.join(path.read_text() for path in temp.glob('ops-ssh-error.*'))
+            out = json.loads(native_result.read_text())
+            assert out['socket_bytes'] + 17 <= 107, out
+            assert out['socket'] == '0o700' and out['user'] == account.pw_name and out['exits'] == [0, 0] and out['status'] == 3, out
+            assert all(out['clean']) and len(out['clean']) == 3, 'Master, proxy or delegated command kept the lock or binding'
+            assert authentications() == (1, 1), 'Native commands did not reuse the one network authentication'
+            assert all(upload['exit']==0 and upload['exact'] and 0 < upload['wire'] < upload['bytes']//4 for upload in out['uploads']), out['uploads']
+            assert counter.read_text() == 'run\n'
+            records = [json.loads(line) for line in native_fd.read_text().splitlines()]
+            assert {'ssh-master', 'ssh-control', 'ssh-session', 'grandchild'} <= {record['argv'][0] for record in records}, records
+            assert all(record['fds'] == [] and not record['binding'] for record in records), records
+            restored()
+            print(f'Native SSH {native_target} reuse: one authenticated master served admission and several delegated commands.')
+            print(f'Native SSH {native_target} raw upload compression: '+json.dumps(out['uploads'],sort_keys=True))
+            # Credential, pin, route and master failures stop before the delegated command, without replay.
+            for name, extra, category in [
+                ('wrong key', {'OPS_DEPLOY_SSH_KEY_B64': base64.b64encode((native / 'other-client').read_bytes()).decode()}, 'permission_denied'),
+                ('wrong pin', {'OPS_DEPLOY_KNOWN_HOSTS_B64': base64.b64encode(b'192.0.2.1 ' + (native / 'other-host.pub').read_bytes()).decode()}, 'host_key_verification'),
+                ('route', {'LOOPBACK_SSHD_PORT': ''}, None),
+                ('known-dead master', {'NATIVE_MASTER_DIE': '1'}, None),
+                ('occupied control path', {'NATIVE_OCCUPY_CONTROL': '1'}, 'preflight_timeout'),
+            ]:
+                started = time.monotonic()
+                result = native_run('healthy', extra)
+                elapsed = time.monotonic() - started
+                assert result.returncode != 0 and not native_result.exists() and counter.read_text() == '', name
+                assert f'Authenticated {native_target} preflight failed; the deployment command was not run.' in result.stderr, name + ': ' + result.stderr
+                diagnostic = json.loads(next(line.removeprefix('Cursor network diagnostic: ') for line in result.stderr.splitlines()
+                                             if line.startswith('Cursor network diagnostic: ')))
+                assert category is None or diagnostic['ssh_error'] == category, (name, diagnostic['ssh_error'])
+                assert authentications()[1] == 1, name + ' opened another network connection'
+                assert (20 <= elapsed < 26) if category == 'preflight_timeout' else elapsed < 10, (name, elapsed)
+                restored(failed_ssh=True)
+            print(f'Native SSH {native_target} admission failures: key, pin, route, known-dead master and occupied socket stopped before delegation.')
+            # Without a live master, OpenSSH connects again through the same pins and proxy.
+            result = native_run('die-before')
+            assert result.returncode == 0 and json.loads(native_result.read_text())['exits'] == [0], result.stderr
+            assert authentications() == (2, 2) and counter.read_text() == 'run\n'
+            restored()
+            # A command whose master dies mid-session fails with its own exit and is not replayed.
+            result = native_run('die-during')
+            assert result.returncode == 255 and json.loads(native_result.read_text())['exits'] == [255], result.stderr
+            time.sleep(0.5)
+            assert authentications() == (1, 1) and counter.read_text() == 'run\n', 'Interrupted command was replayed'
+            restored()
+            print(f'Native SSH {native_target} fallback: dead socket reconnects; master death during a command fails once without replay.')
+            native_observer = '''import fcntl, json, os, pathlib, subprocess, sys
 lock, runtimes, config, original, pids, out = sys.argv[1:]
 pathlib.Path(out + '.waiting').touch()
 with open(lock) as handle:
@@ -1663,40 +1682,40 @@ with open(lock) as handle:
     pathlib.Path(out).write_text(json.dumps({'runtime': [path for path in pathlib.Path(runtimes).read_text().splitlines() if os.path.lexists(path)],
                                              'config': pathlib.Path(config).read_text() == original, 'states': states}))
 '''
-        observed = root / 'native-observed.json'
-        for signum, code in [(signal.SIGINT, 130), (signal.SIGTERM, 143), (signal.SIGHUP, 143)]:
-            Path(str(observed) + '.waiting').unlink(missing_ok=True)
-            observed.unlink(missing_ok=True)
-            process = native_run('wait', background=True)
-            observer = None
-            try:
-                deadline = time.monotonic() + 15
-                while not native_ready.exists():
-                    assert process.poll() is None and time.monotonic() < deadline, 'Native task did not start'
-                    time.sleep(0.05)
-                pids = native_ready.read_text()
-                assert len(json.loads(pids)) == 3, pids
-                observer = subprocess.Popen([sys.executable, '-c', native_observer, str(persistent / 'runner.lock'), str(runtime_report),
-                                             str(config), original, pids, str(observed)])
-                while not Path(str(observed) + '.waiting').exists():
-                    assert observer.poll() is None and time.monotonic() < deadline, 'Lock observer did not start'
-                    time.sleep(0.05)
-                time.sleep(0.3)
-                assert observer.poll() is None, 'Lock observer acquired the lock during the task'
-                os.kill(process.pid, signum)
-                process.communicate(timeout=15)
-                observer.wait(timeout=10)
-            finally:
-                for child in [process, observer]:
-                    if child is not None and child.poll() is None:
-                        child.kill()
-                        child.communicate(timeout=5)
-            assert process.returncode == code, (signum, process.returncode)
-            state = json.loads(observed.read_text())
-            assert state['runtime'] == [] and state['config'], 'Lock was released before runtime/config cleanup'
-            assert all(not item or item.startswith('Z') for item in state['states']), ('Command, master or proxy outlived the lock', signum, state)
-            restored()
-        print('Native SSH cancellation: INT/TERM/HUP stopped command, master and proxy before config, runtime and unlock.')
+            observed = root / 'native-observed.json'
+            for signum, code in [(signal.SIGINT, 130), (signal.SIGTERM, 143), (signal.SIGHUP, 143)]:
+                Path(str(observed) + '.waiting').unlink(missing_ok=True)
+                observed.unlink(missing_ok=True)
+                process = native_run('wait', background=True)
+                observer = None
+                try:
+                    deadline = time.monotonic() + 15
+                    while not native_ready.exists():
+                        assert process.poll() is None and time.monotonic() < deadline, 'Native task did not start'
+                        time.sleep(0.05)
+                    pids = native_ready.read_text()
+                    assert len(json.loads(pids)) == 3, pids
+                    observer = subprocess.Popen([sys.executable, '-c', native_observer, str(persistent / 'runner.lock'), str(runtime_report),
+                                                 str(config), original, pids, str(observed)])
+                    while not Path(str(observed) + '.waiting').exists():
+                        assert observer.poll() is None and time.monotonic() < deadline, 'Lock observer did not start'
+                        time.sleep(0.05)
+                    time.sleep(0.3)
+                    assert observer.poll() is None, 'Lock observer acquired the lock during the task'
+                    os.kill(process.pid, signum)
+                    process.communicate(timeout=15)
+                    observer.wait(timeout=10)
+                finally:
+                    for child in [process, observer]:
+                        if child is not None and child.poll() is None:
+                            child.kill()
+                            child.communicate(timeout=5)
+                assert process.returncode == code, (signum, process.returncode)
+                state = json.loads(observed.read_text())
+                assert state['runtime'] == [] and state['config'], 'Lock was released before runtime/config cleanup'
+                assert all(not item or item.startswith('Z') for item in state['states']), ('Command, master or proxy outlived the lock', signum, state)
+                restored()
+            print(f'Native SSH {native_target} cancellation: INT/TERM/HUP stopped command, master and proxy before config, runtime and unlock.')
     finally:
         remote_sleep = native / 'executions.sleep-pid'
         if remote_sleep.exists():
