@@ -1,41 +1,26 @@
-# Tuvumā preview status
+# Tuvumā current guide
 
-This is the recorded October 15, 2026 handover. Recheck the active
-source/release, public address and provider cap before changing or reporting
-current availability.
+This guide owns the current component map and acceptance boundaries. The
+[deployment ledger](../../docs/runbooks/CLOUD_UNIFIED_TRIAL.md) owns dated
+release, rollback and timing evidence. Recheck the active source, release,
+public origin and provider cap before reporting current availability.
 
 - Host: `example.invalid` (`192.0.2.1`), Compose project `example.invalid`.
-- Recorded public origin:
+- Database: independent Maincloud `tuvuma-preview`; durable application data,
+  including images, stays in its private tables.
+- Public origin last observed October 16, 2026:
   `https://absence-operators-pioneer-cleaners.trycloudflare.com`.
-- Database: independent Maincloud `tuvuma-preview`.
-- Application: Node26/TypeScript with its locked Sharp and SpacetimeDB SDK.
-- Database module: TypeScript. The actual Maincloud upgrade, original Rust
-  rollback and restoration of the same JavaScript artifact preserved the
-  eighteen private tables, metadata and recorded row counts without deleting data.
-- Current file-package release: `20261014T225732Z`, clean source `f02e422f`,
-  deployed together with Kontrole. The existing Node base runs the application
-  from one read-only release directory; compilation and packaging ran on the Mac.
-  All eleven unselected services, including the existing tunnel and address,
-  were preserved. Both apps were healthy with no restarts after restoration.
-- The actual old full-image Tuvumā release `20261014T214357Z` restored in
-  34.856 seconds; the current combined file release restored in 36.441 seconds.
-  Both passed standard validation without rebuilding, uploading or changing
-  the database. Use each component's actual retained release for legacy rollback;
-  a Tuvumā-only release does not contain a Kontrole image for a combined rollback.
-- The existing receiver also restored the original application release
-  `20261014T205825Z` in 34.816 seconds, then restored `20261014T214357Z` in
-  34.168 seconds. Both passed standard validation without rebuilding,
-  uploading again or changing the database.
-- Account-wide monthly energy limit: 40,000 TeV, last verified enabled at that
-  handover. The setting is shared with other databases.
-- The existing linked moderator session and fresh owned guest checks passed:
-  photo approval, media consent/revocation, blocking, ordinary-user denial,
-  messaging, nonce handling, streaming and WebSocket reconnect. Both temporary
-  guests were cleaned up. Fresh provider sign-in was not repeated.
-- Superseded Rust sources are retired. The verified original database artifact
-  remains in the ignored build output for rollback. The explicit history check
-  independently reads its immutable Rust baseline from Git; normal development
-  and artifact production use JavaScript and do not compile Rust.
+  This Quick Tunnel address is not permanent.
+- Application: TypeScript with locked Sharp and SpacetimeDB dependencies.
+  The development machine builds browser/server assets with Node26.9.0 and
+  installs the locked Linux x64/glibc production dependencies. The server
+  mounts the verified file package read-only in the pinned Node26.9.0 runtime;
+  it does no compilation or dependency installation. Tuvumā-only delivery
+  needs no local Docker daemon.
+- Database module: TypeScript, built as the complete JavaScript module.
+  Superseded Rust sources are retired. The explicit history check reads its
+  immutable original baseline from Git; the verified original database
+  artifact remains a rollback resource. Ordinary development does not compile Rust.
 
 ## Product constraints and remaining proof
 
@@ -53,14 +38,24 @@ past, daylight-saving-gap and over-90-day values. Map changes outside the
 selected database snapshot may wait for the existing 60-second or focus refresh.
 
 Desktop/phone viewport checks do not establish physical iPhone GPS accuracy,
-Safari permission or keyboard behavior. The automatic-location handover reached
-the browser permission request but did not prove acquisition. A later browser
-file-picker check was blocked by extension file access; storage/thumbnail tests
-do not close that UI gap. Keep these limits explicit until verified.
+Safari permission or keyboard behavior. Automatic location reached the browser
+permission request but did not prove acquisition. Browser file selection was
+blocked by extension file access; storage/thumbnail checks do not close that
+UI gap. Fresh provider sign-in also remains unverified. Keep these limits
+explicit until the corresponding acceptance succeeds.
 
 ## Operations
 
-Follow [README](README.md) for checks, provider spending verification and
-deployment. Use `--services tuvuma` for app-only changes. Preserve the Quick
-Tunnel process; if its origin changes, update the exact authentication callback
-and verify login. Guest sessions do not transfer to a new origin.
+Follow [README](README.md) for setup, checks, database safeguards and deployment,
+and [service guidance](AGENTS.md) for privacy and product requirements.
+The approved monthly energy limit is 40,000 TeV across the Maincloud account.
+Verify the provider's saved limit and enabled state before publishing or changing
+the runtime; the environment flag records that verification and cannot replace it.
+
+Use `--services tuvuma` for app-only changes and preserve the Quick Tunnel
+process. If its origin changes, update the exact authentication callback and
+verify login. Guest sessions do not transfer to a new origin.
+
+Rollback uses each component's actual retained release. A Tuvumā-only release
+does not contain a Kontrole image for combined rollback; follow the README and
+the ledger's recorded release evidence.

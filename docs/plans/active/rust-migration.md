@@ -46,8 +46,8 @@ retired phone workloads or change working account/access identities.
 | Server applications | Ticket, Train, Kontrole and Housekeeper use Go; the private Kontrole analyzer, session and persistent lock remain separate. Current Kontrole publication/product journeys use Go and TypeScript and retain all 83 original assertions. The repaired public location response passed deployed and signed-in browser checks. | Complete remaining provider delivery and timing evidence. |
 | Operations | Go operations programs handle validation, mirror, rollback, release/configuration, monitoring, reporting and Tiny VPN management, with Bash retaining deployment orchestration. Ticket's full workload validation uses one Go call instead of sixteen SSH calls; native Mac/Cursor checks passed in 5.153/5.319 seconds. Train's four readiness probes retain 90-second/5-second polling and one authentication suite in the Go owner; native checks passed in 20.520/22.448 seconds. Component admission now uses the existing Go batch through a 14-line Bash caller; private configuration uses its existing Go owner and ordinary errors. Installed tools build only after the verified cache miss. | Complete provider evidence and retain incomplete-process-scan refusal. The Go admission replaces policy within an already batched call; it is not a new network saving. |
 | SDK services and databases | Ticket's private SDK sidecar and Tuvumā application use TypeScript. Operational logging, Tuvumā and Ticket databases passed retained-data TypeScript cutovers and rollback. Train's canonical database remains TypeScript; its obsolete Rust investigation is removed, retaining all-current-table storage/privacy checks in the existing journey. All 18 owned disposable database starts now use temporary signing-key paths. | Native Codex logging now passes all 63 database checks and 143 contract comparisons. Ticket report checks remain unrun: writable Brave storage now works, but extraction exhausted the native task disk allocation. Historical Rust artifacts remain available for verified recovery; finish remaining provider acceptance. |
-| Android | One Kotlin/Java runtime core and packaged Go root tools are installed with the existing signer. The 37 obsolete Rust/Cargo files and unused builder are removed; all 39 current check files remain. Android and all 42 runtime fixtures passed after removal. Public JDK 17/SDK/managed Java trust use the existing writable fallback; standalone setup omits unused access prerequisites. SDK and Gradle share one preferences owner. Native Codex setup/signed `fast` APK passed in 67.522207/124.014256 seconds. The same `9d2a0def` signed `standard` producer passed on Mac/Cursor/Codex in 30.948867/44.402749/64.738082 seconds. Four changing release values now use the existing APK asset owner; the current Mac standard producer passed in 6.146955 seconds with unchanged tests and compiled code reused. | The current APK is installed and independently hash-verified; a cloud run of the latest asset recipe remains unmeasured. The earlier three-platform standard observations had different executed/reused work; equal-work and hardware speed parity remain unproved. A separate home-directory timestamp preservation check failed with no established cause. Retain physical calibration/effect owners and complete remaining provider delivery evidence. |
-| Artifact flow | Selected components build on the active machine and use the existing receiver/pinned runtimes. SDK reuse follows its optional consumed-input digest, preserving original source/release and exact receipts; selected legacy manifests rebuild once. Housekeeper retains the exact whole-public-source comparison. Tuvumā builds with host Node and locked Linux production dependencies without a local Docker daemon. Standard/full prepares permissions once after host layout. | The matched SDK-only Mac/Cursor pair remains 26.260175/47.532779 seconds, outside ±10%; the later Mac-only warm run is 25.766251 seconds. A separate combined SDK/Tuvumā Mac deployment passed in 65.770667 seconds. SDK-only seed and wider-source equal-input reuse after recipe cleanup remain pending. Complete provider delivery and remaining matched workflow evidence. |
+| Android | One Kotlin/Java runtime core and packaged Go root tools are installed with the existing signer. The 37 obsolete Rust/Cargo files and unused builder are removed; all 39 current check files remain. Android and all 42 runtime fixtures passed after removal. Public tools and SDK/Gradle preferences use their existing writable owners. Native Codex setup/signed `fast` APK passed in 67.522207/124.014256 seconds. The earlier `9d2a0def` standard producer passed on all three platforms. The current asset recipe passed on Mac in 6.146955 seconds and Cursor in 53.329583/8.739216 seconds; Cursor's second build reused compilation/tests. | The Mac APK is installed and independently hash-verified; these Cursor APKs were built only. Their work/cache/hardware differs, and speed parity remains unproved. Cursor captured no before/after public-file or credential/user-state snapshots, so preservation comparisons are unverified. The earlier native home-directory timestamp failure remains unexplained. Retain physical calibration/effect owners and complete remaining delivery evidence. |
+| Artifact flow | Selected components build on the active machine and use the existing receiver/pinned runtimes. SDK reuse follows its optional consumed-input digest, preserving original source/release and exact receipts; selected legacy manifests rebuild once. Housekeeper retains the exact whole-public-source comparison. Tuvumā builds with host Node and locked Linux production dependencies without a local Docker daemon. Standard/full prepares permissions once after host layout. | The matched SDK-only Mac/Cursor pair remains 26.260175/47.532779 seconds, outside ±10%; the later Mac-only warm run is 25.766251 seconds. The combined SDK/Tuvumā Mac checkpoint passed in 65.770667 seconds; the SDK-only recipe-cleanup seed passed in 29.408122 seconds. One wider-source equal-input reuse proof remains pending. Complete provider delivery and remaining matched workflow evidence. |
 
 Four-digit and fresh eight-digit Ticket entry/result/acknowledgement/cleanup
 journeys passed on installed Go/JVM releases. An earlier eight-digit request
@@ -85,10 +85,11 @@ Tuvumā's complete native Codex source/integration profile now passes without
 manual cloud environment setup after both disposable database owners received
 explicit temporary signing-key paths. The current Mac/native pair is
 41.796188/44.394953 seconds, a 6.22% difference within ±10% for this profile.
-All 54 uploader checks passed; original failures remain in the ledger. A fresh
-Cursor check has no confirmed result while its page reported elevated Grok errors;
-its earlier 42.497309-second pass remains separately qualified. Server delivery
-and other database profiles are not proved by this source-check result.
+All 54 uploader checks passed; original failures remain in the ledger. The latest
+`104b15ca` Mac/Cursor profile pair passed in 40.963209/43.431135 seconds, a 6.02%
+difference for these single normal-cache observations only. Cursor's synthetic
+database was cleaned up; preservation snapshots were not captured. Server
+delivery and other database profiles are not proved by this source-check result.
 
 The remaining 16 disposable starts in 12 files now retain one owned temporary
 key pair through restarts. Mac logging, Train, Satiksme and Ticket profiles passed;
@@ -102,11 +103,10 @@ publishes only after extraction and startup succeed; interrupted preparation
 does not create a discoverable browser. The earlier failed attempts remain recorded.
 
 The SDK input digest and Go component-admission/private-configuration changes
-are implemented. Next, the SDK-only seed after deployment-driver cleanup must
-rebuild because `deploy.sh` is a consumed input; then verify wider-source reuse
-with equal consumed inputs. Those runtime proofs and remaining provider
-delivery/timing evidence are pending; the combined Mac checkpoint does not
-replace them.
+are implemented. The SDK-only seed after deployment-driver cleanup rebuilt and
+passed in 29.408122 seconds because `deploy.sh` is a consumed input. One runtime
+proof of wider-source reuse with equal consumed inputs remains pending, along
+with remaining provider delivery/timing evidence.
 
 ## Artifact and acceptance contract
 

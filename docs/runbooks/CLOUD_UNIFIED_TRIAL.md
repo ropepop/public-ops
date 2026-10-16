@@ -628,7 +628,7 @@ but the public source differs. Seed/warm have different cache work, and there is
 no new Cursor clock: the 26.260175/47.532779-second pair above remains the latest
 matched Mac/Cursor deployment. No whole-workflow speed improvement is inferred.
 
-### SDK and Tuvumā: combined Mac checkpoint
+### SDK and Tuvumā: local package checkpoints
 
 Source `104b15ca` adds the SDK consumed-input digest, existing Go component
 admission/private-configuration owners and Tuvumā's direct local Node producer.
@@ -637,38 +637,38 @@ SDK manifests rebuild once. Housekeeper's whole-source comparison is unchanged.
 The Go admission replaces Bash policy inside the already batched call, so no
 additional network saving is claimed.
 
-| Combined standard deployment | Mac seconds | Cursor | Native Codex |
-| --- | ---: | --- | --- |
-| Whole wrapper | **65.770667** | Not run | Not run |
-| resolve_current_release | 0.142 | Not run | Not run |
-| snapshot_running_services | 4.665 | Not run | Not run |
-| package_release | 0.599 | Not run | Not run |
-| build_images | 5.470 | Not run | Not run |
-| mirror_push | 0.400 | Not run | Not run |
-| prepare_host | 0.898 | Not run | Not run |
-| install_config_tools | 6.411 | Not run | Not run |
-| upload_release | 4.867 | Not run | Not run |
-| install_meshcentral_cert_runtime | 0.006 | Not run | Not run |
-| adopt_tiny_vless | 0.006 | Not run | Not run |
-| render_tunnels | 0.416 | Not run | Not run |
-| prepare_jellyfin | 0.007 | Not run | Not run |
-| prepare_compose | 0.491 | Not run | Not run |
-| load_components | 5.724 | Not run | Not run |
-| load_images | 0.008 | Not run | Not run |
-| prepare_qbittorrent | 0.006 | Not run | Not run |
-| activate_services | 1.908 | Not run | Not run |
-| stabilize_limits | 1.702 | Not run | Not run |
-| restart_tiny_vless | 0.006 | Not run | Not run |
-| bootstrap_jellyfin | 0.006 | Not run | Not run |
-| publish_qbittorrent | 0.006 | Not run | Not run |
-| publish_jellyfin | 0.005 | Not run | Not run |
-| validate_release | 30.419 | Not run | Not run |
-| commit_tiny_vless | 0.006 | Not run | Not run |
-| post_deploy_maintenance | 0.610 | Not run | Not run |
-| Actual complete archive, bytes | **9,127,579** | Not run | Not run |
-| Mirror audit, exit 3 | 0.733531 | Not run | Not run |
-| Guarded mirror pull, exit 0 | 0.793662 | Not run | Not run |
-| Clean mirror re-audit, exit 0 | 0.769848 | Not run | Not run |
+| Standard deployment measure | Mac combined SDK/Tuvumā seconds | Mac SDK-only seed seconds | Cursor | Native Codex |
+| --- | ---: | ---: | --- | --- |
+| Whole wrapper | **65.770667** | **29.408122** | Not run | Not run |
+| resolve_current_release | 0.142 | 0.207 | Not run | Not run |
+| snapshot_running_services | 4.665 | 3.029 | Not run | Not run |
+| package_release | 0.599 | 0.734 | Not run | Not run |
+| build_images | 5.470 | 3.681 | Not run | Not run |
+| mirror_push | 0.400 | 0.463 | Not run | Not run |
+| prepare_host | 0.898 | 0.944 | Not run | Not run |
+| install_config_tools | 6.411 | 0.520 | Not run | Not run |
+| upload_release | 4.867 | 3.865 | Not run | Not run |
+| install_meshcentral_cert_runtime | 0.006 | 0.006 | Not run | Not run |
+| adopt_tiny_vless | 0.006 | 0.007 | Not run | Not run |
+| render_tunnels | 0.416 | 0.481 | Not run | Not run |
+| prepare_jellyfin | 0.007 | 0.007 | Not run | Not run |
+| prepare_compose | 0.491 | 0.526 | Not run | Not run |
+| load_components | 5.724 | 5.781 | Not run | Not run |
+| load_images | 0.008 | 0.007 | Not run | Not run |
+| prepare_qbittorrent | 0.006 | 0.006 | Not run | Not run |
+| activate_services | 1.908 | 1.449 | Not run | Not run |
+| stabilize_limits | 1.702 | 1.576 | Not run | Not run |
+| restart_tiny_vless | 0.006 | 0.006 | Not run | Not run |
+| bootstrap_jellyfin | 0.006 | 0.006 | Not run | Not run |
+| publish_qbittorrent | 0.006 | 0.006 | Not run | Not run |
+| publish_jellyfin | 0.005 | 0.006 | Not run | Not run |
+| validate_release | 30.419 | 4.704 | Not run | Not run |
+| commit_tiny_vless | 0.006 | 0.007 | Not run | Not run |
+| post_deploy_maintenance | 0.610 | 0.481 | Not run | Not run |
+| Actual complete archive, bytes | **9,127,579** | **453,073** | Not run | Not run |
+| Recorded mirror audit | 0.733531, exit 3 | 0.856657, exit 0, before deploy | Not run | Not run |
+| Guarded mirror pull, exit 0 | 0.793662 | 0.611964 | Not run | Not run |
+| Clean mirror re-audit, exit 0 | 0.769848 | 0.727460 | Not run | Not run |
 
 Release `20261016T011716Z`, exit zero with all 25 native phases successful, uses
 public fingerprint
@@ -680,6 +680,19 @@ All sixteen images and fourteen unselected containers stayed unchanged; only
 SDK/Tuvumā recreated. All sixteen run with zero restarts/OOM flags and eleven
 are healthy. Expected mirror drift closed through guarded pull, exact review
 and clean re-audit.
+
+The separate SDK-only recipe-cleanup seed ran on October 16 at
+01:42:32.220155–01:43:01.628391Z, exit zero, from `6db0d37a`, release
+`20261016T014232Z`, public fingerprint
+`7b27e0269f725e98d51d713a98853554c92690a4433fedf353e203009d5501ec`.
+All 25 phases passed. It rebuilt SDK after the consumed deployment driver
+changed; npm added 14 packages in 455 ms. New consumed inputs are
+`sha256:0594bbbf1a5726393795c190e4a88f972fe2777cea4f50dccd89f413d9e41b62`.
+The 252,443-byte `2dfe74ea…22212f7` program is unchanged and mounted read-only
+under the pinned runtime. Tiny reused and the operator receipt stayed exact.
+All sixteen images and fifteen unselected controls stayed unchanged; all sixteen
+containers run with zero restarts/OOM flags. Public Ticket and Tuvumā stayed
+unchanged. Mirror closure is clean; the seed's recorded audit above is pre-deploy.
 
 Signed-in Brave showed Ticket LIVE_FRESH with sequence advancing 167→211 and
 four enabled actions. Tuvumā restored the existing same-origin profile after
@@ -697,12 +710,12 @@ This is a combined new-source deployment with local production of both bundles
 and the first operator refresh, not an SDK-only warm comparison. Inactive phases
 remain measured no-op wrappers. Upload includes its complete owner work, not
 isolated throughput. It proves neither 41 MB under thirty seconds nor whole-
-workflow ±10% parity. The SDK-only seed after recipe cleanup must rebuild because
-the deployment driver is consumed; a subsequent wider-source equal-input reuse
-proof remains pending.
+workflow ±10% parity. The SDK-only seed is complete; one subsequent wider-source
+equal-input reuse proof remains pending. The two deployment columns select
+different components and do different work, so they are not a speed comparison.
 
-Cursor's fresh Tuvumā check is running after the obscured Send control was
-restored; no new result or deployment clock exists yet. Native Codex's read-only
+Cursor's fresh Tuvumā check subsequently passed as recorded below; no new cloud
+deployment clock exists. Native Codex's read-only
 readiness observation at 01:27:43–01:28:05 UTC found 38,711,296 bytes available
 to the user and 1,773,473,792 underlying free bytes; a separate provider allocation is
 not exposed. Server TCP admission remains absent, so no retry, probe or native
@@ -2604,16 +2617,18 @@ results can retain null metadata, while new output requires current
 identity. The legacy regression failed with `MissingFieldException` in 8.359441
 seconds before that compatibility correction.
 
-| Mac Android operation | Seconds | Result |
+| Android asset-recipe operation | Seconds | Result |
 | --- | ---: | --- |
-| Existing wrapper fixture | 1.156715 | Passed |
-| First compatible standard build | 35.169209 | Passed; 13 tasks executed/42 reused |
-| Fresh metadata, same compiled code | **5.315254** | Passed; six tasks executed/49 reused, compiler and tests up-to-date |
-| Complete pixel-android profile | 41.197730 | Passed; 109 tasks, 13 executed/96 reused; 118 core, 597 debug and 597 release cases plus 22 cleanup checks |
-| Published-source standard build | **6.146955** | Passed; approved signer and all four packaged values verified |
-| Scoped phone deployment | **55.885103** | Passed; strict asset reader and all 17 runtime assets fresh |
-| Included APK transfer/installation | 4.447 | Nested in that deployment |
-| Included artifact result wait | 41.773 | Nested in that deployment |
+| Mac existing wrapper fixture | 1.156715 | Passed |
+| Mac first compatible standard build | 35.169209 | Passed; 13 tasks executed/42 reused |
+| Mac fresh metadata, same compiled code | **5.315254** | Passed; six tasks executed/49 reused, compiler and tests up-to-date |
+| Mac complete pixel-android profile | 41.197730 | Passed; 109 tasks, 13 executed/96 reused; 118 core, 597 debug and 597 release cases plus 22 cleanup checks |
+| Mac published-source standard build | **6.146955** | Passed; approved signer and all four packaged values verified |
+| Cursor first standard build | **53.329583** | Passed; 55 tasks, 16 executed/39 up-to-date; signer matched |
+| Cursor following standard build | **8.739216** | Passed; 55 tasks, six executed/49 up-to-date; compilation/tests reused |
+| Mac scoped phone deployment | **55.885103** | Passed; strict asset reader and all 17 runtime assets fresh |
+| Mac included APK transfer/installation | 4.447 | Nested in that deployment |
+| Mac included artifact result wait | 41.773 | Nested in that deployment |
 
 Fresh release/time changed while test results and compiled code were reused;
 the old Java resource was absent. No dependency, wrapper or cache option was
@@ -2637,8 +2652,26 @@ with eight visible enabled controls and no alerts or captured errors. No physica
 Ticket action was submitted. Final Pixel mirror audit was clean in 1.327645 seconds
 at 00:01:31.080765–00:01:32.408470Z; no eligible drift required a pull, and ownership
 and private permissions were correct. These nested clocks are not a journey total.
-A cloud run of this asset recipe remains unmeasured; earlier three-platform
-producer results below are different work and remain unchanged.
+Cursor's normal fresh-shell standard commands on clean `104b15ca` passed on
+October 16 at 01:35:18–01:36:12Z and 01:36:51–01:36:59Z. Included
+`test_and_assemble`/owner-total clocks were 52.948/53.297 and 8.180/8.626 seconds.
+Both APKs are 17,728,118 bytes and match the signer. The public second output is
+regular 0644, uid 1000; both private retained copies are 0600, uid 1000.
+Their releases are `local-20261016T013518Z` and `local-20261016T013651Z`, both
+dirty=false; SHA-256 values are respectively
+`5f6528416b37ba71b2c99931c8d0f20514930b20755ead41d7dcc87436ed63bb` and
+`4d6710fbac8df11caf933cf5db633e985f9a68e5b41006c4c4db5f3d95ec97c6`.
+The second build executed exactly `:app:checkComponentRegistry`,
+`:app:writeOrchestratorProvenance`, `:app:mergeDebugAssets`,
+`:app:compressDebugAssets`, `:app:packageDebug` and `:app:assembleDebug`.
+Kotlin/Java compilation and core/debug unit tests were up-to-date; runtime Java
+was NO-SOURCE. No download lines were logged, which does not prove zero network
+use. Neither APK was installed; owned processes ended and Docker stayed unchanged.
+No before/after public generated-file bytes/modes/owners or credential/user-state
+snapshots were captured, so those preservation comparisons are unverified.
+The 8.739216-second run is descriptively 42.17% slower than the prior Mac
+6.146955-second observation, with different source/hardware/work boundaries;
+it is not a matched speed result. Earlier three-platform results remain unchanged.
 
 ### Earlier Android ordinary build: duplicate release tests removed
 
@@ -4378,13 +4411,15 @@ files retained bytes/modes/owners; no setup or duplicate fixture was run.
 The same repaired profile then passed natively on clean `9bf2c420` at
 22:46:56.083008–22:47:40.477945Z, with no setup or explicitly logged downloads.
 
-| Current repaired complete Tuvumā profile | Mac | Cursor | Native Codex |
+| Complete Tuvumā profile observations | Mac | Cursor | Native Codex |
 | --- | ---: | --- | ---: |
-| Whole profile, seconds | **41.796188** | New run unconfirmed | **44.394953** |
-| Exit | 0 | No command clock | 0 |
-| Actual uploader checks passed | 54 | Earlier result retained above | 54 |
+| Earlier `9bf2c420` whole profile, seconds | **41.796188** | No confirmed clock on this source | **44.394953** |
+| Earlier exit | 0 | No confirmed clock | 0 |
+| Earlier actual uploader checks passed | 54 | Earlier result retained above | 54 |
+| Latest `104b15ca` whole profile, seconds | **40.963209** | **43.431135** | Not run |
+| Latest exit | 0 | 0 | Not run |
 
-Both current runs passed typechecks/builds, all 13 async cases, 151-message/51-window
+Both earlier Mac/native runs passed typechecks/builds, all 13 async cases, 151-message/51-window
 pagination, HTTP/database, authentication, transport, deployment-refusal and
 all 54 uploader checks. Native Codex is **6.22% slower** in these single
 normal-cache observations, within ±10% for this complete profile only. This is
@@ -4396,11 +4431,16 @@ fixture temporary entry remained; six defunct processes remained under PID 1.
 Mac and Cursor file-package delivery are accepted above; native server delivery
 still has no managed TCP admission.
 
-The attempted fresh Cursor source check has no confirmed dispatch or result:
-its draft stayed in the composer while the page reported elevated Grok errors.
-No new check clock is available; the earlier successful 42.497309-second result
-is retained. The completed
-47.532779-second SDK deployment above remains accepted.
+The earlier Cursor draft stayed unsent while the page reported elevated Grok
+errors. After the obscured Send control was restored, clean `104b15ca` passed
+the ordinary fresh-shell profile at 01:33:28–01:34:12Z on October 16 in
+43.431135 seconds, without manual cloud environment setup. Its synthetic
+database was cleaned up. Cursor is 6.02% slower than the same-source Mac
+40.963209-second observation, within ±10% for this profile pair only, with
+different normal caches/hardware. Public-file and credential/user-state
+preservation snapshots were not captured. The earlier 42.497309-second source
+check and completed 47.532779-second SDK deployment remain separate accepted
+observations; this profile run is not new server-delivery proof.
 
 ### Disposable database keys and repaired native logging
 
