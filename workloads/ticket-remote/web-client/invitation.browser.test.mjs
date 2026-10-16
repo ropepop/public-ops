@@ -80,19 +80,26 @@ function probe() {
         form.requestSubmit(); await pause();
         check(window.fixtureMemberSubmissions.length === 1 && window.fixtureMemberSubmissions[0].email === 'user@example.invalid' && window.fixtureMemberSubmissions[0].role === 'admin', 'second add submits the current email and role once');
         removes[0].click(); await pause();
-        check(removes[0].textContent.includes('again') && removes[0].getAttribute('aria-label').includes('user@example.invalid') && window.fixtureMemberSubmissions.length === 1, 'first remove press identifies the member without submitting');
+        check(removes[0].textContent.includes('again') && removes[0].getAttribute('aria-label').includes('user@example.invalid') && window.fixtureMemberSubmissions.length === 1, 'first pause press identifies the member without submitting');
         removes[1].click(); await pause();
-        check(removes[0].textContent === 'Remove' && removes[1].textContent.includes('again'), 'choosing another member cancels the previous confirmation');
+        check(removes[0].textContent === 'Pause' && removes[1].textContent.includes('again'), 'choosing another member cancels the previous confirmation');
         removes[1].click(); await pause();
-        check(window.fixtureMemberSubmissions.length === 2 && window.fixtureMemberSubmissions[1].action === 'remove' && window.fixtureMemberSubmissions[1].email === 'user@example.invalid', 'second remove submits only the selected member');
+        check(window.fixtureMemberSubmissions.length === 2 && window.fixtureMemberSubmissions[1].action === 'remove' && window.fixtureMemberSubmissions[1].email === 'user@example.invalid', 'second pause submits only the selected member');
         removes[0].click(); await pause();
         document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); await pause();
-        check(removes[0].textContent === 'Remove', 'Escape cancels confirmation');
+        check(removes[0].textContent === 'Pause', 'Escape cancels confirmation');
         removes[0].click(); await pause();
         button('Invitations').click(); await pause(); button('People').click(); await pause();
-        check(removes[0].textContent === 'Remove', 'changing views cancels confirmation');
+        check(removes[0].textContent === 'Pause', 'changing views cancels confirmation');
         removes[2].click(); await pause();
         check(removes[2].disabled && window.fixtureMemberSubmissions.length === 2, 'protected member remains disabled');
+        const resume = removes.find(node => node.textContent.trim() === 'Resume');
+        check(resume?.getAttribute('aria-label') === 'Resume user@example.invalid Ticket access', 'paused member stays listed');
+        resume.click(); await pause();
+        check(resume.textContent.includes('again') && window.fixtureMemberSubmissions.length === 2, 'first resume press does not submit');
+        resume.click(); await pause();
+        const resumed = window.fixtureMemberSubmissions.at(-1);
+        check(resumed.email === 'user@example.invalid' && resumed.role === 'member' && !resumed.action, 'second resume submits the stored role');
       }
       button('Invitations').click(); await pause();
       check(document.querySelector('#adminPeople').hidden, 'People view closes when Invitations opens');
@@ -243,7 +250,15 @@ async function startFixture() {
   const adminTemplate = await readFile(new URL('../internal/web/static/admin.html.tmpl', import.meta.url), 'utf8');
   const addMember = adminTemplate.match(/<form class="member-form"[\s\S]+?<\/form>/)[0].replaceAll('{{if .IsOwner}}', '').replaceAll('{{end}}', '');
   const removeMember = adminTemplate.match(/<form class="admin-member"[\s\S]+?<\/form>/)[0];
-  const people = addMember + ['user@example.invalid', 'user@example.invalid', 'user@example.invalid'].map((email, index) => removeMember.replaceAll('{{.Email}}', email).replaceAll('{{.Role}}', index === 2 ? 'owner' : 'member').replaceAll('{{.UpdatedAt}}', '').replaceAll('{{if not .CanRemove}}disabled{{end}}', index === 2 ? 'disabled' : '')).join('');
+  const memberRow = (email, role, { paused = false, disabled = false } = {}) => {
+    let form = removeMember.replaceAll('{{.Email}}', email).replaceAll('{{.Role}}', role).replaceAll('{{.UpdatedAt}}', '')
+      .replaceAll('{{if not .CanRemove}}disabled{{end}}', !paused && disabled ? 'disabled' : '')
+      .replaceAll('{{if not .CanResume}}disabled{{end}}', paused && disabled ? 'disabled' : '')
+      .replace(/\{\{if not \.Active\}\}([\s\S]*?)\{\{end\}\}/, paused ? '$1' : '');
+    const branch = form.match(/\{\{if \.Active\}\}([\s\S]*?)\{\{else\}\}([\s\S]*?)\{\{end\}\}/);
+    return form.replace(branch[0], paused ? branch[2] : branch[1]);
+  };
+  const people = addMember + [memberRow('user@example.invalid', 'member'), memberRow('user@example.invalid', 'member'), memberRow('user@example.invalid', 'owner', { disabled: true }), memberRow('user@example.invalid', 'member', { paused: true })].join('');
   const bundles = await Promise.all(['welcome-source.js', 'admin-invitations-source.js'].map(entry => build({ entryPoints: [new URL('./' + entry, import.meta.url).pathname], bundle: true, write: false, format: 'iife' })));
   const trialBundle = await build({ stdin: { contents: `import {mountTrial,showRegistrationComplete} from './invitation-ui.mjs'; if(window.fixtureMode==='complete')showRegistrationComplete(document.querySelector('#trial'));else{window.fixtureTrial.status='trial_active';window.fixtureTrialUI=mountTrial(document.querySelector('#trial'),window.fixtureTrial,next=>window.fixtureChanges.push(next));}`, resolveDir: new URL('.', import.meta.url).pathname }, bundle: true, write: false, format: 'iife' });
   const server = createServer(async (req, res) => {

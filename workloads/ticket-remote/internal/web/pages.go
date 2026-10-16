@@ -165,11 +165,13 @@ func (a *App) renderAdmin(req *requestContext, m *Member) *Response {
 	members := []map[string]any{}
 	for _, v := range array(s["members"]) {
 		row := object(v)
-		if row["active"] != true {
+		active := row["active"] == true
+		if !active && tab != "members" {
 			continue
 		}
 		item := templateFields(row)
-		item["CanRemove"] = (owner || row["role"] == "member") && !(row["role"] == "owner" && owners <= 1)
+		item["CanRemove"] = active && (owner || row["role"] == "member") && !(row["role"] == "owner" && owners <= 1)
+		item["CanResume"] = !active && (owner || row["role"] == "member")
 		members = append(members, item)
 	}
 	if tab == "members" {
