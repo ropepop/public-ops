@@ -637,38 +637,38 @@ SDK manifests rebuild once. Housekeeper's whole-source comparison is unchanged.
 The Go admission replaces Bash policy inside the already batched call, so no
 additional network saving is claimed.
 
-| Standard deployment measure | Mac combined SDK/Tuvumā seconds | Mac SDK-only seed seconds | Cursor | Native Codex |
-| --- | ---: | ---: | --- | --- |
-| Whole wrapper | **65.770667** | **29.408122** | Not run | Not run |
-| resolve_current_release | 0.142 | 0.207 | Not run | Not run |
-| snapshot_running_services | 4.665 | 3.029 | Not run | Not run |
-| package_release | 0.599 | 0.734 | Not run | Not run |
-| build_images | 5.470 | 3.681 | Not run | Not run |
-| mirror_push | 0.400 | 0.463 | Not run | Not run |
-| prepare_host | 0.898 | 0.944 | Not run | Not run |
-| install_config_tools | 6.411 | 0.520 | Not run | Not run |
-| upload_release | 4.867 | 3.865 | Not run | Not run |
-| install_meshcentral_cert_runtime | 0.006 | 0.006 | Not run | Not run |
-| adopt_tiny_vless | 0.006 | 0.007 | Not run | Not run |
-| render_tunnels | 0.416 | 0.481 | Not run | Not run |
-| prepare_jellyfin | 0.007 | 0.007 | Not run | Not run |
-| prepare_compose | 0.491 | 0.526 | Not run | Not run |
-| load_components | 5.724 | 5.781 | Not run | Not run |
-| load_images | 0.008 | 0.007 | Not run | Not run |
-| prepare_qbittorrent | 0.006 | 0.006 | Not run | Not run |
-| activate_services | 1.908 | 1.449 | Not run | Not run |
-| stabilize_limits | 1.702 | 1.576 | Not run | Not run |
-| restart_tiny_vless | 0.006 | 0.006 | Not run | Not run |
-| bootstrap_jellyfin | 0.006 | 0.006 | Not run | Not run |
-| publish_qbittorrent | 0.006 | 0.006 | Not run | Not run |
-| publish_jellyfin | 0.005 | 0.006 | Not run | Not run |
-| validate_release | 30.419 | 4.704 | Not run | Not run |
-| commit_tiny_vless | 0.006 | 0.007 | Not run | Not run |
-| post_deploy_maintenance | 0.610 | 0.481 | Not run | Not run |
-| Actual complete archive, bytes | **9,127,579** | **453,073** | Not run | Not run |
-| Recorded mirror audit | 0.733531, exit 3 | 0.856657, exit 0, before deploy | Not run | Not run |
-| Guarded mirror pull, exit 0 | 0.793662 | 0.611964 | Not run | Not run |
-| Clean mirror re-audit, exit 0 | 0.769848 | 0.727460 | Not run | Not run |
+| Standard deployment measure | Mac combined SDK/Tuvumā seconds | Mac SDK-only seed seconds | Mac SDK-only reuse seconds | Cursor | Native Codex |
+| --- | ---: | ---: | ---: | --- | --- |
+| Whole wrapper | **65.770667** | **29.408122** | **26.140073** | Not run | Not run |
+| resolve_current_release | 0.142 | 0.207 | 0.129 | Not run | Not run |
+| snapshot_running_services | 4.665 | 3.029 | 2.733 | Not run | Not run |
+| package_release | 0.599 | 0.734 | 0.616 | Not run | Not run |
+| build_images | 5.470 | 3.681 | 1.572 | Not run | Not run |
+| mirror_push | 0.400 | 0.463 | 0.484 | Not run | Not run |
+| prepare_host | 0.898 | 0.944 | 0.937 | Not run | Not run |
+| install_config_tools | 6.411 | 0.520 | 0.404 | Not run | Not run |
+| upload_release | 4.867 | 3.865 | 3.582 | Not run | Not run |
+| install_meshcentral_cert_runtime | 0.006 | 0.006 | 0.006 | Not run | Not run |
+| adopt_tiny_vless | 0.006 | 0.007 | 0.006 | Not run | Not run |
+| render_tunnels | 0.416 | 0.481 | 0.462 | Not run | Not run |
+| prepare_jellyfin | 0.007 | 0.007 | 0.007 | Not run | Not run |
+| prepare_compose | 0.491 | 0.526 | 0.523 | Not run | Not run |
+| load_components | 5.724 | 5.781 | 5.280 | Not run | Not run |
+| load_images | 0.008 | 0.007 | 0.007 | Not run | Not run |
+| prepare_qbittorrent | 0.006 | 0.006 | 0.006 | Not run | Not run |
+| activate_services | 1.908 | 1.449 | 1.365 | Not run | Not run |
+| stabilize_limits | 1.702 | 1.576 | 1.561 | Not run | Not run |
+| restart_tiny_vless | 0.006 | 0.006 | 0.007 | Not run | Not run |
+| bootstrap_jellyfin | 0.006 | 0.006 | 0.007 | Not run | Not run |
+| publish_qbittorrent | 0.006 | 0.006 | 0.006 | Not run | Not run |
+| publish_jellyfin | 0.005 | 0.006 | 0.007 | Not run | Not run |
+| validate_release | 30.419 | 4.704 | 4.902 | Not run | Not run |
+| commit_tiny_vless | 0.006 | 0.007 | 0.006 | Not run | Not run |
+| post_deploy_maintenance | 0.610 | 0.481 | 0.501 | Not run | Not run |
+| Actual complete archive, bytes | **9,127,579** | **453,073** | **402,288** | Not run | Not run |
+| Recorded mirror audit | 0.733531, exit 3 | 0.856657, exit 0, before deploy | 0.734638, exit 3 | Not run | Not run |
+| Guarded mirror pull, exit 0 | 0.793662 | 0.611964 | 0.673192 | Not run | Not run |
+| Clean mirror re-audit, exit 0 | 0.769848 | 0.727460 | 0.648281 | Not run | Not run |
 
 Release `20261016T011716Z`, exit zero with all 25 native phases successful, uses
 public fingerprint
@@ -694,10 +694,27 @@ All sixteen images and fifteen unselected controls stayed unchanged; all sixteen
 containers run with zero restarts/OOM flags. Public Ticket and Tuvumā stayed
 unchanged. Mirror closure is clean; the seed's recorded audit above is pre-deploy.
 
+The wider-source reuse ran at 01:52:36.261282–01:53:02.400731Z on October 16,
+from clean `fb76dab2`, global release `20261016T015236Z`. The current-guide cleanup
+changed the public fingerprint to
+`7fdc17a99534a1d14b3e5dbc5e022adff6f4c244e4f90c1fba0d3f1058c5c8b9`
+while SDK consumed inputs stayed equal. The ordinary owner explicitly reused
+the seed's original release/source/inputs, manifest and receipt. Program and
+manifest bytes, device/inodes and modes stayed exact; no npm install or SDK
+build was logged, and the local SDK subtree was absent as expected. The same
+program is mounted read-only under the new release. All 25 phases passed;
+fifteen other containers and all sixteen images stayed unchanged, with no
+restarts/OOM flags. Expected mirror drift closed through guarded pull, exact
+review and clean re-audit. This proves reuse across a real wider-source change.
+
 Signed-in Brave showed Ticket LIVE_FRESH with sequence advancing 167→211 and
 four enabled actions. Tuvumā restored the existing same-origin profile after
 reload and opened/closed Places, without new captured errors. No account,
 phone action or database publication occurred.
+After the final SDK reuse, Ticket still showed LIVE_FRESH with sequence advancing
+2197→2207, four enabled actions, no visible alerts/dialogs and no new captured
+browser errors. Tuvumā remained an unchanged unselected service; its temporary
+acceptance tab was closed without changing the user's original tab or session.
 
 Final infra/logging/Tuvumā/automation checks passed in
 346.167087/22.098610/40.963209/34.122959 seconds. Verification overlapped; these
@@ -705,14 +722,19 @@ are acceptance clocks, not controlled benchmarks. All ten candidate source
 files and 297 public assets stayed unchanged during verification. The initial
 26.039127-second infra failure came from an existing fixture's always-true
 membership helper; its minimal repair uses the real helper.
+After the accepted Tuvumā cutover, its unused Dockerfile, ignore file and dead
+recipe were removed. The final retirement infra gate passed in 331.044483 seconds;
+the focused service-plan check passed in 17.208190 seconds. All 297 public assets
+were preserved; no other runtime profile was repeated for that bounded cleanup.
 
 This is a combined new-source deployment with local production of both bundles
 and the first operator refresh, not an SDK-only warm comparison. Inactive phases
 remain measured no-op wrappers. Upload includes its complete owner work, not
 isolated throughput. It proves neither 41 MB under thirty seconds nor whole-
-workflow ±10% parity. The SDK-only seed is complete; one subsequent wider-source
-equal-input reuse proof remains pending. The two deployment columns select
-different components and do different work, so they are not a speed comparison.
+workflow ±10% parity. SDK-only seed and wider-source equal-input reuse are both
+complete. The combined deployment selects different components; seed and reuse
+do different build work. These individual clocks do not establish a controlled
+speed improvement or a new matched cloud comparison.
 
 Cursor's fresh Tuvumā check subsequently passed as recorded below; no new cloud
 deployment clock exists. Native Codex's read-only
