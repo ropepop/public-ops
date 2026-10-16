@@ -25,7 +25,12 @@
 .invitation-revoke { margin-top: 12px; border-color: #87434e; color: #ffc8d1; }
 .invitation-error { color: #ffbcac; line-height: 1.5; }
 [data-member-source-email] { font-size: 12px; line-height: 1.5; }
-.admin-member-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
+.admin-page .admin-member { grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 8px; padding: 8px 0; }
+.admin-page .admin-member-main { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
+.admin-page .admin-member-email { flex: 1 1 100%; }
+.admin-member-actions { display: flex; flex-wrap: nowrap; align-items: flex-start; gap: 8px; justify-content: flex-end; }
+.admin-member-action { display: flex; flex-direction: column; align-items: stretch; gap: 4px; }
+.admin-page .admin-member button { grid-column: auto; justify-self: auto; width: auto; min-height: 36px; }
 .invitation-create [hidden], .invitation-created[hidden], #adminInvitations [hidden], #adminPeople[hidden] { display: none !important; }
 
 @media (max-width: 600px) {

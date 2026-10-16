@@ -67,7 +67,8 @@ function probe() {
         window.memberListStayed = true;
         const memberCalls = () => window.fixtureCalls.filter(call => call.url === '/api/v1/admin/members');
         const memberRowOf = address => [...document.querySelectorAll('.admin-member')].find(node => node.querySelector('.admin-member-email')?.textContent === address);
-        const memberControl = (address, name) => memberRowOf(address)?.querySelector(`button[aria-label*="${name}"][aria-label*="${address}"]`);
+        const memberControl = (address, name) => memberRowOf(address)?.querySelector(`button[data-member-action][aria-label*="${name}"][aria-label*="${address}"]`);
+        const confirmOf = (address, action) => memberRowOf(address)?.querySelector(`.admin-member-confirm[data-member-confirm="${action}"]:not([hidden])`);
         add.click(); await pause();
         check(add.textContent === 'Add member' && memberCalls().length === 0, 'invalid email cannot arm or submit');
         await change(email, 'user@example.invalid');
@@ -82,32 +83,36 @@ function probe() {
         check(memberCalls().length === 0, 'keyboard submission also waits for a second press');
         form.requestSubmit(); await pause();
         check(memberCalls().length === 1 && memberCalls()[0].body.email === 'user@example.invalid' && memberCalls()[0].body.role === 'admin' && memberRowOf('user@example.invalid'), 'second add updates the list without leaving the page');
+        check(!!memberControl('user@example.invalid', 'Delete') && !confirmOf('user@example.invalid', 'delete'), 'delete is beside pause before any pause');
         memberControl('user@example.invalid', 'Pause').click(); await pause();
-        check(memberControl('user@example.invalid', 'Pause').textContent.includes('again') && memberControl('user@example.invalid', 'Pause').getAttribute('aria-label').includes('user@example.invalid') && memberCalls().length === 1, 'first pause press identifies the member without submitting');
+        const pauseConfirm = confirmOf('user@example.invalid', 'pause');
+        check(pauseConfirm?.textContent === 'Confirm' && pauseConfirm.parentElement === memberControl('user@example.invalid', 'Pause').parentElement && memberControl('user@example.invalid', 'Pause').textContent === 'Pause' && memberCalls().length === 1, 'first pause press puts confirm under that button');
         memberControl('user@example.invalid', 'Pause').click(); await pause();
-        check(memberControl('user@example.invalid', 'Pause').textContent === 'Pause' && memberControl('user@example.invalid', 'Pause').textContent.includes('again'), 'choosing another member cancels the previous confirmation');
-        memberControl('user@example.invalid', 'Pause').click(); await pause();
-        check(memberCalls().at(-1).body.action === 'remove' && memberCalls().at(-1).body.email === 'user@example.invalid' && memberRowOf('user@example.invalid').textContent.includes('Paused') && memberControl('user@example.invalid', 'Resume') && memberControl('user@example.invalid', 'Delete'), 'second pause keeps the person and stays on the page');
+        check(!confirmOf('user@example.invalid', 'pause') && confirmOf('user@example.invalid', 'pause')?.parentElement === memberControl('user@example.invalid', 'Pause').parentElement, 'choosing another member moves confirm under that button');
+        confirmOf('user@example.invalid', 'pause').click(); await pause();
+        check(memberCalls().at(-1).body.action === 'remove' && memberCalls().at(-1).body.email === 'user@example.invalid' && memberRowOf('user@example.invalid').textContent.includes('Paused') && memberControl('user@example.invalid', 'Resume') && memberControl('user@example.invalid', 'Delete'), 'confirm pause keeps the person and stays on the page');
         memberControl('user@example.invalid', 'Pause').click(); await pause();
         document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); await pause();
-        check(memberControl('user@example.invalid', 'Pause').textContent === 'Pause', 'Escape cancels confirmation');
+        check(!confirmOf('user@example.invalid', 'pause') && memberControl('user@example.invalid', 'Pause').textContent === 'Pause', 'Escape cancels confirmation');
         memberControl('user@example.invalid', 'Pause').click(); await pause();
         button('Invitations').click(); await pause(); button('People').click(); await pause();
-        check(memberControl('user@example.invalid', 'Pause').textContent === 'Pause', 'changing views cancels confirmation');
+        check(!confirmOf('user@example.invalid', 'pause'), 'changing views cancels confirmation');
         const owner = memberControl('user@example.invalid', 'Pause');
         owner.click(); await pause();
-        check(owner.disabled && memberCalls().length === 2, 'protected member remains disabled');
+        check(owner.disabled && memberControl('user@example.invalid', 'Delete').disabled && memberCalls().length === 2, 'protected member remains disabled');
         check(memberControl('user@example.invalid', 'Resume')?.getAttribute('aria-label') === 'Resume user@example.invalid Ticket access', 'paused member stays listed');
         memberControl('user@example.invalid', 'Resume').click(); await pause();
-        check(memberControl('user@example.invalid', 'Resume').textContent.includes('again') && memberCalls().length === 2, 'first resume press does not submit');
-        memberControl('user@example.invalid', 'Resume').click(); await pause();
+        check(confirmOf('user@example.invalid', 'resume')?.parentElement === memberControl('user@example.invalid', 'Resume').parentElement && memberCalls().length === 2, 'first resume press puts confirm under resume');
+        confirmOf('user@example.invalid', 'resume').click(); await pause();
         const resumed = memberCalls().at(-1).body;
-        check(resumed.email === 'user@example.invalid' && resumed.role === 'member' && !resumed.action && memberControl('user@example.invalid', 'Pause') && !memberRowOf('user@example.invalid').textContent.includes('Paused'), 'second resume restores access without leaving the page');
-        memberControl('user@example.invalid', 'Delete').click(); await pause();
-        check(memberControl('user@example.invalid', 'Delete').textContent.includes('again') && memberCalls().length === 3, 'first delete press does not submit');
-        memberControl('user@example.invalid', 'Delete').click(); await pause();
+        check(resumed.email === 'user@example.invalid' && resumed.role === 'member' && !resumed.action && memberControl('user@example.invalid', 'Pause') && !memberRowOf('user@example.invalid').textContent.includes('Paused'), 'confirm resume restores access without leaving the page');
+        const deleteButton = memberControl('user@example.invalid', 'Delete');
+        deleteButton.click(); await pause();
+        const deleteConfirm = confirmOf('user@example.invalid', 'delete');
+        check(deleteConfirm?.parentElement === deleteButton.parentElement && deleteButton.textContent === 'Delete' && memberCalls().length === 3, 'first delete press puts confirm under delete');
+        deleteConfirm.click(); await pause();
         const deleted = memberCalls().at(-1)?.body;
-        check(deleted.action === 'delete' && deleted.email === 'user@example.invalid' && !memberRowOf('user@example.invalid') && window.memberListStayed, 'delete removes only that paused person without reloading');
+        check(deleted.action === 'delete' && deleted.email === 'user@example.invalid' && !memberRowOf('user@example.invalid') && window.memberListStayed, 'confirm delete removes only that person without reloading');
       }
       button('Invitations').click(); await pause();
       check(document.querySelector('#adminPeople').hidden, 'People view closes when Invitations opens');
@@ -262,7 +267,7 @@ async function startFixture() {
     let form = removeMember.replaceAll('{{.Email}}', email).replaceAll('{{.Role}}', role).replaceAll('{{.UpdatedAt}}', '')
       .replaceAll('{{if not .CanRemove}}disabled{{end}}', !paused && disabled ? 'disabled' : '')
       .replaceAll('{{if not .CanResume}}disabled{{end}}', paused && disabled ? 'disabled' : '')
-      .replaceAll('{{if not .CanDelete}}disabled{{end}}', paused && disabled ? 'disabled' : '')
+      .replaceAll('{{if not .CanDelete}}disabled{{end}}', disabled ? 'disabled' : '')
       .replace(/\{\{if not \.Active\}\}([\s\S]*?)\{\{end\}\}/, paused ? '$1' : '');
     const branch = form.match(/\{\{if \.Active\}\}([\s\S]*?)\{\{else\}\}([\s\S]*?)\{\{end\}\}/);
     return form.replace(branch[0], paused ? branch[2] : branch[1]);

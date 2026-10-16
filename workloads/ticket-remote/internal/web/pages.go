@@ -170,9 +170,11 @@ func (a *App) renderAdmin(req *requestContext, m *Member) *Response {
 			continue
 		}
 		item := templateFields(row)
-		item["CanRemove"] = active && (owner || row["role"] == "member") && !(row["role"] == "owner" && owners <= 1)
-		item["CanResume"] = !active && (owner || row["role"] == "member")
-		item["CanDelete"] = item["CanResume"]
+		manage := owner || row["role"] == "member"
+		lastOwner := active && row["role"] == "owner" && owners <= 1
+		item["CanRemove"] = active && manage && !lastOwner
+		item["CanResume"] = !active && manage
+		item["CanDelete"] = manage && !lastOwner
 		members = append(members, item)
 	}
 	if tab == "members" {
