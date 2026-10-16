@@ -4057,7 +4057,8 @@ REMOTE_TINY_REUSE
 
 prepare_release_artifact_reuse() {
   RELEASE_REUSE_IMAGES=0 RELEASE_REUSE_TINY_BASE="" RELEASE_REUSE_TINY_RECEIPT=""
-  local reference_lines reference reference_args="" image_receipt="" file mode expected_mode receipt decision key value
+  RELEASE_REUSE_TUVUMA_BASE="" RELEASE_REUSE_TUVUMA_RECEIPT=""
+  local reference_lines reference reference_args="" image_receipt="" tuvuma_manifest="" file mode expected_mode receipt decision key value
   local -a references=()
   reference_lines="$(release_image_references)" || return $?
   if [[ -n "${reference_lines}" ]]; then
@@ -4069,6 +4070,11 @@ prepare_release_artifact_reuse() {
       "${ARBUZAS_RELEASE_DIR}/generated/artifacts/source-inspect.json" "${ARBUZAS_RELEASE_ID}" "${ARBUZAS_RELEASE_SOURCE_SHA256}" \
       "${references[@]}" || return $?
     image_receipt="$(cat "${ARBUZAS_RELEASE_DIR}/generated/artifacts/images.receipt")" || return $?
+  fi
+  if [[ " ${COMPOSE_BUILD_SERVICES[*]-} " == *" tuvuma "* ]]; then
+    "${DEPLOYMENT_VALIDATE_LOCAL_TOOL}" artifact-component-check tuvuma "${ARBUZAS_RELEASE_DIR}/generated/artifacts/tuvuma" \
+      "${ARBUZAS_RELEASE_ID}" "${ARBUZAS_RELEASE_SOURCE_SHA256}" || return $?
+    tuvuma_manifest="$(cat "${ARBUZAS_RELEASE_DIR}/generated/artifacts/tuvuma/manifest.json")" || return $?
   fi
   for file in tiny-vless-manager tiny-vless-host-policy tiny-vless-source.sha256 tiny-vless-binaries.sha256; do
     if [[ ! -f "${ARBUZAS_RELEASE_DIR}/generated/native/${file}" || -L "${ARBUZAS_RELEASE_DIR}/generated/native/${file}" ]]; then
@@ -4104,22 +4110,40 @@ prepare_release_artifact_reuse() {
         tiny_reuse_valid \"\${base}\" $(shell_quote "${RELEASE_REUSE_TINY_RECEIPT}"); then
       printf 'tiny\\t%s\\n' \"\${base}\"
     else printf 'tiny\\t\\n'; fi
+    receipt=''
+    if [[ -n $(shell_quote "${tuvuma_manifest}") && -n \"\${base}\" && \"\${child}\" != */* && \"\${child}\" != . && \"\${child}\" != .. ]]; then
+      application=\"\${base}/generated/artifacts/tuvuma\"
+      if [[ -e \"\${application}\" || -L \"\${application}\" ]]; then
+        printf '%s' $(shell_quote "${tuvuma_manifest}") > \"\${tmp}/tuvuma.json\"
+        chmod 0644 \"\${tmp}/tuvuma.json\"
+        receipt=\$('${DEPLOYMENT_VALIDATE_REMOTE_TOOL}' artifact-tuvuma-dependencies \"\${application}\" \"\${tmp}/tuvuma.json\") || exit \$?
+      fi
+    fi
+    if [[ -n \"\${receipt}\" ]]; then printf 'tuvuma\\t%s\\t%s\\n' \"\${base}\" \"\${receipt}\"; else printf 'tuvuma\\t\\n'; fi
   ")" || return $?
-  while IFS=$'\t' read -r key value; do
+  while IFS=$'\t' read -r key value receipt; do
     case "${key}" in
-      images) [[ "${value}" == 0 || "${value}" == 1 ]] || return 1; RELEASE_REUSE_IMAGES="${value}" ;;
+      images) [[ -z "${receipt}" && ( "${value}" == 0 || "${value}" == 1 ) ]] || return 1; RELEASE_REUSE_IMAGES="${value}" ;;
       tiny)
+        [[ -z "${receipt}" ]] || return 1
         if [[ -n "${value}" ]]; then
           [[ "${value}" == "${REMOTE_RELEASES_ROOT}/"* && "${value#"${REMOTE_RELEASES_ROOT}/"}" =~ ^[A-Za-z0-9._-]+$ ]] || return 1
           [[ "${value##*/}" != . && "${value##*/}" != .. ]] || return 1
         fi
         RELEASE_REUSE_TINY_BASE="${value}"
         ;;
+      tuvuma)
+        if [[ -n "${value}" ]]; then
+          [[ "${value}" == "${REMOTE_RELEASES_ROOT}/"* && "${value#"${REMOTE_RELEASES_ROOT}/"}" =~ ^[A-Za-z0-9._-]+$ && "${value##*/}" != . && "${value##*/}" != .. && "${receipt}" =~ ^[1-9][0-9]*\ [0-9a-f]{64}$ ]] || return 1
+          RELEASE_REUSE_TUVUMA_BASE="${value}" RELEASE_REUSE_TUVUMA_RECEIPT="${receipt}"
+        fi
+        ;;
       *) echo 'invalid artifact reuse decision' >&2; return 1 ;;
     esac
   done <<< "${decision}"
   [[ "${RELEASE_REUSE_IMAGES}" == 0 ]] || log 'Reusing exact selected image artifacts already present on the server'
   [[ -z "${RELEASE_REUSE_TINY_BASE}" ]] || log 'Reusing the exact retained Tiny-VLESS programs and receipts'
+  [[ -z "${RELEASE_REUSE_TUVUMA_BASE}" ]] || log 'Reusing verified unchanged Tuvuma dependencies'
 }
 
 clone_reused_tiny_release_artifacts() {
@@ -4250,6 +4274,13 @@ REMOTE_TICKET_PUBLIC_RETAIN
   fi
   cat <<REMOTE_TUVUMA_RETAIN
     application="\${remote_tmp_dir}/generated/artifacts/tuvuma"
+    if [[ -n $(shell_quote "${RELEASE_REUSE_TUVUMA_BASE:-}") ]]; then
+      retained=$(shell_quote "${RELEASE_REUSE_TUVUMA_BASE:-}")
+      receipt=\$('${DEPLOYMENT_VALIDATE_REMOTE_TOOL}' artifact-tuvuma-dependencies "\${retained}/generated/artifacts/tuvuma" "\${application}/manifest.json") || exit \$?
+      [[ "\${receipt}" == $(shell_quote "${RELEASE_REUSE_TUVUMA_RECEIPT:-}") ]] || { echo 'Retained Tuvuma dependencies changed after packing' >&2; exit 1; }
+      [[ -d "\${application}/server" && ! -L "\${application}/server" && \$(readlink -f "\${application}") == "\${application}" && ! -e "\${application}/server/node_modules" && ! -L "\${application}/server/node_modules" ]] || { echo 'Unsafe Tuvuma dependency destination' >&2; exit 1; }
+      cp -al -- "\${retained}/generated/artifacts/tuvuma/server/node_modules" "\${application}/server/node_modules" || exit \$?
+    fi
     retained=\$(readlink -f '${REMOTE_CURRENT_LINK}' 2>/dev/null || true)
     if [[ ! -e "\${application}" && -n "\${retained}" && -e "\${retained}/generated/artifacts/tuvuma" ]]; then
       case "\${retained}" in '${REMOTE_RELEASES_ROOT}/'*) ;; *) echo 'Invalid retained Tuvuma release' >&2; exit 1 ;; esac
@@ -4289,6 +4320,7 @@ pack_runtime_release() {
     [[ "${RELEASE_REUSE_IMAGES:-0}" != 1 ]] || exclusions+=(--exclude=generated/artifacts/images.tar.gz)
     [[ -z "${RELEASE_REUSE_HOUSEKEEPER_BASE:-}" ]] || exclusions+=(--exclude=generated/artifacts/qbittorrent_housekeeper)
     [[ -z "${RELEASE_REUSE_TICKET_SIDECAR_BASE:-}" ]] || exclusions+=(--exclude=generated/artifacts/ticket_remote_spacetime_sidecar)
+    [[ -z "${RELEASE_REUSE_TUVUMA_BASE:-}" ]] || exclusions+=(--exclude=generated/artifacts/tuvuma/server/node_modules)
     if [[ -n "${RELEASE_REUSE_TINY_BASE:-}" ]]; then
       for path in tiny-vless-manager tiny-vless-host-policy tiny-vless-source.sha256 tiny-vless-binaries.sha256; do
         exclusions+=("--exclude=generated/native/${path}")
@@ -4347,6 +4379,9 @@ copy_fast_release_overlay_to_remote() {
   for overlay_path in ${FAST_RELEASE_OVERLAY_PATHS[@]+"${FAST_RELEASE_OVERLAY_PATHS[@]}"}; do
     overlay_path_args+=" $(shell_quote "${overlay_path}")"
   done
+  if [[ " ${COMPOSE_BUILD_SERVICES[*]-} " == *" tuvuma "* ]]; then
+    overlay_path_args+=' generated/artifacts/tuvuma'
+  fi
   if [[ -z "${overlay_path_args}" ]]; then
     echo "fast release overlay has no selected paths" >&2
     return 2
