@@ -212,9 +212,12 @@ func (a *App) members(req *requestContext, m *Member) *Response {
 			return apiError(400, "bad_request", err.Error())
 		}
 		email = normalizeEmail(text(value, "email"))
-		if form(req) && text(value, "action") == "remove" {
+		switch strings.ToLower(strings.TrimSpace(text(value, "action"))) {
+		case "remove":
 			reducer = "remove-member"
-		} else {
+		case "delete":
+			reducer = "delete-member"
+		default:
 			role = strings.ToLower(strings.TrimSpace(text(value, "role")))
 			if role != "member" && role != "admin" && role != "owner" {
 				return apiError(400, "bad_role", "invalid_role")
@@ -229,6 +232,8 @@ func (a *App) members(req *requestContext, m *Member) *Response {
 	event := "member_upsert"
 	if reducer == "remove-member" {
 		event = "member_remove"
+	} else if reducer == "delete-member" {
+		event = "member_delete"
 	}
 	value := map[string]any{"ticketId": a.cfg.TicketID, "actorEmail": normalizeEmail(m.identity.Email), "email": email, "nowArg": time.Now().UTC()}
 	if reducer == "upsert-member" {
@@ -237,7 +242,7 @@ func (a *App) members(req *requestContext, m *Member) *Response {
 	_, err := a.store.Reducer(req.r.Context(), reducer, value)
 	var s Snapshot
 	if err == nil {
-		if reducer == "remove-member" {
+		if reducer == "remove-member" || reducer == "delete-member" {
 			a.revokeMemberStreams(email)
 		}
 		s, err = a.store.Snapshot(req.r.Context())
@@ -252,8 +257,8 @@ func (a *App) members(req *requestContext, m *Member) *Response {
 				code, status = failure.Code(), 403
 			case "invalid_role":
 				code, status = "bad_role", 400
-			case "owner_protected":
-				code = "owner_protected"
+			case "owner_protected", "pause_required":
+				code = failure.Code()
 			}
 		}
 		return apiError(status, code, err.Error())

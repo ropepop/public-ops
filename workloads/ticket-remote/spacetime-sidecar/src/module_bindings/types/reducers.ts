@@ -21,6 +21,7 @@ import TicketremoteCommitTicketActivationReducer from "../ticketremote_commit_ti
 import TicketremoteCompleteControlCodeCleanupReadyReducer from "../ticketremote_complete_control_code_cleanup_ready_reducer";
 import TicketremoteCreateInvitationReducer from "../ticketremote_create_invitation_reducer";
 import TicketremoteCreateShareableInvitationReducer from "../ticketremote_create_shareable_invitation_reducer";
+import TicketremoteDeleteMemberReducer from "../ticketremote_delete_member_reducer";
 import TicketremoteFinalizeTicketActionV3Reducer from "../ticketremote_finalize_ticket_action_v_3_reducer";
 import TicketremoteFinalizeTicketActivationAttemptReducer from "../ticketremote_finalize_ticket_activation_attempt_reducer";
 import TicketremoteFinalizeTicketActivationRefreshReducer from "../ticketremote_finalize_ticket_activation_refresh_reducer";
@@ -106,6 +107,7 @@ export type TicketremoteCommitTicketActivationParams = __Infer<typeof Ticketremo
 export type TicketremoteCompleteControlCodeCleanupReadyParams = __Infer<typeof TicketremoteCompleteControlCodeCleanupReadyReducer>;
 export type TicketremoteCreateInvitationParams = __Infer<typeof TicketremoteCreateInvitationReducer>;
 export type TicketremoteCreateShareableInvitationParams = __Infer<typeof TicketremoteCreateShareableInvitationReducer>;
+export type TicketremoteDeleteMemberParams = __Infer<typeof TicketremoteDeleteMemberReducer>;
 export type TicketremoteFinalizeTicketActionV3Params = __Infer<typeof TicketremoteFinalizeTicketActionV3Reducer>;
 export type TicketremoteFinalizeTicketActivationAttemptParams = __Infer<typeof TicketremoteFinalizeTicketActivationAttemptReducer>;
 export type TicketremoteFinalizeTicketActivationRefreshParams = __Infer<typeof TicketremoteFinalizeTicketActivationRefreshReducer>;

@@ -3,32 +3,95 @@ import QRCode from 'qrcode';
 
 const mount = document.querySelector('#adminInvitations');
 const people = document.querySelector('#adminPeople');
-const memberConfirmation = reactive({ index: -1 });
-const memberButtons = [];
-let memberFields = '';
-function cancelMemberConfirmation() {
-  memberConfirmation.index = -1; memberFields = '';
-}
-for (const [index, form] of [...people.querySelectorAll('form')].entries()) {
-  const button = form.querySelector('button[type="submit"]');
-  if (!button || button.disabled) continue;
-  memberButtons[index] = button;
-  const label = button.textContent.trim(), accessibleLabel = button.getAttribute('aria-label') || label;
-  button.replaceChildren();
-  html`${() => memberConfirmation.index === index ? 'Press again to confirm' : label}`(button);
-  watch(() => button.setAttribute('aria-label', memberConfirmation.index === index ? `Press again to confirm: ${accessibleLabel}` : accessibleLabel));
-  form.addEventListener('submit', event => {
-    const fields = new URLSearchParams(new FormData(form)).toString();
-    if (memberConfirmation.index === index && memberFields === fields) {
-      cancelMemberConfirmation(); return;
-    }
-    event.preventDefault(); memberFields = fields; memberConfirmation.index = index;
+const memberList = people.querySelector('.admin-list');
+const addForm = people.querySelector('.member-form');
+const actorIsOwner = people.querySelector('.admin-member-scope')?.textContent.includes('every role') === true;
+const memberStatus = document.createElement('p');
+memberStatus.className = 'admin-muted admin-member-status'; memberStatus.setAttribute('role', 'status');
+people.append(memberStatus);
+function readMembers() {
+  return [...memberList.querySelectorAll('.admin-member')].map(form => {
+    const email = form.querySelector('.admin-member-email')?.textContent || '';
+    const role = form.querySelector('.admin-pill')?.textContent.trim() || 'member';
+    const active = ![...form.querySelectorAll('.admin-member-main > .admin-muted')].some(node => node.textContent === 'Paused');
+    const enabled = name => { const button = form.querySelector(`button[aria-label^="${name}"]`); return !!button && !button.disabled; };
+    return { email, role, active, canPause: enabled('Pause'), canResume: enabled('Resume'), canDelete: enabled('Delete') };
   });
 }
+const initialMembers = readMembers();
+memberList.replaceChildren();
+const members = reactive({ rows: initialMembers, confirm: '', fields: '', busy: '', error: '' });
+function cancelMemberConfirmation() { members.confirm = ''; members.fields = ''; }
+function applyPermissions() {
+  const owners = members.rows.filter(item => item.active && item.role === 'owner').length;
+  members.rows = members.rows.map(item => ({ ...item, canPause: item.active && (actorIsOwner || item.role === 'member') && !(item.role === 'owner' && owners <= 1), canResume: !item.active && (actorIsOwner || item.role === 'member'), canDelete: !item.active && (actorIsOwner || item.role === 'member') }));
+}
+async function memberApi(body) { return api(body, '/api/v1/admin/members', 'Unable to update members. Please try again.'); }
+async function commitMember(row, action) {
+  members.busy = row?.email || 'add'; members.error = '';
+  try {
+    if (action === 'add') {
+      const email = addForm.elements.email.value.trim().toLowerCase(), role = addForm.elements.role.value;
+      await memberApi({ email, role });
+      members.rows = members.rows.some(item => item.email === email) ? members.rows.map(item => item.email === email ? { ...item, role, active: true } : item) : [...members.rows, { email, role, active: true, canPause: false, canResume: false, canDelete: false }];
+      addForm.reset();
+    } else if (action === 'pause') {
+      await memberApi({ action: 'remove', email: row.email });
+      members.rows = members.rows.map(item => item.email === row.email ? { ...item, active: false } : item);
+    } else if (action === 'resume') {
+      await memberApi({ email: row.email, role: row.role });
+      members.rows = members.rows.map(item => item.email === row.email ? { ...item, active: true } : item);
+    } else {
+      await memberApi({ action: 'delete', email: row.email });
+      members.rows = members.rows.filter(item => item.email !== row.email);
+    }
+    applyPermissions();
+  } catch (error) { members.error = error.message; }
+  finally { members.busy = ''; }
+}
+const addButton = addForm.querySelector('button[type="submit"]');
+const addLabel = addButton.textContent.trim(), addAccessible = addButton.getAttribute('aria-label') || addLabel;
+addButton.dataset.memberConfirm = 'add'; addButton.replaceChildren();
+html`${() => members.confirm === 'add' ? 'Press again to confirm' : addLabel}`(addButton);
+watch(() => addButton.setAttribute('aria-label', members.confirm === 'add' ? `Press again to confirm: ${addAccessible}` : addAccessible));
+addForm.addEventListener('submit', event => {
+  event.preventDefault();
+  const fields = new URLSearchParams(new FormData(addForm)).toString();
+  if (members.confirm === 'add' && members.fields === fields) { cancelMemberConfirmation(); void commitMember(null, 'add'); return; }
+  members.fields = fields; members.confirm = 'add';
+});
+html`${() => members.rows.map(row => {
+  const pauseKey = `${row.email}:pause`, resumeKey = `${row.email}:resume`, deleteKey = `${row.email}:delete`;
+  const pauseLabel = `Pause ${row.email} Ticket access`, resumeLabel = `Resume ${row.email} Ticket access`, deleteLabel = `Delete paused ${row.email}`;
+  return html`<form class="admin-member" @submit="${event => event.preventDefault()}">
+    <div class="admin-member-main"><span class="admin-member-email">${row.email}</span><span class="admin-muted" hidden="${row.active}">${row.active ? '' : 'Paused'}</span><details class="admin-member-history"><summary>History</summary><span class="admin-muted" data-member-source-email="${row.email}"></span></details></div>
+    <span class="${'admin-pill ' + row.role}">${row.role}</span>
+    <span class="admin-member-actions">
+      <button type="button" data-member-email="${row.email}" data-member-action="pause" hidden="${!row.active}" aria-label="${() => members.confirm === pauseKey ? `Press again to confirm: ${pauseLabel}` : pauseLabel}" disabled="${!row.canPause || members.busy === row.email}">${() => members.confirm === pauseKey ? 'Press again to confirm' : 'Pause'}</button>
+      <button type="button" data-member-email="${row.email}" data-member-action="resume" hidden="${row.active}" aria-label="${() => members.confirm === resumeKey ? `Press again to confirm: ${resumeLabel}` : resumeLabel}" disabled="${!row.canResume || members.busy === row.email}">${() => members.confirm === resumeKey ? 'Press again to confirm' : 'Resume'}</button>
+      <button type="button" data-member-email="${row.email}" data-member-action="delete" hidden="${row.active}" aria-label="${() => members.confirm === deleteKey ? `Press again to confirm: ${deleteLabel}` : deleteLabel}" disabled="${!row.canDelete || members.busy === row.email}">${() => members.confirm === deleteKey ? 'Press again to confirm' : 'Delete'}</button>
+    </span>
+  </form>`.key(row.email);
+})}`(memberList);
+html`${() => members.error}`(memberStatus);
 people.addEventListener('input', cancelMemberConfirmation);
 people.addEventListener('change', cancelMemberConfirmation);
+memberList.addEventListener('click', event => {
+  const button = event.target.closest?.('[data-member-action]');
+  if (!button || button.disabled) return;
+  const key = `${button.dataset.memberEmail}:${button.dataset.memberAction}`;
+  const row = members.rows.find(item => item.email === button.dataset.memberEmail);
+  if (!row) return;
+  if (members.confirm === key) { cancelMemberConfirmation(); void commitMember(row, button.dataset.memberAction); return; }
+  members.confirm = key;
+});
 document.addEventListener('click', event => {
-  if (!memberButtons[memberConfirmation.index]?.contains(event.target)) cancelMemberConfirmation();
+  const key = members.confirm;
+  if (!key) return;
+  const button = event.target.closest?.('[data-member-confirm], [data-member-action]');
+  const buttonKey = button?.dataset.memberConfirm || (button ? `${button.dataset.memberEmail}:${button.dataset.memberAction}` : '');
+  if (buttonKey === key) return;
+  cancelMemberConfirmation();
 }, true);
 document.addEventListener('keydown', event => { if (event.key === 'Escape') cancelMemberConfirmation(); });
 document.addEventListener('visibilitychange', () => { if (document.hidden) cancelMemberConfirmation(); });
@@ -53,10 +116,10 @@ const rememberSettings = () => {
 const statuses = { not_started: 'Not started', trial_active: 'Trial active', registration_only: 'Registration only', registered: 'Registered', revoked: 'Revoked' };
 const date = value => value ? new Date(value).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' }) : '—';
 const time = value => `${Math.floor(value / 60)}:${String(value % 60).padStart(2, '0')}`;
-async function api(body, path = '/api/v1/admin/invitations') {
+async function api(body, path = '/api/v1/admin/invitations', failure = 'Unable to update invitations. Please try again.') {
   const response = await fetch(path, { credentials: 'same-origin', cache: 'no-store', ...(body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }) });
   const data = await response.json();
-  if (!response.ok || data.ok === false) throw Error('Unable to update invitations. Please try again.');
+  if (!response.ok || data.ok === false) throw Error(failure);
   return data;
 }
 function applySources(sources) {

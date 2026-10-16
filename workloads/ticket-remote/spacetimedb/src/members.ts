@@ -34,6 +34,12 @@ export function authorizeMemberRemoval(ctx:Context,ticket:string,actor:string,em
   if(targetRole==='owner'&&ownerCount(ctx,ticket)<=1)throw new SenderError('owner_protected');
   deactivateMember(ctx,ticket,email,clock);if(targetRole==='owner')cancelUnstartedOwnerReauth(ctx,ticket,email,clock);
 }
+export function authorizeMemberDelete(ctx:Context,ticket:string,actor:string,email:string,clock:string){
+  email=cleanEmail(email);const actorRole=activeRole(ctx,ticket,actor),table=ctx.db.ticketremote_ticket_member,id=memberId(ticket,email),existing=table.id.find(id);
+  if(!existing)return;if(existing.active)throw new SenderError('pause_required');
+  if(actorRole!=='owner'&&!(actorRole==='admin'&&existing.role==='member'))throw new SenderError('forbidden');
+  deactivateMember(ctx,ticket,email,clock);table.id.delete(id);ctx.db.ticketremote_member_source.id.delete(id);
+}
 export const ticketremote_member_upsert_member=db.reducer({ticketId:t.string(),email:t.string(),role:t.string()},(ctx,args)=>{
   const clock=now(ctx),ticket=ensureTicket(ctx,args.ticketId,'',clock),actor=clientEmail(ctx,ticket.id);authorizeMemberUpsert(ctx,ticket.id,actor,args.email,args.role,clock);
 });
@@ -45,4 +51,7 @@ export const ticketremote_upsert_member=db.reducer({ticketId:t.string(),actorEma
 });
 export const ticketremote_remove_member=db.reducer({ticketId:t.string(),actorEmail:t.string(),email:t.string(),nowArg:t.string()},(ctx,args)=>{
   requireService(ctx);const clock=nowOr(ctx,args.nowArg),ticket=ensureTicket(ctx,args.ticketId,'',clock);authorizeMemberRemoval(ctx,ticket.id,args.actorEmail,args.email,clock);
+});
+export const ticketremote_delete_member=db.reducer({ticketId:t.string(),actorEmail:t.string(),email:t.string(),nowArg:t.string()},(ctx,args)=>{
+  requireService(ctx);const clock=nowOr(ctx,args.nowArg),ticket=ensureTicket(ctx,args.ticketId,'',clock);authorizeMemberDelete(ctx,ticket.id,args.actorEmail,args.email,clock);
 });

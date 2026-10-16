@@ -25,6 +25,7 @@
 .invitation-revoke { margin-top: 12px; border-color: #87434e; color: #ffc8d1; }
 .invitation-error { color: #ffbcac; line-height: 1.5; }
 [data-member-source-email] { font-size: 12px; line-height: 1.5; }
+.admin-member-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
 .invitation-create [hidden], .invitation-created[hidden], #adminInvitations [hidden], #adminPeople[hidden] { display: none !important; }
 
 @media (max-width: 600px) {

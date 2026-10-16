@@ -40,7 +40,7 @@ func (e *StoreError) Code() string {
 		{[]string{"invitation_takeover_required", "invitation_session_changed", "invitation_continue_here_required"}, "invitation_takeover_required"},
 		{[]string{"invitation_trial_ended", "invitation_registration_required", "invitation_result_expired"}, "invitation_trial_ended"},
 		{[]string{"not_member", "member_not_active"}, "not_member"},
-		{[]string{"invalid_role"}, "invalid_role"}, {[]string{"owner_protected"}, "owner_protected"},
+		{[]string{"invalid_role"}, "invalid_role"}, {[]string{"owner_protected"}, "owner_protected"}, {[]string{"pause_required"}, "pause_required"},
 		{[]string{"forbidden"}, "forbidden"},
 	} {
 		for _, needle := range row.needles {
@@ -116,7 +116,7 @@ func (s *Store) Post(ctx context.Context, path string, value any) (any, error) {
 }
 func (s *Store) Reducer(ctx context.Context, name string, value any) (any, error) {
 	switch name {
-	case "record-streaming-second", "service-bootstrap", "upsert-member", "remove-member", "update-phone",
+	case "record-streaming-second", "service-bootstrap", "upsert-member", "remove-member", "delete-member", "update-phone",
 		"set-stream-desired-state", "begin-cold-restart", "advance-cold-restart", "append-stream-command",
 		"update-relay-current-report", "append-safe-operational-log", "cancel-latest-ticket-reselect":
 		return s.Post(ctx, "/internal/v1/reducers/"+name, value)

@@ -64,42 +64,50 @@ function probe() {
       if (mode === 'admin') {
         const form = document.querySelector('.member-form'), add = form.querySelector('button');
         const email = form.elements.email, role = form.elements.role;
-        const removes = [...document.querySelectorAll('.admin-member button')];
+        window.memberListStayed = true;
+        const memberCalls = () => window.fixtureCalls.filter(call => call.url === '/api/v1/admin/members');
+        const memberRowOf = address => [...document.querySelectorAll('.admin-member')].find(node => node.querySelector('.admin-member-email')?.textContent === address);
+        const memberControl = (address, name) => memberRowOf(address)?.querySelector(`button[aria-label*="${name}"][aria-label*="${address}"]`);
         add.click(); await pause();
-        check(add.textContent === 'Add member' && window.fixtureMemberSubmissions.length === 0, 'invalid email cannot arm or submit');
+        check(add.textContent === 'Add member' && memberCalls().length === 0, 'invalid email cannot arm or submit');
         await change(email, 'user@example.invalid');
         add.click(); await pause();
-        check(add.textContent.includes('again') && window.fixtureMemberSubmissions.length === 0, 'first add press only asks for confirmation');
+        check(add.textContent.includes('again') && memberCalls().length === 0, 'first add press only asks for confirmation');
         await change(role, 'admin');
         check(add.textContent === 'Add member', 'changing the role cancels confirmation');
         add.click(); await pause();
         email.value = 'user@example.invalid'; email.dispatchEvent(new Event('input', { bubbles: true })); await pause();
         check(add.textContent === 'Add member', 'editing the email cancels confirmation');
         form.requestSubmit(); await pause();
-        check(window.fixtureMemberSubmissions.length === 0, 'keyboard submission also waits for a second press');
+        check(memberCalls().length === 0, 'keyboard submission also waits for a second press');
         form.requestSubmit(); await pause();
-        check(window.fixtureMemberSubmissions.length === 1 && window.fixtureMemberSubmissions[0].email === 'user@example.invalid' && window.fixtureMemberSubmissions[0].role === 'admin', 'second add submits the current email and role once');
-        removes[0].click(); await pause();
-        check(removes[0].textContent.includes('again') && removes[0].getAttribute('aria-label').includes('user@example.invalid') && window.fixtureMemberSubmissions.length === 1, 'first pause press identifies the member without submitting');
-        removes[1].click(); await pause();
-        check(removes[0].textContent === 'Pause' && removes[1].textContent.includes('again'), 'choosing another member cancels the previous confirmation');
-        removes[1].click(); await pause();
-        check(window.fixtureMemberSubmissions.length === 2 && window.fixtureMemberSubmissions[1].action === 'remove' && window.fixtureMemberSubmissions[1].email === 'user@example.invalid', 'second pause submits only the selected member');
-        removes[0].click(); await pause();
+        check(memberCalls().length === 1 && memberCalls()[0].body.email === 'user@example.invalid' && memberCalls()[0].body.role === 'admin' && memberRowOf('user@example.invalid'), 'second add updates the list without leaving the page');
+        memberControl('user@example.invalid', 'Pause').click(); await pause();
+        check(memberControl('user@example.invalid', 'Pause').textContent.includes('again') && memberControl('user@example.invalid', 'Pause').getAttribute('aria-label').includes('user@example.invalid') && memberCalls().length === 1, 'first pause press identifies the member without submitting');
+        memberControl('user@example.invalid', 'Pause').click(); await pause();
+        check(memberControl('user@example.invalid', 'Pause').textContent === 'Pause' && memberControl('user@example.invalid', 'Pause').textContent.includes('again'), 'choosing another member cancels the previous confirmation');
+        memberControl('user@example.invalid', 'Pause').click(); await pause();
+        check(memberCalls().at(-1).body.action === 'remove' && memberCalls().at(-1).body.email === 'user@example.invalid' && memberRowOf('user@example.invalid').textContent.includes('Paused') && memberControl('user@example.invalid', 'Resume') && memberControl('user@example.invalid', 'Delete'), 'second pause keeps the person and stays on the page');
+        memberControl('user@example.invalid', 'Pause').click(); await pause();
         document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); await pause();
-        check(removes[0].textContent === 'Pause', 'Escape cancels confirmation');
-        removes[0].click(); await pause();
+        check(memberControl('user@example.invalid', 'Pause').textContent === 'Pause', 'Escape cancels confirmation');
+        memberControl('user@example.invalid', 'Pause').click(); await pause();
         button('Invitations').click(); await pause(); button('People').click(); await pause();
-        check(removes[0].textContent === 'Pause', 'changing views cancels confirmation');
-        removes[2].click(); await pause();
-        check(removes[2].disabled && window.fixtureMemberSubmissions.length === 2, 'protected member remains disabled');
-        const resume = removes.find(node => node.textContent.trim() === 'Resume');
-        check(resume?.getAttribute('aria-label') === 'Resume user@example.invalid Ticket access', 'paused member stays listed');
-        resume.click(); await pause();
-        check(resume.textContent.includes('again') && window.fixtureMemberSubmissions.length === 2, 'first resume press does not submit');
-        resume.click(); await pause();
-        const resumed = window.fixtureMemberSubmissions.at(-1);
-        check(resumed.email === 'user@example.invalid' && resumed.role === 'member' && !resumed.action, 'second resume submits the stored role');
+        check(memberControl('user@example.invalid', 'Pause').textContent === 'Pause', 'changing views cancels confirmation');
+        const owner = memberControl('user@example.invalid', 'Pause');
+        owner.click(); await pause();
+        check(owner.disabled && memberCalls().length === 2, 'protected member remains disabled');
+        check(memberControl('user@example.invalid', 'Resume')?.getAttribute('aria-label') === 'Resume user@example.invalid Ticket access', 'paused member stays listed');
+        memberControl('user@example.invalid', 'Resume').click(); await pause();
+        check(memberControl('user@example.invalid', 'Resume').textContent.includes('again') && memberCalls().length === 2, 'first resume press does not submit');
+        memberControl('user@example.invalid', 'Resume').click(); await pause();
+        const resumed = memberCalls().at(-1).body;
+        check(resumed.email === 'user@example.invalid' && resumed.role === 'member' && !resumed.action && memberControl('user@example.invalid', 'Pause') && !memberRowOf('user@example.invalid').textContent.includes('Paused'), 'second resume restores access without leaving the page');
+        memberControl('user@example.invalid', 'Delete').click(); await pause();
+        check(memberControl('user@example.invalid', 'Delete').textContent.includes('again') && memberCalls().length === 3, 'first delete press does not submit');
+        memberControl('user@example.invalid', 'Delete').click(); await pause();
+        const deleted = memberCalls().at(-1)?.body;
+        check(deleted.action === 'delete' && deleted.email === 'user@example.invalid' && !memberRowOf('user@example.invalid') && window.memberListStayed, 'delete removes only that paused person without reloading');
       }
       button('Invitations').click(); await pause();
       check(document.querySelector('#adminPeople').hidden, 'People view closes when Invitations opens');
@@ -254,11 +262,12 @@ async function startFixture() {
     let form = removeMember.replaceAll('{{.Email}}', email).replaceAll('{{.Role}}', role).replaceAll('{{.UpdatedAt}}', '')
       .replaceAll('{{if not .CanRemove}}disabled{{end}}', !paused && disabled ? 'disabled' : '')
       .replaceAll('{{if not .CanResume}}disabled{{end}}', paused && disabled ? 'disabled' : '')
+      .replaceAll('{{if not .CanDelete}}disabled{{end}}', paused && disabled ? 'disabled' : '')
       .replace(/\{\{if not \.Active\}\}([\s\S]*?)\{\{end\}\}/, paused ? '$1' : '');
     const branch = form.match(/\{\{if \.Active\}\}([\s\S]*?)\{\{else\}\}([\s\S]*?)\{\{end\}\}/);
     return form.replace(branch[0], paused ? branch[2] : branch[1]);
   };
-  const people = addMember + [memberRow('user@example.invalid', 'member'), memberRow('user@example.invalid', 'member'), memberRow('user@example.invalid', 'owner', { disabled: true }), memberRow('user@example.invalid', 'member', { paused: true })].join('');
+  const people = addMember + `<div class="admin-list">${[memberRow('user@example.invalid', 'member'), memberRow('user@example.invalid', 'member'), memberRow('user@example.invalid', 'owner', { disabled: true }), memberRow('user@example.invalid', 'member', { paused: true })].join('')}</div>`;
   const bundles = await Promise.all(['welcome-source.js', 'admin-invitations-source.js'].map(entry => build({ entryPoints: [new URL('./' + entry, import.meta.url).pathname], bundle: true, write: false, format: 'iife' })));
   const trialBundle = await build({ stdin: { contents: `import {mountTrial,showRegistrationComplete} from './invitation-ui.mjs'; if(window.fixtureMode==='complete')showRegistrationComplete(document.querySelector('#trial'));else{window.fixtureTrial.status='trial_active';window.fixtureTrialUI=mountTrial(document.querySelector('#trial'),window.fixtureTrial,next=>window.fixtureChanges.push(next));}`, resolveDir: new URL('.', import.meta.url).pathname }, bundle: true, write: false, format: 'iife' });
   const server = createServer(async (req, res) => {

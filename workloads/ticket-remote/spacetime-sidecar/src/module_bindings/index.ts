@@ -49,6 +49,7 @@ import TicketremoteCommitTicketActivationReducer from "./ticketremote_commit_tic
 import TicketremoteCompleteControlCodeCleanupReadyReducer from "./ticketremote_complete_control_code_cleanup_ready_reducer";
 import TicketremoteCreateInvitationReducer from "./ticketremote_create_invitation_reducer";
 import TicketremoteCreateShareableInvitationReducer from "./ticketremote_create_shareable_invitation_reducer";
+import TicketremoteDeleteMemberReducer from "./ticketremote_delete_member_reducer";
 import TicketremoteFinalizeTicketActionV3Reducer from "./ticketremote_finalize_ticket_action_v_3_reducer";
 import TicketremoteFinalizeTicketActivationAttemptReducer from "./ticketremote_finalize_ticket_activation_attempt_reducer";
 import TicketremoteFinalizeTicketActivationRefreshReducer from "./ticketremote_finalize_ticket_activation_refresh_reducer";
@@ -776,6 +777,7 @@ const reducersSchema = __reducers(
   __reducerSchema("ticketremote_complete_control_code_cleanup_ready", TicketremoteCompleteControlCodeCleanupReadyReducer),
   __reducerSchema("ticketremote_create_invitation", TicketremoteCreateInvitationReducer),
   __reducerSchema("ticketremote_create_shareable_invitation", TicketremoteCreateShareableInvitationReducer),
+  __reducerSchema("ticketremote_delete_member", TicketremoteDeleteMemberReducer),
   __reducerSchema("ticketremote_finalize_ticket_action_v3", TicketremoteFinalizeTicketActionV3Reducer),
   __reducerSchema("ticketremote_finalize_ticket_activation_attempt", TicketremoteFinalizeTicketActivationAttemptReducer),
   __reducerSchema("ticketremote_finalize_ticket_activation_refresh", TicketremoteFinalizeTicketActivationRefreshReducer),
