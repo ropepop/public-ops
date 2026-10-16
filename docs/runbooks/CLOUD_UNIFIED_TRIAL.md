@@ -1,6 +1,6 @@
 # Cloud acceptance and timings - October 15–16, 2026
 
-All durations are seconds. The current migration targets **the fastest practical development and deployment from Mac, Codex Cloud and Cursor Cloud**, with network time reported separately. Earlier 1.10 x eligible Mac limits remain historical comparison data rather than a current whole-workflow completion gate. Comparisons require the same operation and consumed public inputs, comparable cache conditions, and equivalent whole-command clock boundaries. Existing single observations remain single observations; retained medians remain historical medians. No new five-run requirement or 0.90 multiplier applies.
+All durations are seconds. The current migration targets **the fastest practical development and deployment from Mac, Codex Cloud and Cursor Cloud**, with network time reported separately. The requested Mac/cloud comparison remains **parity within ±10% for equivalent work**; out-of-range or unproved comparisons remain open. Comparisons require the same operation and consumed public inputs, comparable cache conditions, and equivalent whole-command clock boundaries. Existing single observations remain single observations; retained medians remain historical medians. No new five-run requirement or 0.90 multiplier applies.
 
 This table preserves measured outcomes, including failures. Passing a source check, generating an artifact, delivering it, verifying the running service, and observing the phone are separate results. Nested phases overlap whole-command clocks and must not be added into a fabricated journey total. Model scheduling/thinking is excluded except where explicitly stated. The active machine now generates artifacts; the server receives and runs them.
 
@@ -19,6 +19,82 @@ Independent Mac health and mirror checks passed. The warm build difference is
 **32.87%**, outside ±10%; native Codex delivery remains environment-blocked.
 [Full timings, qualifications and acceptance](#cursor-phone-delivery-and-maintenance-admission-correction-october-16)
 retain the earlier failure and distinguish whole commands from nested phases.
+
+### Pixel connection reuse October 16
+
+Cloud Pixel commands now share the existing invocation-owned foreground SSH
+connection. Mac routing and caller settings are preserved. No new connection
+owner, persistent daemon, dependency or deployment layer was added. Source
+`4d2afc30` passed the reviewed, frozen two-file checks below.
+
+| Complete infra profile | Mac seconds | Cursor seconds |
+| --- | ---: | ---: |
+| Final frozen source, passed once | 388.643487 | 373.066485 |
+
+Linux additionally executes the real OpenSSH cases. The focused Mac access
+fixture passed in 19.128440 seconds and Mac logging in 22.303482 seconds;
+logging source was unchanged and that gate was not repeated on Cursor.
+
+| Same 17-asset read | Mac current | Cursor old `df20045c` | Cursor new `4d2afc30` |
+| --- | ---: | ---: | ---: |
+| Whole command, seconds | **2.869177** | **14.650189** | **9.025738** |
+| Exit / matched assets | 0 / 17 | 0 / 17 | 0 / 17 |
+
+Whole-command UTC windows were 07:29:21–07:29:23Z on Mac,
+06:36:46–06:37:01Z for old Cursor and 07:22:56–07:23:05Z for new Cursor.
+
+The real Cursor read improved **38.39%** in these single observations, including
+wrapper admission and final cleanup. Both Cursor reads used the unchanged installed release
+and `/tmp/pixel-apk-2346a52a/build-b.apk`, SHA-256
+`2eeb0fe2ef36763d537684e40632acafd324300828c204d49fde618128fd068b`.
+Mac used its preserved 17,465,949-byte package, SHA-256
+`ba79367dfbd7299cd26785385e9b6839481959d6503e45b7d242fd0cf8eb3fc0`.
+Its APK container differs, but both selected 17-asset scope sets matched the
+current installed runtime. These are ordinary-route/cache samples, not strict
+matched Mac/cloud parity. This is an asset-verification comparison with network variation,
+not an upload or complete deployment measurement. No APK build, installation,
+app restart, SQL or physical input was performed. The overall ±10% Mac/cloud
+target and the earlier 41 MB Cursor upload failure remain open.
+
+| Nested freshness phase, milliseconds | Mac current | Cursor before | Cursor after |
+| --- | ---: | ---: | ---: |
+| Resolve transport | 491 | 3262 | 598 |
+| Local hashes | 50 | 36 | 34 |
+| Remote hashes | 1778 | 3766 | 2059 |
+| Compare | 18 | 10 | 9 |
+| Freshness owner total | 2357 | 7085 | 2711 |
+
+These nested clocks exclude wrapper preparation and must not be added to the
+whole-command times. Linux's existing native fixture verified one authentication
+for each server/Pixel run, exact binary uploads and exit status, strict key/pin
+refusal, dead-master reconnection, no interrupted-command replay, long `TMPDIR`,
+and cancellation cleanup before unlock. No replacement test system was added.
+The original copied wrapper failed the new owned-master check in 0.792491
+seconds. One initial test-only path-length failure took 3.708433 seconds;
+shortening private fixture case names fixed it without changing production bytes.
+Independent review found no blocker.
+
+The live candidate restored its local SSH configuration exactly, its command
+PID was gone, and no new owned deployment/publisher/error temporary directory
+remained. Cursor's tracked tree and both source hashes stayed unchanged. Mac's
+297 public files retained exact bytes, modes and ownership; the retained docs
+and unread `error.log` were preserved. Actual master/proxy process-lifetime
+assertions are from the native fixture, separately from the live read receipt.
+
+Mac receipts: `ops-pixel-master-fixture-_giz3gng/closure.json` under the operator's
+temporary directory; the Mac read is in `ops-mac-ticket-asset-freshness-woynj_71/receipt.json`.
+Cursor receipts: `/tmp/infra-check-4d2afc30.FKroZn/wrapper.meta`,
+`/tmp/pixel-baseline-freshness.UJxDlC/` and
+`/tmp/pixel-candidate-freshness.7145ui/`. The two code checkpoints were explicitly
+unfinished until Linux and live acceptance completed. Each live read ran once;
+no installation or physical action was repeated.
+
+At 06:21:36Z, native Codex still reported 38,711,296 user-available bytes,
+1,773,473,792 filesystem-free bytes and zero domain/IP TCP grants. The approved
+server remained unadmitted. Its offered execution-permission tool has no
+documented destination/port or capacity control; a prior network-only grant
+left managed TCP admission unchanged. The minimal environment issue report was
+already acknowledged once; no duplicate submission or broader access change occurred.
 
 ### Current portability checks and bounded repairs
 

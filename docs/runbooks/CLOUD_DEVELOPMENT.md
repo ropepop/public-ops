@@ -329,22 +329,23 @@ Codex uses its managed reusable ephemeral key, renewed before its recorded
 expiry within the accepted 90-day limit. Do not change permanent-device expiry
 or the global authentication period.
 
-On non-Mac hosts, server access authenticates once in a foreground OpenSSH
+On non-Mac hosts, server and Pixel access authenticate once in a foreground OpenSSH
 master owned by the invocation. One 20-second deadline covers master startup,
 its private socket, the local `-O check` and the identity test through it,
 including group cleanup after that test; a master already known dead fails
 admission; readiness waits for the final socket name, not OpenSSH's temporary
-one. Delegated `ssh example.invalid` commands reuse the socket `master-%C` inside
-the mode-0700 runtime directory `/tmp/ops-deploy.*`, which keeps it within the
-Unix socket length limit whatever `TMPDIR` is. The generated server settings
-set `ForkAfterAuthentication no` ahead of the caller's configuration, so an
+one. Server commands reuse `master-%C`; Pixel's existing transport reuses
+`control/%C`. Both live inside the mode-0700 runtime directory `/tmp/ops-deploy.*`,
+with a private Pixel control directory and short paths regardless of `TMPDIR`.
+Generated settings keep `ControlPersist no` and set `ForkAfterAuthentication no`
+ahead of the caller's configuration, so an
 inherited fork setting cannot move the master out of the owned group or hide a
 remote exit status. Reuse is not atomic: if the socket is
 missing or the master has died, OpenSSH opens a new connection with the same
 pins and proxy, while a command whose master dies mid-session fails and is not
 replayed. Cleanup stops the delegated command, then the master and proxy, then
 restores SSH configuration and stops Tailscale before removing the runtime and
-releasing the lock. Mac and Pixel routes are unchanged. `setup.sh infra`
+releasing the lock. Mac routing and caller settings are unchanged. `setup.sh infra`
 provides the loopback `sshd` its fixture needs: an installed usable one, or the
 pinned official Ubuntu 24.04 package extracted privately without maintainer
 scripts, services or accounts. Run as a regular user with Kerberos off, that

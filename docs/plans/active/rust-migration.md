@@ -6,6 +6,8 @@ Mac, Codex Cloud and Cursor Cloud develop, publish, build and deploy through the
 same repository-owned workflow without manual cloud environment-variable setup.
 The active machine builds artifacts; the server receives, verifies and runs them.
 Prefer the fastest practical iteration and report network time separately.
+Retain the requested ±10% Mac/cloud comparison for equivalent work; unmatched
+or out-of-range results remain open.
 
 Preserve all current features, including the private Kontrole analyzer, Ticket
 notifications and HDR. Preserve data, sessions, private/public separation,
