@@ -335,8 +335,12 @@ PACKAGES
       curl -fsSL "https://github.com/brave/brave-browser/releases/download/v$brave_version/$brave_file" -o "$cache/$brave_file"
       curl -fsSL "https://github.com/brave/brave-browser/releases/download/v$brave_version/$brave_file.sha256" -o "$cache/brave-checksum"
       (cd "$cache" && sha256sum --check brave-checksum)
-      # ZIP extraction needs the publisher's executable permission bits too.
-      python3 - "$cache/$brave_file" "$brave_root" <<'PY'
+      (
+        stage=""
+        trap 'rm -rf -- ${stage:+"$stage"}' EXIT
+        stage="$(mktemp -d "$brave_root.XXXXXX")"
+        # ZIP extraction needs the publisher's executable permission bits too.
+        python3 - "$cache/$brave_file" "$stage" <<'PY'
 import pathlib, stat, sys, zipfile
 destination = pathlib.Path(sys.argv[2])
 with zipfile.ZipFile(sys.argv[1]) as archive:
@@ -346,8 +350,11 @@ with zipfile.ZipFile(sys.argv[1]) as archive:
         if mode:
             path.chmod(mode)
 PY
+        "$stage/brave" --version
+        chmod 0755 "$stage"
+        python3 -c 'import os, sys; os.rename(sys.argv[1], sys.argv[2])' "$stage" "$brave_root"
+      )
       export TICKET_BRAVE_BIN="$brave_root/brave"
-      "$TICKET_BRAVE_BIN" --version
     fi
   fi
   rm -rf "$cache"

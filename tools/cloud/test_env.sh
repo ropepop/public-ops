@@ -414,7 +414,15 @@ brave=root/'brave-fixture.zip'
 with zipfile.ZipFile(brave,'w') as output:
     entry=zipfile.ZipInfo('brave'); entry.external_attr=0o100755 << 16
     output.writestr(entry,(root/'bin/git').read_bytes())
-brave_checksum=root/'brave-checksum'; brave_checksum.write_text(hashlib.sha256(brave.read_bytes()).hexdigest()+'  brave-browser-1.2.3-linux-amd64.zip\n')
+    output.writestr('resources',b'fixture Brave resources')
+broken_brave=root/'brave-extraction.zip'
+broken_brave.write_bytes(brave.read_bytes().replace(b'fixture Brave resources',b'damaged Brave resources'))
+invalid_brave=root/'brave-version.zip'
+with zipfile.ZipFile(invalid_brave,'w') as output:
+    output.writestr(entry,b'#!/bin/sh\nexit 17\n')
+for package in (brave,broken_brave,invalid_brave):
+    package.with_suffix('.sha256').write_text(hashlib.sha256(package.read_bytes()).hexdigest()+'  brave-browser-1.2.3-linux-amd64.zip\n')
+brave_checksum=brave.with_suffix('.sha256')
 source=recipe.read_text().replace('0c94cbb54325c40dcf026143eb621562017db5525727f2d9131a11250f72c450',hashlib.sha256(jdk.read_bytes()).hexdigest())
 source=source.replace('4e4c464f145a7512b57d088ac6c278c03c9eea610886b35a5e0804e74eedf583',hashlib.sha256(android.read_bytes()).hexdigest())
 # Simulated Linux must not accept the real Mac application.
@@ -488,6 +496,21 @@ downloads=[json.loads(line)[2] for line in open(sys.argv[1]) if json.loads(line)
 assert downloads==['https://github.com/clockworklabs/SpacetimeDB/releases/download/v2.6.0/spacetime-x86_64-unknown-linux-gnu.tar.gz'], downloads
 PY
 [[ "$(< "$fallback_home/.npm")" == 'retained npm cache parent' ]]
+for failure in extraction version; do
+  failed_downloads="${fallback_downloads//brave-fixture/brave-$failure}"
+  status=0
+  HOME="$fallback_home" PATH="$fixture/bin:/usr/bin:/bin" FIXTURE_LINUX=1 FIXTURE_DOWNLOADS="$failed_downloads" TICKET_BRAVE_BIN="$fixture/missing-brave" \
+    bash "$fixture/tools/cloud/setup.sh" ticket > "$fixture/brave-$failure.log" 2>&1 || status=$?
+  if [[ "$failure" == extraction ]]; then
+    [[ "$status" == 1 ]]
+    grep -Fq 'Bad CRC-32' "$fixture/brave-$failure.log"
+  else
+    [[ "$status" == 17 ]]
+  fi
+  [[ ! -e "$fixture/.artifacts/ops-cloud/brave/brave" ]] || { echo 'Failed Brave installation became discoverable.' >&2; exit 1; }
+  ! compgen -G "$fixture/.artifacts/ops-cloud/brave.??????" >/dev/null || { echo 'Failed Brave installation left staging files.' >&2; exit 1; }
+  assert_no_install_temp "brave-$failure"
+done
 : > "$FIXTURE_COMMAND_REPORT"
 if ! HOME="$fallback_home" PATH="$fixture/bin:/usr/bin:/bin" FIXTURE_LINUX=1 FIXTURE_DOWNLOADS="$fallback_downloads" TICKET_BRAVE_BIN= \
   bash "$fixture/tools/cloud/setup.sh" ticket > "$fixture/brave-fallback.log" 2>&1; then

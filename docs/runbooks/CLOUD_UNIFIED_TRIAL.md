@@ -1,4 +1,4 @@
-# Cloud acceptance and timings - October 15, 2026
+# Cloud acceptance and timings - October 15–16, 2026
 
 All durations are seconds. The current migration targets **the fastest practical development and deployment from Mac, Codex Cloud and Cursor Cloud**, with network time reported separately. Earlier 1.10 x eligible Mac limits remain historical comparison data rather than a current whole-workflow completion gate. Comparisons require the same operation and consumed public inputs, comparable cache conditions, and equivalent whole-command clock boundaries. Existing single observations remain single observations; retained medians remain historical medians. No new five-run requirement or 0.90 multiplier applies.
 
@@ -2514,7 +2514,52 @@ loader-script quoting error stopped before any phone command and was corrected;
 the first passive health probe's long Mac temporary socket path likewise failed
 before the read and was corrected with a task-only short directory.
 
-### Android ordinary build: duplicate release tests removed
+### Android release values in existing APK assets
+
+`ce6d4ae7` moves the four changing release values from Java resources into the
+existing APK assets and shared asset provider. Assembly verifies all four ZIP
+fields strictly; the ordinary signer and identity owner remain. Historical
+results can retain null metadata, while new output requires current
+identity. The legacy regression failed with `MissingFieldException` in 8.359441
+seconds before that compatibility correction.
+
+| Mac Android operation | Seconds | Result |
+| --- | ---: | --- |
+| Existing wrapper fixture | 1.156715 | Passed |
+| First compatible standard build | 35.169209 | Passed; 13 tasks executed/42 reused |
+| Fresh metadata, same compiled code | **5.315254** | Passed; six tasks executed/49 reused, compiler and tests up-to-date |
+| Complete pixel-android profile | 41.197730 | Passed; 109 tasks, 13 executed/96 reused; 118 core, 597 debug and 597 release cases plus 22 cleanup checks |
+| Published-source standard build | **6.146955** | Passed; approved signer and all four packaged values verified |
+| Scoped phone deployment | **55.885103** | Passed; strict asset reader and all 17 runtime assets fresh |
+| Included APK transfer/installation | 4.447 | Nested in that deployment |
+| Included artifact result wait | 41.773 | Nested in that deployment |
+
+Fresh release/time changed while test results and compiled code were reused;
+the old Java resource was absent. No dependency, wrapper or cache option was
+added. All 264 public assets retained bytes, modes and owners. The 5.315254 and
+6.146955-second runs measure fresh metadata with unchanged compiled code; the
+other rows have separate check/deployment boundaries. No cold-build, changed-code or hardware
+speed guarantee follows.
+
+The published-source command ran on October 15, 2026 UTC at
+23:45:59.707851–23:46:05.854952Z. APK size was 17,465,949 bytes, SHA256
+`520334c66076e890b8000af97b21171f7f77519077fdb5ebe69414e44226f3c2`,
+release `local-20261015T234559Z`, source `ce6d4ae7`. Dirty=true accurately retained
+unread `error.log`; tracked source stayed unchanged. The same APK's ordinary
+scoped deployment passed at 23:58:50.770823–23:59:46.656014Z on October 15.
+Its strict asset reader succeeded and all 17 runtime assets were fresh.
+Independent installed-package hashing matched in 0.561089 seconds at
+00:00:03.411843Z on October 16. The maintenance hold returned once to its prior
+false state in 1.589895 seconds, 00:00:35.918895–00:00:37.508761Z; an independent
+read confirmed false at 00:00:38.578451Z. Signed-in Brave remained connected/live
+with eight visible enabled controls and no alerts or captured errors. No physical
+Ticket action was submitted. Final Pixel mirror audit was clean in 1.327645 seconds
+at 00:01:31.080765–00:01:32.408470Z; no eligible drift required a pull, and ownership
+and private permissions were correct. These nested clocks are not a journey total.
+A cloud run of this asset recipe remains unmeasured; earlier three-platform
+producer results below are different work and remain unchanged.
+
+### Earlier Android ordinary build: duplicate release tests removed
 
 The standard APK owner runs the shared-core and debug-app tests and
 packages the signed debug APK in one invocation. The full profile retains all
@@ -2537,7 +2582,7 @@ unchanged; this build-recipe change requires no phone installation.
 | Existing signed APK producer, `fast` profile | Not repeated | Not repeated | **124.014256 s, exit 0** | Clean `cc731f32`; original signer verified. Different profile/cache boundary from earlier Mac/Cursor standard commands. |
 | Same published-source signed `standard` producer | **30.948867041 s** | **44.402749 s** | **64.738081732 s** | Source `9d2a0def`, one run each, exit 0; original signer matched, zero test failures/errors/skips, no downloads logged. Normal caches and executed/reused work differ. |
 
-These latest `bash pixel/tools/build_orchestrator_apk.sh --profile standard`
+These same-source `bash pixel/tools/build_orchestrator_apk.sh --profile standard`
 commands ran on 2026-10-15: Mac at 21:54:30.885131–21:55:01.834090Z,
 Cursor at 21:55:29–21:56:13Z and Codex at
 21:54:14.930530–21:55:19.668593Z. Mac and Cursor each executed six Gradle tasks
@@ -4276,7 +4321,7 @@ No new check clock is available; the earlier successful 42.497309-second result
 is retained. The completed
 47.532779-second SDK deployment above remains accepted.
 
-### Disposable database keys and the remaining native logging failure
+### Disposable database keys and repaired native logging
 
 `591a4ad6` gives the remaining sixteen disposable starts in twelve files explicit
 temporary signing-key paths, completing all eighteen owned starts. Restarts reuse
@@ -4293,6 +4338,7 @@ bytes, modes and owners. These are source/disposable checks, with no live action
 | --- | --- | ---: | --- |
 | Clean `591a4ad6` | 23:09:04.331085–23:09:21.516613Z | **17.185547** | Exit 2 after 63 database/schema/build/compatibility/clock checks; timestamp assertion failed; report fixture not run |
 | Clean `ff4cb911` after marker repair | 23:26:56.435101–23:27:13.148343Z | **16.713273** | Exit 2 after the same 63 checks; absent-marker assertion failed because the marker existed; report fixture not run |
+| Clean `65b4470f` after version-probe correction | 23:39:28.274354–23:39:49.872754Z | **21.598419** | Exit 0; complete logging profile, all 63 database checks and 143 contract comparisons passed |
 
 `8e4a3483` replaced the timestamp assertion with stale-marker removal and an
 absence check. A same-binary, equal-timestamp POC failed before that repair in
@@ -4300,10 +4346,61 @@ absence check. A same-binary, equal-timestamp POC failed before that repair in
 also proved that the fixture's version probe incorrectly wrote its publisher
 marker; distinguishing the exact version probe preserves the real publisher-call
 guard. Original native arguments were not retained, so neither POC establishes
-the exact native cause. Native logging/reporting remains unaccepted pending a
-repaired native run. The two attempts preserved 85/90 selected public files and
+the exact native cause. The two failed attempts preserved 85/90 selected public files and
 selected HOME metadata; the later task retained 39,669,760 available bytes with
 zero OOM events. Neither attempt ran setup or the report fixture.
+
+`65b4470f` distinguishes the exact `--version` probe before the fake publisher
+marker, retaining its actual-publication guard. Mac's repaired detached fixture
+passed in 2.878533 seconds, and complete Mac/native logging passed in
+22.344918/21.598419 seconds. Native was 3.34% shorter in this one source-profile
+pair; this is not whole-workflow or hardware parity. Original failures remain.
+Native Ticket preparation then failed in 8.508604 seconds at
+23:40:38.243556–23:40:46.752139Z on October 15, 2026 UTC: Brave extraction tried
+read-only `/home/example/.local/share/ops-cloud`. The report fixture did not run.
+The attempt retained 90 selected public files, HOME metadata and clean Git, with
+39,243,776 available bytes, 1,399,828 inodes and zero OOM events. Commands were
+reaped; no active owned group remained, with one defunct child under PID 1.
+`f90479d7` adds Brave to the existing writable public-tool storage owner; it does
+not relocate browser profiles or account data. The blocked-path fixture failed
+before the repair in 11.079224 seconds and passed afterward in 29.810274 seconds;
+final automation passed in 29.956347 seconds, with all 297 public assets exact.
+The native recheck on clean `f90479d7` failed in 9.748807 seconds at
+23:53:21.454745–23:53:31.203539Z on October 15, 2026 UTC. Writable placement
+worked and the official Brave 1.97.57 archive checksum passed, but extraction
+failed with `No space left on device` in the workspace's Brave locales.
+Task-available bytes fell 38,952,960 → 0; version execution and the report fixture
+were not reached. Partial public tools were preserved. All 93 selected public
+files, HOME metadata, clean Git and prior receipts stayed unchanged; OOM stayed
+zero and the command was reaped with no active owned process or temporary entry.
+Scoped cleanup then removed only the verified incomplete Brave directory in
+0.015428 seconds at 00:03:26.281586–00:03:26.296706Z on October 16. Its allocated
+394,104,832 bytes were reclaimed; task-available space returned to 38,879,232 bytes.
+All 93 selected public files, other public tools, clean Git and 21 earlier proof
+directories stayed unchanged. HOME metadata matched during cleanup; a historical
+mtime difference already existed beforehand. Two preparation failures stopped
+before deletion and remain recorded. No setup/report retry followed, and enough
+space for successful Ticket preparation is still unproved.
+
+The portable Brave installer now extracts into one temporary sibling directory,
+restores publisher permissions and checks startup before an atomic rename makes
+it discoverable. Failed extraction or startup removes only that attempt's stage;
+publication refuses a nonempty or substituted destination without deleting it.
+The original damaged-entry regression failed in 15.048898 seconds after leaving
+an executable; the repaired owner passed in 34.035006 seconds. Final automation
+passed in 33.851582 seconds at 00:07:51.746667–00:08:25.598371Z on October 16,
+including extraction and startup failure cases. All 297 public assets and retained
+configuration stayed exact. This adds no disk copy or cache layer and proves
+failure cleanup, not sufficient native cloud capacity. No setup/report retry ran.
+
+`44ead0f3` shortens the existing owned phone-forward socket name to respect the
+Mac limit. The same native fixture failed before the repair in 0.603175 seconds
+and passed afterward in 0.607639 seconds, retaining byte echoes, bind refusals,
+loopback and cleanup checks. The final `pixel-tools` profile passed in 74.839867
+seconds, with all 264 public assets exact. The real forward helper and root
+identity check passed in 0.328751/0.385677 seconds; the verified rollback APK pull
+passed in 2.465420 seconds and its signer check in 0.266666 seconds. The later guarded installation and
+maintenance restoration passed as recorded in the Android asset section above.
 
 One fresh Cursor send was attempted after the provider banner changed to fixing
 monitoring, but its draft remained in the composer, with no confirmed dispatch,

@@ -89,7 +89,7 @@ source, publish a database, deploy or perform phone actions. A cached checkout
 skips setup, so `check.sh infra` restores private host-mirror modes locally
 before its tests. Preserve existing
 caches, caller Java settings, the inherited proxy and certificate trust.
-On Linux, public Python/Node/Go/Spacetime/JDK 17 installs, Android SDK storage,
+On Linux, public Python/Node/Go/Spacetime/Brave/JDK 17 installs, Android SDK storage,
 effective Go/npm caches and npm
 logs use writable user storage or the ignored `.artifacts/ops-cloud` workspace store;
 valid prepared read-only tools remain reusable. Missing Python packages use a
