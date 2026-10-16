@@ -136,6 +136,8 @@ Tuvumā builds on the active machine with Node 26.9.0, then installs its locked
 Linux x64/glibc production Sharp dependencies into the application package.
 Its setup also prepares Go. This file-package producer needs no local Docker
 daemon; the server receives completed files and retains its pinned Node runtime.
+Mac and cloud runtime changes retain the existing [spending protection](../../workloads/tuvuma/README.md#spending-protection)
+and per-operation `TUVUMA_ACCOUNT_ENERGY_CAP_VERIFIED=40000` attestation after provider verification.
 
 Local image builds require Docker, Buildx and an accessible Unix-socket engine for
 Linux amd64. Deployment export also requires `docker image save --platform`. Reuse the offered healthy engine or
@@ -428,6 +430,8 @@ Satiksme and Ticket static roots, and the analyzer-secret migration helper.
 Complete compiler and embedded-static staging stays on the active build
 machine. Operator programs use their verified installation/staging owners;
 Tiny retains the source-bound inputs required to verify its received programs.
+Public source extraction preserves archived permissions independently of the caller's
+umask; private staging parents and release configuration keep their restrictive modes.
 The existing entrypoint batches remote preparation/validation calls while
 retaining their checks, failure propagation and staging/activation boundaries.
 

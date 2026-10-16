@@ -628,7 +628,7 @@ but the public source differs. Seed/warm have different cache work, and there is
 no new Cursor clock: the 26.260175/47.532779-second pair above remains the latest
 matched Mac/Cursor deployment. No whole-workflow speed improvement is inferred.
 
-### SDK and Tuvumā: local package checkpoints
+### Earlier SDK and Tuvumā: local package checkpoints
 
 Source `104b15ca` adds the SDK consumed-input digest, existing Go component
 admission/private-configuration owners and Tuvumā's direct local Node producer.
@@ -637,38 +637,38 @@ SDK manifests rebuild once. Housekeeper's whole-source comparison is unchanged.
 The Go admission replaces Bash policy inside the already batched call, so no
 additional network saving is claimed.
 
-| Standard deployment measure | Mac combined SDK/Tuvumā seconds | Mac SDK-only seed seconds | Mac SDK-only reuse seconds | Cursor | Native Codex |
+| Standard deployment measure | Mac combined SDK/Tuvumā seconds | Mac SDK-only seed seconds | Mac SDK-only reuse seconds | Cursor SDK-only fresh build seconds | Native Codex |
 | --- | ---: | ---: | ---: | --- | --- |
-| Whole wrapper | **65.770667** | **29.408122** | **26.140073** | Not run | Not run |
-| resolve_current_release | 0.142 | 0.207 | 0.129 | Not run | Not run |
-| snapshot_running_services | 4.665 | 3.029 | 2.733 | Not run | Not run |
-| package_release | 0.599 | 0.734 | 0.616 | Not run | Not run |
-| build_images | 5.470 | 3.681 | 1.572 | Not run | Not run |
-| mirror_push | 0.400 | 0.463 | 0.484 | Not run | Not run |
-| prepare_host | 0.898 | 0.944 | 0.937 | Not run | Not run |
-| install_config_tools | 6.411 | 0.520 | 0.404 | Not run | Not run |
-| upload_release | 4.867 | 3.865 | 3.582 | Not run | Not run |
-| install_meshcentral_cert_runtime | 0.006 | 0.006 | 0.006 | Not run | Not run |
-| adopt_tiny_vless | 0.006 | 0.007 | 0.006 | Not run | Not run |
-| render_tunnels | 0.416 | 0.481 | 0.462 | Not run | Not run |
-| prepare_jellyfin | 0.007 | 0.007 | 0.007 | Not run | Not run |
-| prepare_compose | 0.491 | 0.526 | 0.523 | Not run | Not run |
-| load_components | 5.724 | 5.781 | 5.280 | Not run | Not run |
-| load_images | 0.008 | 0.007 | 0.007 | Not run | Not run |
-| prepare_qbittorrent | 0.006 | 0.006 | 0.006 | Not run | Not run |
-| activate_services | 1.908 | 1.449 | 1.365 | Not run | Not run |
-| stabilize_limits | 1.702 | 1.576 | 1.561 | Not run | Not run |
-| restart_tiny_vless | 0.006 | 0.006 | 0.007 | Not run | Not run |
-| bootstrap_jellyfin | 0.006 | 0.006 | 0.007 | Not run | Not run |
-| publish_qbittorrent | 0.006 | 0.006 | 0.006 | Not run | Not run |
-| publish_jellyfin | 0.005 | 0.006 | 0.007 | Not run | Not run |
-| validate_release | 30.419 | 4.704 | 4.902 | Not run | Not run |
-| commit_tiny_vless | 0.006 | 0.007 | 0.006 | Not run | Not run |
-| post_deploy_maintenance | 0.610 | 0.481 | 0.501 | Not run | Not run |
-| Actual complete archive, bytes | **9,127,579** | **453,073** | **402,288** | Not run | Not run |
-| Recorded mirror audit | 0.733531, exit 3 | 0.856657, exit 0, before deploy | 0.734638, exit 3 | Not run | Not run |
-| Guarded mirror pull, exit 0 | 0.793662 | 0.611964 | 0.673192 | Not run | Not run |
-| Clean mirror re-audit, exit 0 | 0.769848 | 0.727460 | 0.648281 | Not run | Not run |
+| Whole wrapper | **65.770667** | **29.408122** | **26.140073** | **43.617764** | Not run |
+| resolve_current_release | 0.142 | 0.207 | 0.129 | 0.378 | Not run |
+| snapshot_running_services | 4.665 | 3.029 | 2.733 | 4.938 | Not run |
+| package_release | 0.599 | 0.734 | 0.616 | 0.616 | Not run |
+| build_images | 5.470 | 3.681 | 1.572 | 3.951 | Not run |
+| mirror_push | 0.400 | 0.463 | 0.484 | 0.607 | Not run |
+| prepare_host | 0.898 | 0.944 | 0.937 | 1.804 | Not run |
+| install_config_tools | 6.411 | 0.520 | 0.404 | 0.723 | Not run |
+| upload_release | 4.867 | 3.865 | 3.582 | 8.233 | Not run |
+| install_meshcentral_cert_runtime | 0.006 | 0.006 | 0.006 | 0.004 | Not run |
+| adopt_tiny_vless | 0.006 | 0.007 | 0.006 | 0.004 | Not run |
+| render_tunnels | 0.416 | 0.481 | 0.462 | 0.732 | Not run |
+| prepare_jellyfin | 0.007 | 0.007 | 0.007 | 0.003 | Not run |
+| prepare_compose | 0.491 | 0.526 | 0.523 | 0.740 | Not run |
+| load_components | 5.724 | 5.781 | 5.280 | 5.835 | Not run |
+| load_images | 0.008 | 0.007 | 0.007 | 0.005 | Not run |
+| prepare_qbittorrent | 0.006 | 0.006 | 0.006 | 0.004 | Not run |
+| activate_services | 1.908 | 1.449 | 1.365 | 1.622 | Not run |
+| stabilize_limits | 1.702 | 1.576 | 1.561 | 1.757 | Not run |
+| restart_tiny_vless | 0.006 | 0.006 | 0.007 | 0.003 | Not run |
+| bootstrap_jellyfin | 0.006 | 0.006 | 0.007 | 0.004 | Not run |
+| publish_qbittorrent | 0.006 | 0.006 | 0.006 | 0.003 | Not run |
+| publish_jellyfin | 0.005 | 0.006 | 0.007 | 0.003 | Not run |
+| validate_release | 30.419 | 4.704 | 4.902 | 5.134 | Not run |
+| commit_tiny_vless | 0.006 | 0.007 | 0.006 | 0.004 | Not run |
+| post_deploy_maintenance | 0.610 | 0.481 | 0.501 | 0.698 | Not run |
+| Actual complete archive, bytes | **9,127,579** | **453,073** | **402,288** | **453,390** | Not run |
+| Recorded mirror audit | 0.733531, exit 3 | 0.856657, exit 0, before deploy | 0.734638, exit 3 | 6.198648, exit 3 | Not run |
+| Guarded mirror pull, exit 0 | 0.793662 | 0.611964 | 0.673192 | 6.100260 | Not run |
+| Clean mirror re-audit, exit 0 | 0.769848 | 0.727460 | 0.648281 | 6.047008 | Not run |
 
 Release `20261016T011716Z`, exit zero with all 25 native phases successful, uses
 public fingerprint
@@ -707,6 +707,27 @@ fifteen other containers and all sixteen images stayed unchanged, with no
 restarts/OOM flags. Expected mirror drift closed through guarded pull, exact
 review and clean re-audit. This proves reuse across a real wider-source change.
 
+Cursor's `a8a55700` deployment passed as release `20261016T021334Z`, with the
+same `7fdc17a9…8c5c8b9` public fingerprint but a fresh SDK build: npm added 14
+packages in 608 ms, followed by TypeScript checking and a 21 ms bundle. Identical
+consumed-file contents acquired staged 0700/0600 modes instead of checkout
+0755/0644; the input digest changed from `0594bbbf…e41b62` to
+`15a120cf…3ab11`. The 252,443-byte program still matched `2dfe74ea…22212f7`,
+but program/manifest inodes were fresh. This is a mode-induced cache miss, not
+reuse or warm parity. Native total was 38.030 seconds; the enclosing 5.587764
+seconds are not assigned to network time.
+
+That Cursor attempt captured no fresh all-container before snapshot. Its older
+comparison showed fourteen unchanged controls and Tuvumā's legitimate 01:17
+change; current observation showed all sixteen running with zero restarts/OOM
+flags. All 273 selected checkout public files retained bytes/modes/owners;
+access-file comparisons covered metadata only. The initial login returned zero
+without authentication and stopped at preflight. Temporary authentication and
+five zero-work guards were then verified at 02:13:13.463837–02:13:16.860556Z.
+Mirror closure changed only release ID/commit and corresponding manifest hash/
+time; clean shared handover was `1becd910`. No fifteen-peer preservation claim
+is inferred from the missing before-state.
+
 Signed-in Brave showed Ticket LIVE_FRESH with sequence advancing 167→211 and
 four enabled actions. Tuvumā restored the existing same-origin profile after
 reload and opened/closed Places, without new captured errors. No account,
@@ -736,13 +757,127 @@ complete. The combined deployment selects different components; seed and reuse
 do different build work. These individual clocks do not establish a controlled
 speed improvement or a new matched cloud comparison.
 
-Cursor's fresh Tuvumā check subsequently passed as recorded below; no new cloud
-deployment clock exists. Native Codex's read-only
+Cursor's fresh Tuvumā check subsequently passed as recorded below; its fresh
+SDK-only deployment above has different work from the Mac reuse. Native Codex's read-only
 readiness observation at 01:27:43–01:28:05 UTC found 38,711,296 bytes available
 to the user and 1,773,473,792 underlying free bytes; a separate provider allocation is
 not exposed. Server TCP admission remains absent, so no retry, probe or native
 deployment was attempted. The earlier acknowledged provider report was not
 resubmitted.
+
+### Current public staging: Mac SDK seed and Cursor combined delivery
+
+`4338ed4a` preserves archived public permissions with one extraction-line change;
+private parents stay 0700, release configuration stays 0600 and exclusions are
+unchanged. The existing fixture reproduced the `0594bbbf→15a120cf` divergence
+before the fix in 1.602876 seconds, exit 1. Its corrected six journeys/42
+comparisons passed in 11.052044 seconds, with equal inputs under umask 022/077.
+Infra/logging passed in 318.137906/23.060120 seconds concurrently; both source
+files and all 297 public assets stayed exact. These are acceptance clocks.
+
+| Standard deployment measure | Mac SDK-only seed seconds | Cursor SDK reuse + Tuvumā build seconds | Native Codex |
+| --- | ---: | ---: | --- |
+| Whole wrapper | **27.055308** | **198.336161** | No server admission |
+| resolve_current_release | 0.130 | 0.371 | No server admission |
+| snapshot_running_services | 2.594 | 9.451 | No server admission |
+| package_release | 0.610 | 0.624 | No server admission |
+| build_images | 3.343 | 3.781 | No server admission |
+| mirror_push | 0.397 | 0.618 | No server admission |
+| prepare_host | 0.834 | 1.793 | No server admission |
+| install_config_tools | 0.407 | 0.751 | No server admission |
+| upload_release | 3.561 | **133.212** | No server admission |
+| install_meshcentral_cert_runtime | 0.006 | 0.005 | No server admission |
+| adopt_tiny_vless | 0.006 | 0.004 | No server admission |
+| render_tunnels | 0.395 | 0.780 | No server admission |
+| prepare_jellyfin | 0.005 | 0.004 | No server admission |
+| prepare_compose | 0.460 | 0.838 | No server admission |
+| load_components | 5.432 | 6.055 | No server admission |
+| load_images | 0.007 | 0.005 | No server admission |
+| prepare_qbittorrent | 0.006 | 0.004 | No server admission |
+| activate_services | 1.369 | 2.106 | No server admission |
+| stabilize_limits | 1.498 | 1.946 | No server admission |
+| restart_tiny_vless | 0.005 | 0.004 | No server admission |
+| bootstrap_jellyfin | 0.005 | 0.004 | No server admission |
+| publish_qbittorrent | 0.006 | 0.004 | No server admission |
+| publish_jellyfin | 0.006 | 0.004 | No server admission |
+| validate_release | 4.550 | 29.549 | No server admission |
+| commit_tiny_vless | 0.007 | 0.005 | No server admission |
+| post_deploy_maintenance | 0.439 | 0.634 | No server admission |
+| Actual complete archive, bytes | **453,063** | **9,092,814** | No server admission |
+| Post-deploy mirror audit, exit 3 | 0.751375 | 6.173004 | No server admission |
+| Guarded mirror pull, exit 0 | 0.596931 | 5.996891 | No server admission |
+| Clean mirror re-audit, exit 0 | 0.748669 | 6.234756 | No server admission |
+
+Mac ran 02:49:25.768447–02:49:52.823789Z, release `20261016T024925Z`, source
+`4338ed4a`; Cursor ran 02:58:17–03:01:36Z, release `20261016T025823Z`, source
+`2c146ab1`. Both share public fingerprint
+`1121ab1dd2e432ecfd99a16ee1027dd584610e191d87889f0b90ab43c30fcf6b`
+and fixed consumed inputs
+`0c751d71be2f835a8631963d9474b63faf51c1a6c30916adeb73e8a352d75202`.
+Mac freshly built SDK, adding 14 packages in 420 ms. Fifteen controls and all
+sixteen images stayed exact; all sixteen ran with zero restarts/OOM flags.
+Its first SDK probe passed 2.006722 seconds after startup.
+
+Cursor explicitly reused that original Mac SDK release/source/inputs and
+manifest SHA-256
+`f584d2ef6cf10524441175188f80b61abc7f323f5b489bdfb7dfd88e7dde4ae7`.
+No SDK npm install or TypeScript build ran. All 143 staged consumed files have
+the intended 0755/0644 modes. Program/manifest inodes 2500458/2500459 stayed
+exact with two links; the unchanged SDK program is mounted read-only in the new
+release. Cursor built Tuvumā on Node 26.9.0 with locked Linux Sharp dependencies;
+its 215,568-byte program
+`e628abe3f9ccc20976d24801bc4c3461da6deba37fa2d5af23778d20d35b6d7a`
+matched local, received and running bytes under the same pinned Node runtime.
+The fresh before snapshot at 02:55:57–02:56:04Z proves fourteen unselected
+container IDs/configurations unchanged; all sixteen image IDs and restart/OOM
+flags stayed exact. The saved 03:03:33–03:03:40Z after observation confirms all
+sixteen running with zero restarts/OOM flags and both selected services healthy.
+The installed configuration-tool receipt's inode, mode/owner and identity fields
+also match before/after. A later local-only comparison at 03:12:47.961749Z found
+all 273 public files equal in mode/owner/size/SHA and all thirteen access-file
+metadata entries equal in type/mode/owner/size/inode/mtime, with no changed or
+missing entries. No private content/hash was read. The genuine before snapshot's
+time field is literal `pending`: UI ordering places it before guards/deployment,
+but its exact clock is unproved. That same 03:12 observation found no publisher
+directory, owned tmux session or startup observer; it is not a historical cleanup
+clock. Docker PID2436 stayed unchanged.
+
+The first unattested combined attempt stopped at the existing Tuvumā cap gate
+before any native phase: 5.515021 seconds, exit 1, at 02:56:30–02:56:35Z. A second
+tmux launch did not remain running and has no command clock. Root verified the
+saved 40,000 cap at 02:48:36Z; the existing successful launch-tool history verifies
+`export TUVUMA_ACCOUNT_ENERGY_CAP_VERIFIED=40000`. The third process passed the
+unchanged gate before native phases. This attestation applies per operation on
+Mac/cloud, without persistent cloud setup or a changed gate/host environment.
+The preflight also verified the operator and all five exact-schema, zero-row
+guards at 02:55:47.436707–02:55:50.792467Z. Cursor's
+separate pre-deploy mirror audit passed in 6.052516 seconds. Expected post-deploy
+drift and only the normal two mirror files closed in shared `9de5da6f`.
+
+Tuvumā's first health probe passed 30.006855 seconds after startup, with its
+existing 30-second interval/start period, 15-second timeout and three retries.
+SDK's first captured probe at 03:01:05.744094–03:01:05.977290Z exited 1; SDK was
+healthy by 03:02:51Z with no restart/OOM. No first-success timestamp is invented.
+The tunnel/origin and public Ticket headers/program/staged browser source stayed
+unchanged. Ticket's initial passive view was STALE with four disabled actions;
+its connection label changed before reload. After ordinary reload it showed
+LIVE_FRESH, sequences 98→152→210, four enabled actions and no new captured
+warnings/errors. Cause and automatic full recovery remain unproved. The original
+Tuvumā tab's focus binding timed out twice; a task-created tab in the same Brave
+profile restored the existing profile after reload and opened/closed Places
+without errors or account/photo/message writes. That task tab closed; the
+original tab/session was preserved. No phone action, fresh OAuth, physical
+iPhone appearance or GPS proof is claimed.
+
+All 25 phases passed, native total 192.779 seconds. These columns select different
+components and do different build work, so they do not establish parity. The
+9.09 MB release's 133.212-second upload owner includes its complete owner work;
+it is not isolated wire throughput. The earlier matched 26.260175/47.532779 pair
+and unproved ±10%/41 MB-under-30-seconds targets remain unchanged. Native Codex's
+latest read-only observation at 02:15:48Z still found 38,711,296 bytes available
+to the user and 1,773,473,792 underlying free bytes, with no server TCP admission.
+The 02:19 inspection found no safe obsolete owned cache target; provider
+allocation remains unexposed. No workaround cleanup or grant was introduced.
 
 ### Earlier SDK deployment with verified package reuse
 
