@@ -628,6 +628,87 @@ but the public source differs. Seed/warm have different cache work, and there is
 no new Cursor clock: the 26.260175/47.532779-second pair above remains the latest
 matched Mac/Cursor deployment. No whole-workflow speed improvement is inferred.
 
+### SDK and Tuvumā: combined Mac checkpoint
+
+Source `104b15ca` adds the SDK consumed-input digest, existing Go component
+admission/private-configuration owners and Tuvumā's direct local Node producer.
+SDK reuse preserves original source/release and exact receipts; selected legacy
+SDK manifests rebuild once. Housekeeper's whole-source comparison is unchanged.
+The Go admission replaces Bash policy inside the already batched call, so no
+additional network saving is claimed.
+
+| Combined standard deployment | Mac seconds | Cursor | Native Codex |
+| --- | ---: | --- | --- |
+| Whole wrapper | **65.770667** | Not run | Not run |
+| resolve_current_release | 0.142 | Not run | Not run |
+| snapshot_running_services | 4.665 | Not run | Not run |
+| package_release | 0.599 | Not run | Not run |
+| build_images | 5.470 | Not run | Not run |
+| mirror_push | 0.400 | Not run | Not run |
+| prepare_host | 0.898 | Not run | Not run |
+| install_config_tools | 6.411 | Not run | Not run |
+| upload_release | 4.867 | Not run | Not run |
+| install_meshcentral_cert_runtime | 0.006 | Not run | Not run |
+| adopt_tiny_vless | 0.006 | Not run | Not run |
+| render_tunnels | 0.416 | Not run | Not run |
+| prepare_jellyfin | 0.007 | Not run | Not run |
+| prepare_compose | 0.491 | Not run | Not run |
+| load_components | 5.724 | Not run | Not run |
+| load_images | 0.008 | Not run | Not run |
+| prepare_qbittorrent | 0.006 | Not run | Not run |
+| activate_services | 1.908 | Not run | Not run |
+| stabilize_limits | 1.702 | Not run | Not run |
+| restart_tiny_vless | 0.006 | Not run | Not run |
+| bootstrap_jellyfin | 0.006 | Not run | Not run |
+| publish_qbittorrent | 0.006 | Not run | Not run |
+| publish_jellyfin | 0.005 | Not run | Not run |
+| validate_release | 30.419 | Not run | Not run |
+| commit_tiny_vless | 0.006 | Not run | Not run |
+| post_deploy_maintenance | 0.610 | Not run | Not run |
+| Actual complete archive, bytes | **9,127,579** | Not run | Not run |
+| Mirror audit, exit 3 | 0.733531 | Not run | Not run |
+| Guarded mirror pull, exit 0 | 0.793662 | Not run | Not run |
+| Clean mirror re-audit, exit 0 | 0.769848 | Not run | Not run |
+
+Release `20261016T011716Z`, exit zero with all 25 native phases successful, uses
+public fingerprint
+`e2f18962374e74c06f255cde60a31ba70285d3622816f83ce2cb6f21e34cf7a5`.
+Both application programs match their prior accepted runtime bytes. SDK's new
+consumed-input digest is
+`sha256:e11c8820bc4b513b73ac2cdbcf27f609f7c0e6f4644e6164a0b18a5d87abe6d1`.
+All sixteen images and fourteen unselected containers stayed unchanged; only
+SDK/Tuvumā recreated. All sixteen run with zero restarts/OOM flags and eleven
+are healthy. Expected mirror drift closed through guarded pull, exact review
+and clean re-audit.
+
+Signed-in Brave showed Ticket LIVE_FRESH with sequence advancing 167→211 and
+four enabled actions. Tuvumā restored the existing same-origin profile after
+reload and opened/closed Places, without new captured errors. No account,
+phone action or database publication occurred.
+
+Final infra/logging/Tuvumā/automation checks passed in
+346.167087/22.098610/40.963209/34.122959 seconds. Verification overlapped; these
+are acceptance clocks, not controlled benchmarks. All ten candidate source
+files and 297 public assets stayed unchanged during verification. The initial
+26.039127-second infra failure came from an existing fixture's always-true
+membership helper; its minimal repair uses the real helper.
+
+This is a combined new-source deployment with local production of both bundles
+and the first operator refresh, not an SDK-only warm comparison. Inactive phases
+remain measured no-op wrappers. Upload includes its complete owner work, not
+isolated throughput. It proves neither 41 MB under thirty seconds nor whole-
+workflow ±10% parity. The SDK-only seed after recipe cleanup must rebuild because
+the deployment driver is consumed; a subsequent wider-source equal-input reuse
+proof remains pending.
+
+Cursor's fresh Tuvumā check is running after the obscured Send control was
+restored; no new result or deployment clock exists yet. Native Codex's read-only
+readiness observation at 01:27:43–01:28:05 UTC found 38,711,296 bytes available
+to the user and 1,773,473,792 underlying free bytes; a separate provider allocation is
+not exposed. Server TCP admission remains absent, so no retry, probe or native
+deployment was attempted. The earlier acknowledged provider report was not
+resubmitted.
+
 ### Earlier SDK deployment with verified package reuse
 
 Source `0f27a7cc` adds the existing Docker init process, two-second startup

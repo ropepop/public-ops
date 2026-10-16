@@ -4755,7 +4755,6 @@ release_image_recipe() {
     satiksme_bot) printf 'example.invalid/satiksme-bot infra/example.invalid/docker/images/satiksme-bot.Dockerfile .\n' ;;
     ticket_phone_bridge) printf 'example.invalid/ticket-phone-bridge infra/example.invalid/docker/images/ticket-phone-bridge.Dockerfile .\n' ;;
     qbittorrent_housekeeper) printf 'example.invalid/qbittorrent-housekeeper workloads/qbittorrent-housekeeper/Dockerfile workloads/qbittorrent-housekeeper\n' ;;
-    tuvuma) printf 'example.invalid/tuvuma workloads/tuvuma/Dockerfile workloads/tuvuma\n' ;;
     *) echo 'Unsupported release image build recipe' >&2; return 2 ;;
   esac
 }

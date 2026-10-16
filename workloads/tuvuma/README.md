@@ -8,7 +8,8 @@ the VPS.
 
 ## Local development
 
-- Prepare locked dependencies once with `bash tools/cloud/setup.sh tuvuma` from the repo root.
+- Prepare locked dependencies and Go for deployment with
+  `bash tools/cloud/setup.sh tuvuma` from the repo root.
 - `web-client/`: `npm run build`; output is `web-client/dist`.
 - `server/`: `npm run build && npm start`; default listener is port `9340`.
   The Node26 application uses the locked Sharp image library and SpacetimeDB
@@ -83,9 +84,10 @@ directory. The startup image is read-only, runs as an unprivileged user, and has
 bounded CPU, memory and temporary storage. It publishes no host port. Its
 dedicated Cloudflare Quick Tunnel shares only the `tuvuma_ingress` network.
 
-The active development machine builds the application, its locked Linux Sharp
-dependencies and browser assets. The existing release owner transfers that
-file package and verifies its bytes before mounting it read-only under `/app`.
+The active development machine builds the application and browser assets directly
+with Node26.9.0, then installs the locked Linux x64/glibc production dependencies.
+Tuvumā-only delivery needs no local Docker daemon. The existing release owner
+transfers that file package and verifies its bytes before mounting it read-only under `/app`.
 The pinned Node26.9.0 image is shared with the Ticket SDK service and stays on
 the server. App-only updates preserve the tunnel; earlier image releases remain
 valid rollback targets. The server does no compilation or dependency installation.

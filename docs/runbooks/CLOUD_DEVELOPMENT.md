@@ -132,7 +132,12 @@ cloud machine. Deployment places the completed programs in the existing pinned
 Alpine runtime; the server receives verified artifacts and does not compile.
 The analyzer and its session helpers remain part of the same build.
 
-Local builds require Docker, Buildx and an accessible Unix-socket engine for
+Tuvumā builds on the active machine with Node 26.9.0, then installs its locked
+Linux x64/glibc production Sharp dependencies into the application package.
+Its setup also prepares Go. This file-package producer needs no local Docker
+daemon; the server receives completed files and retains its pinned Node runtime.
+
+Local image builds require Docker, Buildx and an accessible Unix-socket engine for
 Linux amd64. Deployment export also requires `docker image save --platform`. Reuse the offered healthy engine or
 existing Mac engine, including an existing default Colima socket. Preserve its
 global context and the supplied proxy and certificate trust. Build certificates
@@ -432,11 +437,14 @@ Tiny programs and two receipts only when their modes, lengths and hashes match,
 rechecking the pinned base and staged copies before publication. A cache miss
 uses the normal transfer; the active development machine still generates
 artifacts, and existing upload, staging and activation checks remain in force.
-Selected SDK and Housekeeper packages reuse a retained release only when its
-complete public source fingerprint matches and its existing artifact checks pass.
-Reuse preserves the original manifest and rechecks it before and after staging;
-missing or different source takes the normal local build path, while invalid
-retained artifacts stop deployment.
+Selected SDK packages reuse retained artifacts only when their optional
+consumed-input digest matches and existing artifact checks pass. Reuse preserves
+the original source/release, manifest and receipt, rechecking retained bytes
+before and after staging. A selected legacy SDK manifest rebuilds once.
+Housekeeper still requires its complete public source fingerprint to match.
+Missing or changed inputs take the normal local build path; invalid retained
+artifacts stop deployment. Component admission and private configuration use
+their existing Go owners; Bash retains deployment sequencing.
 
 Temporary operator staging uploads its fresh validator once. That verified copy
 also checks the following tools archive, which omits the duplicate validator.
