@@ -84,9 +84,12 @@ function probe() {
         form.requestSubmit(); await pause();
         check(memberCalls().length === 1 && memberCalls()[0].body.email === 'user@example.invalid' && memberCalls()[0].body.role === 'admin' && memberRowOf('user@example.invalid'), 'second add updates the list without leaving the page');
         check(!!memberControl('user@example.invalid', 'Delete') && !confirmOf('user@example.invalid', 'delete'), 'delete is beside pause before any pause');
+        const placed = memberRowOf('user@example.invalid'), rowBox = placed.getBoundingClientRect(), emailBox = placed.querySelector('.admin-member-email').getBoundingClientRect(), actionBox = placed.querySelector('.admin-member-actions').getBoundingClientRect();
+        const shown = name => getComputedStyle(placed.querySelector(`[data-member-action="${name}"]`).closest('.admin-member-action')).display !== 'none';
+        check(shown('pause') && !shown('resume') && shown('delete') && emailBox.bottom <= actionBox.top + 1 && Math.abs(emailBox.left - rowBox.left) <= 2 && Math.abs(emailBox.right - rowBox.right) <= 2, 'address uses its own line and only the relevant actions show');
         memberControl('user@example.invalid', 'Pause').click(); await pause();
-        const pauseConfirm = confirmOf('user@example.invalid', 'pause');
-        check(pauseConfirm?.textContent === 'Confirm' && pauseConfirm.parentElement === memberControl('user@example.invalid', 'Pause').parentElement && memberControl('user@example.invalid', 'Pause').textContent === 'Pause' && memberCalls().length === 1, 'first pause press puts confirm under that button');
+        const pauseConfirm = confirmOf('user@example.invalid', 'pause'), pauseBox = memberControl('user@example.invalid', 'Pause').getBoundingClientRect(), confirmBox = pauseConfirm.getBoundingClientRect();
+        check(pauseConfirm?.textContent === 'Confirm' && pauseConfirm.parentElement === memberControl('user@example.invalid', 'Pause').parentElement && memberControl('user@example.invalid', 'Pause').textContent === 'Pause' && confirmBox.top >= pauseBox.bottom - 1 && Math.abs(confirmBox.left - pauseBox.left) <= 8 && Math.abs(confirmBox.right - pauseBox.right) <= 8 && memberCalls().length === 1, 'first pause press puts confirm under that button');
         memberControl('user@example.invalid', 'Pause').click(); await pause();
         check(!confirmOf('user@example.invalid', 'pause') && confirmOf('user@example.invalid', 'pause')?.parentElement === memberControl('user@example.invalid', 'Pause').parentElement, 'choosing another member moves confirm under that button');
         confirmOf('user@example.invalid', 'pause').click(); await pause();
@@ -290,7 +293,7 @@ async function startFixture() {
     const mode = url.searchParams.get('mode') || 'welcome';
     const before = `<script>(${setup})(${JSON.stringify(mode)});</script>`, after = url.searchParams.has('preview') ? '' : `<script>addEventListener('DOMContentLoaded',()=>(${probe})());</script>`;
     let page;
-    if (mode.startsWith('admin')) page = `<html><head><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/static/app.css"><link rel="stylesheet" href="/static/admin-invitations.css"></head><body class="admin-page"><main class="admin-shell"><section class="admin-section"><div id="adminInvitations"></div><div id="adminPeople">${people}</div></section></main>${before}<script defer src="/admin.js"></script>${after}</body></html>`;
+    if (mode.startsWith('admin')) page = `<html><head><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/static/app.css"><link rel="stylesheet" href="/static/admin-statistics.css"><link rel="stylesheet" href="/static/admin-invitations.css"></head><body class="admin-page"><main class="admin-shell"><section class="admin-section"><div id="adminInvitations"></div><div id="adminPeople">${people}</div></section></main>${before}<script defer src="/admin.js"></script>${after}</body></html>`;
     else if (mode === 'trial' || mode === 'complete') page = `<html><head><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/pwa/install-guide.css"></head><body><div id="trial"></div>${before}<script defer src="/trial.js"></script>${after}</body></html>`;
     else {
       const trial = { id: 'fixture', status: mode === 'expired' ? 'registration_only' : 'not_started', streamSecondsRemaining: 900, activationsRemaining: 5, controlCodesRemaining: 5, authUrl: '/api/v1/auth/start?invite=1&returnTo=%2F', inviteUrl: `http://127.0.0.1:${server.address().port}/?invite=01234567` };

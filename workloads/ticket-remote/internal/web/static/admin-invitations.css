@@ -25,12 +25,13 @@
 .invitation-revoke { margin-top: 12px; border-color: #87434e; color: #ffc8d1; }
 .invitation-error { color: #ffbcac; line-height: 1.5; }
 [data-member-source-email] { font-size: 12px; line-height: 1.5; }
-.admin-page .admin-member { grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 8px; padding: 8px 0; }
-.admin-page .admin-member-main { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
-.admin-page .admin-member-email { flex: 1 1 100%; }
-.admin-member-actions { display: flex; flex-wrap: nowrap; align-items: flex-start; gap: 8px; justify-content: flex-end; }
+.admin-page .admin-member { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "email email" "meta actions"; align-items: start; gap: 6px 8px; padding: 8px 0; }
+.admin-page .admin-member-email { grid-area: email; min-width: 0; overflow-wrap: anywhere; }
+.admin-page .admin-member-main { grid-area: meta; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; }
+.admin-member-actions { grid-area: actions; display: flex; flex-wrap: nowrap; align-items: flex-start; gap: 8px; justify-content: flex-end; }
 .admin-member-action { display: flex; flex-direction: column; align-items: stretch; gap: 4px; }
-.admin-page .admin-member button { grid-column: auto; justify-self: auto; width: auto; min-height: 36px; }
+.admin-page .admin-member [hidden] { display: none !important; }
+.admin-page .admin-member button { grid-column: auto; justify-self: auto; width: auto; min-height: 36px; white-space: nowrap; }
 .invitation-create [hidden], .invitation-created[hidden], #adminInvitations [hidden], #adminPeople[hidden] { display: none !important; }
 
 @media (max-width: 600px) {
