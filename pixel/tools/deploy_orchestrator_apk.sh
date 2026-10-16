@@ -904,12 +904,12 @@ PY
     fi
 
     sleep 1
+    if phone_automation_permissions_ready; then
+      return 0
+    fi
     current="$(pixel_transport_root_shell "settings get secure enabled_accessibility_services" 2>/dev/null | tr -d '\r' | sed -n '1p')"
     enabled_flag="$(pixel_transport_root_shell "settings get secure accessibility_enabled" 2>/dev/null | tr -d '\r' | sed -n '1p')"
     if [[ ":${current}:" == *":${accessibility_component}:"* && "${enabled_flag}" == "1" ]]; then
-      if phone_automation_permissions_ready; then
-        return 0
-      fi
       # APK replacement or instrumentation can leave an enabled service unbound.
       # Rebind only our existing entry; retain every other service and permission.
       next="$(merge_enabled_service_component "${current}" "${accessibility_component}" remove)"

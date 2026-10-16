@@ -6,6 +6,14 @@ import java.nio.file.Files
 import java.nio.file.Path
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.selects.select
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import lv.jolkins.pixelorchestrator.coreconfig.HealthSnapshot
@@ -35,9 +43,110 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.time.Duration
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class OrchestratorFacadeRedeployPolicyTest {
 
   private val json = Json { encodeDefaults = true; ignoreUnknownKeys = true }
+
+  @Test
+  fun redeployWaitsForMaintenanceThenExecutesOnce() = runTest {
+    for (component in listOf("ticket_screen", "ssh")) {
+      val harness = buildHarness(testConfig(4, 1, 0), listOf(health()), manifestComponent = component)
+      val entered = CompletableDeferred<Unit>()
+      val release = CompletableDeferred<Unit>()
+      harness.runtimeInstaller.beforeMutation = { entered.complete(Unit); release.await() }
+      val maintenance = async { harness.facade.runFrequentMaintenance() }
+      entered.await()
+      val redeploy = async { harness.facade.redeployComponent(component) }
+      try {
+        runCurrent()
+        assertFalse("Redeploy must wait for the maintenance owner", redeploy.isCompleted)
+        assertTrue(harness.rootExecutor.mutationLockHeld)
+        assertTrue(harness.supervisor.restartCalls.isEmpty())
+        assertEquals(0, harness.runtimeInstaller.installCalls)
+        release.complete(Unit)
+        assertTrue(maintenance.await().success)
+        val result = redeploy.await()
+        assertTrue(result.message, result.success)
+        assertEquals(listOf(component), harness.supervisor.restartCalls)
+        assertEquals(if (component == "ssh") 1 else 0, harness.runtimeInstaller.installCalls)
+      } finally {
+        release.complete(Unit)
+        maintenance.cancelAndJoin()
+        redeploy.cancelAndJoin()
+      }
+    }
+  }
+
+  @Test
+  fun maintenanceWaitIsBoundedAndCancellationLeavesItsOwnerUntouched() = runTest {
+    for (cancel in listOf(false, true)) {
+      val harness = buildHarness(testConfig(4, 1, 0), listOf(health()))
+      val entered = CompletableDeferred<Unit>()
+      val release = CompletableDeferred<Unit>()
+      harness.runtimeInstaller.beforeMutation = { entered.complete(Unit); release.await() }
+      val maintenance = async { harness.facade.runFrequentMaintenance() }
+      entered.await()
+      val redeploy = async { harness.facade.redeployComponent("ticket_screen") }
+      try {
+        runCurrent()
+        assertFalse(redeploy.isCompleted)
+        if (cancel) {
+          redeploy.cancelAndJoin()
+          assertTrue(redeploy.isCancelled)
+        } else {
+          advanceTimeBy(10_000)
+          runCurrent()
+          assertTrue("Busy admission must finish within its ten-second wait budget", redeploy.isCompleted)
+          assertFalse(redeploy.await().success)
+        }
+        assertTrue(harness.rootExecutor.mutationLockHeld)
+        assertTrue(harness.rootExecutor.commands.none { it.startsWith("rm -rf ") && it.contains("orchestrator-mutation.lock") })
+        assertTrue(harness.supervisor.restartCalls.isEmpty())
+        assertEquals(0, harness.runtimeInstaller.installCalls)
+        release.complete(Unit)
+        assertTrue(maintenance.await().success)
+        assertFalse(harness.rootExecutor.mutationLockHeld)
+      } finally {
+        release.complete(Unit)
+        maintenance.cancelAndJoin()
+        redeploy.cancelAndJoin()
+      }
+    }
+  }
+
+  @Test
+  fun redeployStillRefusesOtherActiveMutationOwnersImmediately() = runTest {
+    for (owner in listOf("bootstrap", "cleanup", "redeploy")) {
+      val harness = buildHarness(testConfig(4, 1, 0), listOf(health()))
+      val entered = CompletableDeferred<Unit>()
+      val release = CompletableDeferred<Unit>()
+      harness.runtimeInstaller.beforeMutation = { entered.complete(Unit); release.await() }
+      val blocker = async {
+        when (owner) {
+          "bootstrap" -> harness.facade.bootstrapStack()
+          "cleanup" -> harness.facade.runCleanup()
+          else -> harness.facade.redeployComponent("vpn")
+        }
+      }
+      select<Unit> {
+        entered.onAwait { }
+        blocker.onAwait { error("The $owner owner finished before its suspended effect: ${it.message}") }
+      }
+      val redeploy = async { harness.facade.redeployComponent("ticket_screen") }
+      try {
+        runCurrent()
+        assertTrue("Only known maintenance permits waiting: $owner", redeploy.isCompleted)
+        assertFalse(redeploy.await().success)
+        assertTrue(harness.rootExecutor.mutationLockHeld)
+        assertTrue(harness.supervisor.restartCalls.isEmpty())
+      } finally {
+        release.complete(Unit)
+        blocker.await()
+        redeploy.cancelAndJoin()
+      }
+    }
+  }
 
   @Test
   fun manualRestartReturnsFailureBeforeOldHealthyWorkerCanPass() = runBlocking {
@@ -481,11 +590,19 @@ class OrchestratorFacadeRedeployPolicyTest {
   ) : RootExecutor {
     val commands = mutableListOf<String>()
     val scripts = mutableListOf<String>()
+    var mutationLockHeld = false
+      private set
 
     override suspend fun isRootAvailable(): Boolean = true
 
     override suspend fun run(command: String, timeout: Duration): RootResult {
       commands += command
+      if (command.contains("orchestrator-mutation.lock") && command.contains("mkdir")) {
+        if (mutationLockHeld) return RootResult(1, "", "locked", command, 0)
+        mutationLockHeld = true
+      } else if (command.startsWith("rm -rf ") && command.contains("orchestrator-mutation.lock")) {
+        mutationLockHeld = false
+      }
       val stdout = when {
         command.contains("/data/local/pixel-stack/conf/orchestrator-config-v1.json") -> configJson
         command.contains("/data/local/pixel-stack/conf/runtime/components/") -> releaseManifestJson
@@ -514,6 +631,7 @@ class OrchestratorFacadeRedeployPolicyTest {
   }
 
   private class FakeRuntimeInstaller : RuntimeInstallerControl {
+    var beforeMutation: (suspend () -> Unit)? = null
     var pendingAfterFailure = false
     var pendingAccess = false
     var installFailure: IllegalStateException? = null
@@ -530,11 +648,13 @@ class OrchestratorFacadeRedeployPolicyTest {
       manifest: ArtifactManifest,
       rootfsArtifactId: String?
     ): BootstrapResult {
+      beforeMutation?.invoke()
       bootstrapCalls++
       return BootstrapResult(true, true, 0, "installed", manifest.artifacts.map { it.id })
     }
 
     override suspend fun syncBundledRuntimeAssets(assets: AssetProvider, component: String?): SyncResult {
+      beforeMutation?.invoke()
       syncedComponents += component
       return SyncResult(success = true, message = "synced")
     }

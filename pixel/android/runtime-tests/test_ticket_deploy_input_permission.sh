@@ -25,6 +25,7 @@ pixel_transport_selected() { printf 'ssh\n'; }
 pixel_transport_single_quote() { printf "'%s'" "$1"; }
 sleep() { :; }
 pixel_transport_root_shell() {
+  printf '%s\n' "$1" >> "${TEST_DIR}/remote-commands"
   case "$1" in
     'settings get secure enabled_accessibility_services; settings get secure accessibility_enabled; settings get secure enabled_notification_listeners')
       cat "${TEST_DIR}/services" "${TEST_DIR}/enabled" "${TEST_DIR}/listeners" ;;
@@ -55,6 +56,9 @@ pixel_transport_root_shell() {
 
 should_repair_phone_automation_permissions
 repair_phone_automation_permissions
+remote_command_count="$(wc -l < "${TEST_DIR}/remote-commands")"
+(( remote_command_count <= 6 )) || { echo "FAIL: healthy Ticket permission repair used ${remote_command_count} remote commands (maximum 6)" >&2; exit 1; }
+printf 'Healthy Ticket permission repair: %s remote commands\n' "${remote_command_count}"
 [[ "$(cat "${TEST_DIR}/services")" == "other.app/OtherService:${accessibility_component}" ]]
 [[ "$(cat "${TEST_DIR}/listeners")" == "other.app/Listener" ]]
 phone_automation_permissions_ready

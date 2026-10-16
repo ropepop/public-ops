@@ -1600,34 +1600,44 @@ class OrchestratorFacade(
   }
 
   private suspend fun tryAcquireMutationLock(owner: String, recoverStale: Boolean = true): Boolean {
-    return mutationStateMutex.withLock {
-      val token = "$owner:${java.util.UUID.randomUUID()}"
-      if (acquireMutationLock(token)) {
-        activeMutationOwner = token
-        return@withLock true
-      }
+    // Post-install maintenance may already be running; explicit redeploy can wait up to ten seconds.
+    var maintenanceWaitsRemaining = 100
+    while (true) {
+      var waitForMaintenance = false
+      val acquired = mutationStateMutex.withLock {
+        val activeOwner = activeMutationOwner
+        if (!activeOwner.isNullOrBlank()) {
+          waitForMaintenance = owner.startsWith("redeploy:") && activeOwner.startsWith("frequent_maintenance:")
+          return@withLock false
+        }
 
-      if (!activeMutationOwner.isNullOrBlank()) {
-        return@withLock false
-      }
+        val token = "$owner:${java.util.UUID.randomUUID()}"
+        if (acquireMutationLock(token)) {
+          activeMutationOwner = token
+          return@withLock true
+        }
 
-      if (!recoverStale) return@withLock false
-      val staleOwner = readMutationLockOwner().ifBlank { "unknown" }
-      runCatching {
-        Log.w(
-          "OrchestratorFacade",
-          "mutation_lock_recover owner=$owner stale_owner=$staleOwner path=$MUTATION_LOCK_PATH"
-        )
-      }
-      if (!clearMutationLock()) {
-        return@withLock false
-      }
+        if (!recoverStale) return@withLock false
+        val staleOwner = readMutationLockOwner().ifBlank { "unknown" }
+        runCatching {
+          Log.w(
+            "OrchestratorFacade",
+            "mutation_lock_recover owner=$owner stale_owner=$staleOwner path=$MUTATION_LOCK_PATH"
+          )
+        }
+        if (!clearMutationLock()) {
+          return@withLock false
+        }
 
-      val reacquired = acquireMutationLock(token)
-      if (reacquired) {
-        activeMutationOwner = token
+        val reacquired = acquireMutationLock(token)
+        if (reacquired) {
+          activeMutationOwner = token
+        }
+        reacquired
       }
-      reacquired
+      if (acquired || !waitForMaintenance || maintenanceWaitsRemaining == 0) return acquired
+      maintenanceWaitsRemaining--
+      delay(100)
     }
   }
 
