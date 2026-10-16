@@ -973,6 +973,63 @@ session were preserved. Fresh provider login, upload UI and physical-phone/
 iPhone/GPS acceptance remain unproved. Native capacity/TCP remains pending;
 no new native refresh or provider workaround was performed.
 
+### Exact 41 MB synthetic upload: owner and wrapper clocks
+
+This bounded measurement uses the existing fixture extraction of six current
+production functions and the ordinary upload wrapper, cached Go checksum tool,
+SSH and native receiver/finalizer. The payload is exactly 41,000,000 bytes;
+generation is outside both clocks. It is incompressible under the recorded
+zlib-level-6 check (41,012,516 bytes). This is an upload experiment, not an app
+deployment or an isolated wire-rate measurement. No production code, helper or
+test framework was added.
+
+| Synthetic upload measure | Mac | Cursor | Native Codex |
+| --- | ---: | --- | --- |
+| Complete received payload bytes | **41,000,000** | Incomplete; 24,969,216-byte partial file | Not run |
+| Production upload owner elapsed (s) | **3.254304** | **300.001671**, timed out | Not run |
+| Whole ordinary wrapper elapsed (s) | **5.027257** | **307.986394**, failed | Not run |
+| Owner / wrapper exit | 0 / 0 | -15 (TERM) / 124 | Not run |
+| Upload owner below 30 seconds | Yes | No | Not run |
+| Separate cleanup command (s) | Included in whole wrapper | 8.328924, exit 0 | Not run |
+
+Mac ran on source `b8f5a31`: owner
+04:30:18.830433–04:30:22.085026Z and wrapper
+04:30:17.635237–04:30:22.662625Z on October 16. Received payload bytes matched the exact
+payload SHA-256
+`abae231464d441bb0d6e37d860aa9aafee32294a846449bc70296eb49c62a0f1`.
+The installed receiver's unchanged SHA-256 is
+`9926561ec3eb6f1f608b3b9569563f0c63af5ec460eab716cf1ae1d2782fb8b9`.
+The cached local native program kept its bytes, mode, owner and inode, while
+ordinary preparation rewrote mtime/ctime. Before/after running-container controls
+contained the same sixteen IDs, images, restart counts and OOM flags; a later
+all-container observation was post-only and is not a prior full snapshot.
+No application restarted. Owned local/remote payload and scratch were removed;
+private receipts/logs remain.
+
+Cursor's one actual owner ran at 04:43:30.355228063–04:48:30.356884529Z; its
+wrapper ran at 04:43:23.116682695–04:48:31.103047759Z. It hit the 300-second limit
+and was terminated, leaving only a 24,969,216-byte staged partial file and no
+final payload. Complete received size/hash was not verified. These failed-attempt
+clocks provide no successful-transfer duration or wire rate. No artificial
+60-second completion wait was present in the actual run. Cleanup overwrote the
+original wrapper metadata; the original clock above was recovered from the
+already-read tool output and cross-checked against its PID/timestamps, rather
+than substituted with the cleanup clock.
+
+The initial private helper generation exited 127 on a nested heredoc-marker
+collision, with no supplied clock. A second private wrapper failed on unset SSH
+globals in 5.459991 seconds, exit 1. Both stopped before any owner or remote
+directory; their failures remain separate from the one actual upload.
+The exact owned scratch/local payload were removed by the separate cleanup at
+04:49:34.892213–04:49:43.221107Z. Receiver and sixteen five-field all-container
+records matched before/after; all were running with zero restarts/OOM flags. Cursor's cached
+native bytes, size, mode, owner and inode stayed exact. A local-only observation
+at 04:51:04.989280Z found all five owned PIDs and temporary publisher/deploy
+directories absent; private proofs remain. This is current absence, not a
+historical teardown clock. Native Codex was not run because of its existing
+disk/TCP boundary, without a refresh or workaround. Mac passes this synthetic
+owner bound; Cursor misses it. Whole-workflow ±10% parity remains unproved.
+
 ### Earlier SDK deployment with verified package reuse
 
 Source `0f27a7cc` adds the existing Docker init process, two-second startup
