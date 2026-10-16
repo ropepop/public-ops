@@ -96,6 +96,17 @@ documented destination/port or capacity control; a prior network-only grant
 left managed TCP admission unchanged. The minimal environment issue report was
 already acknowledged once; no duplicate submission or broader access change occurred.
 
+### Duplicate-only infrastructure check cleanup — October 16
+
+Removed one repeated selector list: 1,111 comparisons become 1,063, with the
+same 1,063 unique cases. This removes 48 duplicate comparisons and 96 top-level
+process launches while retaining all 58 activation journeys, 16 no-effect
+denials and four Tuvumā budget combinations. The ordinary Mac infra profile
+passed once in **387.112320 seconds**, 07:37:46–07:44:13Z, exit 0; this is not a
+controlled speed comparison. All 297 public generated files retained their
+bytes, modes and owners. No runtime change or deployment was required.
+Receipt: `ops-selector-duplicates-t0wrp15_/closure.json` in the operator's temporary directory.
+
 ### Current portability checks and bounded repairs
 
 The final owned Rust source retirement is verified locally: 37 obsolete Android

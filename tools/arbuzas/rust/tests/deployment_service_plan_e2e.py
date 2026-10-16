@@ -140,7 +140,6 @@ def main():
         requests = [()] + [(s,) for s in selectors] + list(itertools.product(selectors, repeat=2))
         requests += list(itertools.permutations(risky, 3))
         requests += [tuple(selectors), tuple(reversed(selectors)), tuple(selectors + selectors)]
-        requests += [(s, s) for s in selectors]
         cases = [(profile, *request) for profile in ['fast', 'standard', 'full'] for request in requests]
         cases += [(profile, *request) for profile in ['', 'quick', 'FAST', ' standard', 'standard ', 'full\nfast'] for request in [(), ('train_bot',)]]
         cases += [(profile, *request) for profile in ['fast', 'standard', 'full'] for bad in ['', 'bogus', 'ticket_remote,tiny_vless', 'Train_Bot', 'ticket-remote', 'x\ntrain_bot', '$(touch marker)'] for request in [(bad,), ('train_bot', bad)]]
