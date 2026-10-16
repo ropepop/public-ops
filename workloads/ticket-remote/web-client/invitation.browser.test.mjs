@@ -105,10 +105,8 @@ function probe() {
         check(owner.disabled && memberControl('user@example.invalid', 'Delete').disabled && memberCalls().length === 2, 'protected member remains disabled');
         check(memberControl('user@example.invalid', 'Resume')?.getAttribute('aria-label') === 'Resume user@example.invalid Ticket access', 'paused member stays listed');
         memberControl('user@example.invalid', 'Resume').click(); await pause();
-        check(confirmOf('user@example.invalid', 'resume')?.parentElement === memberControl('user@example.invalid', 'Resume').parentElement && memberCalls().length === 2, 'first resume press puts confirm under resume');
-        confirmOf('user@example.invalid', 'resume').click(); await pause();
         const resumed = memberCalls().at(-1).body;
-        check(resumed.email === 'user@example.invalid' && resumed.role === 'member' && !resumed.action && memberControl('user@example.invalid', 'Pause') && !memberRowOf('user@example.invalid').textContent.includes('Paused'), 'confirm resume restores access without leaving the page');
+        check(!confirmOf('user@example.invalid', 'resume') && resumed.email === 'user@example.invalid' && resumed.role === 'member' && !resumed.action && memberCalls().length === 3 && memberControl('user@example.invalid', 'Pause') && !memberRowOf('user@example.invalid').textContent.includes('Paused'), 'resume restores access on the first press');
         const deleteButton = memberControl('user@example.invalid', 'Delete');
         deleteButton.click(); await pause();
         const deleteConfirm = confirmOf('user@example.invalid', 'delete');

@@ -61,14 +61,14 @@ addForm.addEventListener('submit', event => {
   members.fields = fields; members.confirm = 'add';
 });
 html`${() => members.rows.map(row => {
-  const pauseKey = `${row.email}:pause`, resumeKey = `${row.email}:resume`, deleteKey = `${row.email}:delete`;
+  const pauseKey = `${row.email}:pause`, deleteKey = `${row.email}:delete`;
   const pauseLabel = `Pause ${row.email} Ticket access`, resumeLabel = `Resume ${row.email} Ticket access`, deleteLabel = `Delete ${row.email}`;
   return html`<form class="admin-member" @submit="${event => event.preventDefault()}">
     <span class="admin-member-email">${row.email}</span>
     <div class="admin-member-main"><span class="${'admin-pill ' + row.role}">${row.role}</span><span class="admin-muted" hidden="${row.active}">${row.active ? '' : 'Paused'}</span><details class="admin-member-history"><summary>History</summary><span class="admin-muted" data-member-source-email="${row.email}"></span></details></div>
     <span class="admin-member-actions">
       <span class="admin-member-action" hidden="${!row.active}"><button type="button" data-member-email="${row.email}" data-member-action="pause" aria-label="${pauseLabel}" disabled="${!row.canPause || members.busy === row.email}">Pause</button><button type="button" class="admin-member-confirm" data-member-email="${row.email}" data-member-confirm="pause" hidden="${members.confirm !== pauseKey}" aria-label="${'Confirm ' + pauseLabel}">Confirm</button></span>
-      <span class="admin-member-action" hidden="${row.active}"><button type="button" data-member-email="${row.email}" data-member-action="resume" aria-label="${resumeLabel}" disabled="${!row.canResume || members.busy === row.email}">Resume</button><button type="button" class="admin-member-confirm" data-member-email="${row.email}" data-member-confirm="resume" hidden="${members.confirm !== resumeKey}" aria-label="${'Confirm ' + resumeLabel}">Confirm</button></span>
+      <span class="admin-member-action" hidden="${row.active}"><button type="button" data-member-email="${row.email}" data-member-action="resume" aria-label="${resumeLabel}" disabled="${!row.canResume || members.busy === row.email}">Resume</button></span>
       <span class="admin-member-action"><button type="button" data-member-email="${row.email}" data-member-action="delete" aria-label="${deleteLabel}" disabled="${!row.canDelete || members.busy === row.email}">Delete</button><button type="button" class="admin-member-confirm" data-member-email="${row.email}" data-member-confirm="delete" hidden="${members.confirm !== deleteKey}" aria-label="${'Confirm ' + deleteLabel}">Confirm</button></span>
     </span>
   </form>`.key(row.email);
@@ -86,6 +86,11 @@ memberList.addEventListener('click', event => {
   }
   const button = event.target.closest?.('[data-member-action]');
   if (!button || button.disabled) return;
+  if (button.dataset.memberAction === 'resume') {
+    const row = members.rows.find(item => item.email === button.dataset.memberEmail);
+    if (row) { cancelMemberConfirmation(); void commitMember(row, 'resume'); }
+    return;
+  }
   members.confirm = `${button.dataset.memberEmail}:${button.dataset.memberAction}`;
 });
 document.addEventListener('click', event => {
