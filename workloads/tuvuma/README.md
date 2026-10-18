@@ -1,10 +1,15 @@
-# Tuvumā
+# Dzimumakts
 
 Latvia-focused, mobile-first adult meetup preview. Latvian is the default;
 English and Russian are available throughout. The ArrowJS client is served by
 the TypeScript application. A dedicated TypeScript SpacetimeDB module owns application data,
 including image bytes. No application database or photo directory belongs on
 the VPS.
+
+The permanent public origin is `https://dzimumakts.lv`. Internal workload,
+database and cookie names retain `tuvuma`; this rebrand does not migrate or
+delete application data. Confirm DNS, HTTPS and sign-in during cutover before
+describing the new domain as live.
 
 ## Local development
 
@@ -74,7 +79,7 @@ Required and optional settings are:
 | `COOKIE_SECRET` | Independent cryptographically random secret, at least 32 characters |
 | `MEDIA_UPLOAD_TOKEN` | Dedicated upload-only database identity; never use the database owner's token |
 | `TUVUMA_ACCOUNT_ENERGY_CAP_VERIFIED` | `40000`, only after provider verification |
-| `PUBLIC_ORIGIN` | Exact current `https://….trycloudflare.com` origin; no trailing slash |
+| `PUBLIC_ORIGIN` | `https://dzimumakts.lv`, with no trailing slash |
 | `OIDC_ISSUER` | `https://auth.spacetimedb.com/oidc` |
 | `OIDC_CLIENT_ID` | `client_034VEz53nvBJsjbWt2IZ8M`, after its exact public callback is registered |
 | `OIDC_CLIENT_SECRET` | Leave unset for the configured public PKCE client |
@@ -82,11 +87,18 @@ Required and optional settings are:
 The Compose service sets `PORT=9340`, `NODE_ENV=production` and the static asset
 directory. The startup image is read-only, runs as an unprivileged user, and has
 bounded CPU, memory and temporary storage. It publishes no host port. Its
-dedicated Cloudflare Quick Tunnel shares only the `tuvuma_ingress` network.
+dedicated remotely managed Cloudflare Tunnel shares only the `tuvuma_ingress`
+network. Its dashboard route maps `dzimumakts.lv` to `http://tuvuma:9340`.
+The connector reads `/run/example.invalid/cloudflared/tuvuma.token` from a read-only
+bind mount of `/etc/example.invalid/cloudflared/tuvuma.token`; a missing file fails
+startup instead of creating a directory. Keep that host file owned by
+`65532:65532` with mode `0600`, matching the unprivileged connector. The local
+mirror copy is also `0600` and explicitly ignored by Git. Never print or
+commit its token. No local tunnel YAML or account certificate is required.
 
 The active development machine builds the application and browser assets directly
 with Node26.9.0, then installs the locked Linux x64/glibc production dependencies.
-Tuvumā-only delivery needs no local Docker daemon. The existing release owner
+Application-only delivery needs no local Docker daemon. The existing release owner
 transfers that file package and verifies its bytes before mounting it read-only under `/app`.
 The pinned Node26.9.0 image is shared with the Ticket SDK service and stays on
 the server. App-only updates preserve the tunnel; earlier image releases remain
@@ -185,24 +197,32 @@ the added schema when rolling back application logic; do not remove its fields
 as an automatic rollback. Local scan-counter tests do not establish production
 spending savings or replace authenticated multi-user acceptance.
 
-## First preview deployment
+## Permanent-domain cutover
 
 Use the existing `example.invalid` SSH alias, which must resolve to
 `192.0.2.1`, and the existing `example.invalid` Compose project. Both services have
 the `tuvuma-preview` profile and require explicit selection; normal unscoped
 deploys do not start, build or restart them.
 
-1. Run local checks, publish and verify the independent database, and verify the
-   account's enabled 40,000 TeV limit.
-2. Run `mirror-pull`, add the new runtime configuration to the local mirror,
-   and review `mirror-audit`. Initially leave **both `PUBLIC_ORIGIN` and
-   `OIDC_CLIENT_ID` blank** so the application can start before Cloudflare
-   assigns its address. Keep the cookie secret, uploader token and spending
-   attestation configured. This bootstrap exposes readiness and the page;
-   guest creation is unavailable until the exact public origin is configured.
-3. Commit only the release inputs. Standard deployment refuses dirty release
-   inputs; the existing fast iteration override remains temporary.
-4. Publish both services:
+1. Run the `tuvuma`, `infra` and `logging` source checks for this application
+   and deployment change. Verify the account's enabled 40,000 TeV limit.
+   Keep the existing database, uploader identity, OIDC client and cookie secret;
+   this cutover requires no database publication or migration.
+2. In the existing Cloudflare account, activate the domain's nameservers and
+   create a dedicated remotely managed tunnel named `dzimumakts`. Configure
+   its published route `dzimumakts.lv` to `http://tuvuma:9340`. Preserve the
+   other account tunnels and configure `www` to redirect to the HTTPS apex.
+3. Run `mirror-pull`, then save the tunnel token privately in the ignored
+   local mirror path `etc/example.invalid/cloudflared/tuvuma.token`, mode `0600`.
+   Set the mirrored `PUBLIC_ORIGIN=https://dzimumakts.lv`, register exactly
+   `https://dzimumakts.lv/auth/callback` in SpacetimeAuth and retain the
+   configured public client ID. Review `mirror-audit`, use `mirror-push`,
+   then set the new host token file's owner to `65532:65532` and mode `0600`
+   before starting the connector. A new file pushed by the mirror starts
+   root-owned; subsequent writes preserve its owner. Never paste token-bearing
+   dashboard installation commands into the shell or evidence.
+4. Save only non-secret release inputs. Standard deployment refuses dirty
+   release inputs. Publish only the application and its dedicated connector:
 
    ```bash
    TUVUMA_ACCOUNT_ENERGY_CAP_VERIFIED=40000 ./tools/example.invalid/deploy.sh deploy \
@@ -210,14 +230,10 @@ deploys do not start, build or restart them.
      --ssh-host example.invalid --ssh-user ropepop
    ```
 
-5. Deployment validation prints the public Quick Tunnel address. Save that
-   exact origin into the mirrored `PUBLIC_ORIGIN`, register
-   **`https://<assigned-host>.trycloudflare.com/auth/callback`** with
-   SpacetimeAuth, and set `OIDC_CLIENT_ID` to the configured public client.
-   Then apply the configuration without recreating the tunnel:
+5. Verify the named tunnel is Healthy in Cloudflare, public DNS, the HTTPS
+   certificate and the `www` redirect. Validate the configured permanent origin:
 
    ```bash
-   ./tools/example.invalid/deploy.sh deploy-config --ssh-host example.invalid --ssh-user ropepop
    ./tools/example.invalid/deploy.sh validate --services tuvuma --validation-profile standard \
      --ssh-host example.invalid --ssh-user ropepop
    ```
@@ -230,33 +246,24 @@ The shell deployment health check verifies the two running services, application
 and database health, HTTPS reachability and absence of an app host port. It does
 not certify authentication callbacks or application permission boundaries.
 
-## Updates, tunnel restarts and rollback
+## Updates, token rotation and rollback
 
 Deploy application updates with `--services tuvuma` to preserve the tunnel
-process and its random address. `tuvuma_tunnel` explicitly selects both services
-and recreates the tunnel, which can change the public origin. Quick Tunnels
-provide preview hosting without a stable address or uptime guarantee.
+process. A named connector restart retains its configured public hostname.
+Rotate its token through the private mirror and `deploy-config`; the exact
+token mapping restarts only `tuvuma_tunnel`, while `tuvuma.env` changes select
+only the application. Verify the connector and public health afterward.
 
-After a tunnel restart, discover its new address from the startup message:
-
-```bash
-ssh example.invalid 'sudo -n docker compose -p example.invalid --profile tuvuma-preview \
-  --env-file /etc/example.invalid/current/release.env \
-  -f /etc/example.invalid/current/infra/example.invalid/docker/compose.yml \
-  logs --no-color --tail=200 tuvuma_tunnel 2>&1' \
-  | rg -o 'https://[a-z0-9-]+\.trycloudflare\.com' | tail -n 1
-```
-
-Update the mirrored `PUBLIC_ORIGIN` and its `/auth/callback` registration, apply app-only
-configuration, then verify sign-in. Existing cookies are origin-specific;
+Keep the permanent `PUBLIC_ORIGIN` and exact `/auth/callback` registration
+aligned, and verify sign-in after configuration changes. Cookies are origin-specific;
 guests without linked recoverable accounts cannot carry their browser session
 to a new domain. Never report the preview ready while auth still points at an
 old address.
 
 Use `rollback --services tuvuma --release-id …` for an earlier application
-release while preserving the current tunnel. A rollback that explicitly
-selects the tunnel also recreates it. Rolling back the first deployment to a
-release without Tuvumā removes only the selected preview services.
+release while preserving the named tunnel. Do not select a pre-cutover tunnel
+configuration during rollback: it would restore anonymous preview hosting.
+Keep the permanent origin and callback registration intact.
 
 Do not store private message bodies, photos, precise locations, authentication
 tokens or raw browser/session state in logs or evidence. Deployment reporting

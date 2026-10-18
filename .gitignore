@@ -70,3 +70,4 @@ infra/example.invalid/host-mirror/etc/example.invalid/env/*.bak*
 infra/example.invalid/host-mirror/etc/example.invalid/env/*.before-*
 infra/example.invalid/host-mirror/etc/example.invalid/env/*.retired-*
 infra/example.invalid/host-mirror/etc/example.invalid/secrets/satiksme-chat-analyzer/
+infra/example.invalid/host-mirror/etc/example.invalid/cloudflared/tuvuma.token

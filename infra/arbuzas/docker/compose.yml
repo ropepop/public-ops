@@ -60,7 +60,13 @@ services:
     cpus: 0.5
     environment:
       HOME: /tmp
-    command: [tunnel, --no-autoupdate, --url, "http://tuvuma:9340"]
+    command: [tunnel, --no-autoupdate, run, --token-file, /run/example.invalid/cloudflared/tuvuma.token]
+    volumes:
+      - type: bind
+        source: /etc/example.invalid/cloudflared/tuvuma.token
+        target: /run/example.invalid/cloudflared/tuvuma.token
+        read_only: true
+        bind: {create_host_path: false}
     tmpfs:
       - /tmp:rw,noexec,nosuid,nodev,size=8m,mode=1777
     logging:

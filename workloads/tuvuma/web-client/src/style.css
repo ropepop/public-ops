@@ -299,7 +299,7 @@ small, .muted { color: var(--muted); }
 .success-notice { background: #273c31; border-color: #3c6650; }
 .entry-overlay { position: fixed; inset: 0; z-index: 1000; display: grid; align-items: safe center; justify-items: center; padding: 16px; overflow-y: auto; background: #151719ed; }
 .entry { width: min(410px, 100%); max-height: calc(100dvh - 32px); overflow-y: auto; background: var(--paper); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 8px 36px #0004; }
-.entry header { display: flex; align-items: center; justify-content: space-between; min-height: 64px; padding: 8px 20px; gap: 12px; border-bottom: 1px solid var(--line); }
+.entry header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; min-height: 64px; padding: 8px 20px; gap: 12px; border-bottom: 1px solid var(--line); }
 .entry-wordmark { font-size: 25px; font-weight: 800; line-height: 1; letter-spacing: -1.4px; }
 .entry-wordmark > span { color: var(--orange); }
 .entry-content { padding: 22px; }

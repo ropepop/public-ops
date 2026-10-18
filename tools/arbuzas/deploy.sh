@@ -5853,8 +5853,8 @@ validate_remote_meshcentral_workload_health() {
 
 validate_remote_tuvuma_workload_health() {
   local remote_release_dir="$1"
-  validate_remote_running_services "${remote_release_dir}" "Tuvuma preview services running" tuvuma tuvuma_tunnel
-  validate_remote_probe "${remote_release_dir}" "Tuvuma health, private ingress, and current Quick Tunnel address" "
+  validate_remote_running_services "${remote_release_dir}" "Dzimumakts services running" tuvuma tuvuma_tunnel
+  validate_remote_probe "${remote_release_dir}" "Dzimumakts health, private ingress, and permanent public origin" "
     app_id=\$(compose ps -q tuvuma)
     test -n \"\${app_id}\"
     test \"\$(docker inspect --format '{{json .HostConfig.PortBindings}}' \"\${app_id}\")\" = '{}'
@@ -5864,13 +5864,9 @@ validate_remote_tuvuma_workload_health() {
       sleep 2
     done
     tunnel_url=\$(compose exec -T tuvuma sh -c 'printf %s \"\${PUBLIC_ORIGIN:-}\"')
-    if [[ -z \"\${tunnel_url}\" ]]; then
-      tunnel_url=\$(compose logs --no-color --tail=200 tuvuma_tunnel 2>&1 | grep -Eo 'https://[a-z0-9-]+\\.trycloudflare\\.com' | tail -n 1)
-    fi
-    [[ \"\${tunnel_url}\" =~ ^https://[a-z0-9-]+\\.trycloudflare\\.com$ ]]
-    test -n \"\${tunnel_url}\"
+    [[ \"\${tunnel_url}\" == https://dzimumakts.lv ]] || { echo 'Dzimumakts requires PUBLIC_ORIGIN=https://dzimumakts.lv' >&2; exit 1; }
     curl -fsS --retry 5 --retry-all-errors --retry-delay 2 --connect-timeout 3 --max-time 8 \"\${tunnel_url}/healthz\" >/dev/null
-    printf 'Tuvuma preview: %s\\n' \"\${tunnel_url}\"
+    printf 'Dzimumakts: %s\\n' \"\${tunnel_url}\"
   " tuvuma tuvuma_tunnel
 }
 

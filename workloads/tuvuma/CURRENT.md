@@ -1,4 +1,4 @@
-# Tuvumā current guide
+# Dzimumakts current guide
 
 This guide owns the current component map and acceptance boundaries. The
 [deployment ledger](../../docs/runbooks/CLOUD_UNIFIED_TRIAL.md) owns dated
@@ -8,14 +8,15 @@ public origin and provider cap before reporting current availability.
 - Host: `example.invalid` (`192.0.2.1`), Compose project `example.invalid`.
 - Database: independent Maincloud `tuvuma-preview`; durable application data,
   including images, stays in its private tables.
-- Public origin last observed October 16, 2026:
-  `https://absence-operators-pioneer-cleaners.trycloudflare.com`.
-  This Quick Tunnel address is not permanent.
+- Intended permanent origin: `https://dzimumakts.lv`, through a dedicated
+  remotely managed Cloudflare Tunnel. Source configuration is not evidence of
+  completed DNS, HTTPS, authentication or browser acceptance; verify those
+  during cutover before reporting the domain live.
 - Application: TypeScript with locked Sharp and SpacetimeDB dependencies.
   The development machine builds browser/server assets with Node26.9.0 and
   installs the locked Linux x64/glibc production dependencies. The server
   mounts the verified file package read-only in the pinned Node26.9.0 runtime;
-  it does no compilation or dependency installation. Tuvumā-only delivery
+  it does no compilation or dependency installation. Application-only delivery
   needs no local Docker daemon.
 - Database module: TypeScript, built as the complete JavaScript module.
   Superseded Rust sources are retired. The explicit history check reads its
@@ -52,10 +53,12 @@ The approved monthly energy limit is 40,000 TeV across the Maincloud account.
 Verify the provider's saved limit and enabled state before publishing or changing
 the runtime; the environment flag records that verification and cannot replace it.
 
-Use `--services tuvuma` for app-only changes and preserve the Quick Tunnel
-process. If its origin changes, update the exact authentication callback and
-verify login. Guest sessions do not transfer to a new origin.
+Use `--services tuvuma` for app-only changes and preserve the dedicated tunnel
+process. Its token file is private, read-only and separate from application
+configuration. Keep `PUBLIC_ORIGIN=https://dzimumakts.lv` and register exactly
+`https://dzimumakts.lv/auth/callback`. Guest sessions do not transfer from the
+old preview origin; linked accounts retain their existing database identity.
 
-Rollback uses each component's actual retained release. A Tuvumā-only release
+Rollback uses each component's actual retained release. An application-only release
 does not contain a Kontrole image for combined rollback; follow the README and
 the ledger's recorded release evidence.
