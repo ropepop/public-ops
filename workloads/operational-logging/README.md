@@ -122,6 +122,9 @@ document and snapshot correlations are opaque 32-hex IDs. Exact retries retain
 their original receipt/expiry; changed payloads collide atomically. The SDK's
 HTTP 530 admission-limit error is retryable. Other invalid payloads must be
 dropped or repaired locally, without blocking browser gestures or playback.
+`native.queue` alone may include optional `metadataOnlyCount`, an integer from
+0 through 50. This counts queue entries matched from metadata alone; the field
+does not change playback decisions. Existing queue events without it remain valid.
 
 `operationallog_import_legacy_events` is owner-only, typed, and limited to 64
 events and 64 KiB per call. Non-archive rows preserve supplied occurrence and
