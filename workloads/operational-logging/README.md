@@ -129,6 +129,16 @@ does not change playback decisions. Existing queue events without it remain vali
 for bounded platform errors. Domains are limited to `MPErrorDomain`,
 `MPMusicPlayerControllerErrorDomain`, `NSOSStatusErrorDomain`,
 `NSURLErrorDomain`, or `other`; error messages and arbitrary domains are rejected.
+`native.state` alone may add seven optional ownership measurements:
+`rawNativeIndex` (integer -1 through 1,000), `savedCursor` and `nativeOffset`
+(integers -1 through 50), `catalogMatchCount` (integer 0 through 50),
+`catalogIDPresent` and `matchAtNativeIndex` (booleans), and `ownershipReason`.
+The reason is limited to `no_checkpoint`, `inactive_checkpoint`, `missing_item`,
+`missing_catalog_id`, `invalid_native_index`, `id_mismatch`, or `mapped`.
+The four new integer fields accept typed integers or canonical integer strings;
+decimal, signed-zero, plus-prefixed and leading-zero strings are rejected.
+These fields record no catalog identifiers, titles or hashes and do not alter
+playback policy. Existing state payloads and all other event contracts remain valid.
 `web.aggregate` also accepts optional `renderAtLeast4Count`, `adapterOver50Count`,
 `progressRenders`, and `progressRowsScanned` integer counts from 0 to one billion,
 plus finite fractional `adapterTaskMaxMs` from 0 to 604,800,000 milliseconds.

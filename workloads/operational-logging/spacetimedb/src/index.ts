@@ -414,7 +414,7 @@ function sameMultimusicPayload(left: MultimusicEvent, right: MultimusicEvent): b
     && left.event === right.event && left.fieldsJson === right.fieldsJson;
 }
 
-type TestField = 'bool' | 'hex32' | { values: readonly string[] } | { min: number; max: number; integer?: boolean };
+type TestField = 'bool' | 'hex32' | { values: readonly string[] } | { min: number; max: number; integer?: boolean; canonicalInteger?: boolean };
 type TestFields = { required: Record<string, TestField>; optional?: Record<string, TestField> };
 const testCount: TestField = { min: 0, max: 1_000_000_000, integer: true };
 const testMillis: TestField = { min: 0, max: 604_800_000, integer: true };
@@ -437,7 +437,16 @@ const MULTIMUSIC_FIELDS: Record<string, TestFields> = {
   'native.command': { required: { command: { values: ['play', 'pause', 'next', 'previous', 'seek', 'clear', 'restore'] }, phase: testPhase }, optional: { reason: { values: ['inactive', 'unavailable', 'unmapped', 'invalid_seek', 'invalidSelection', 'unmappedQueue', 'awaitingNext', 'nativeFailure', 'timedOut', 'foreignPlayback', 'noMatch', 'cleared', 'unauthorized', 'cancelled'] } } },
   'native.selection': { required: { phase: testPhase, trackCount: testCount }, optional: { reason: { values: ['inactive', 'unauthorized', 'invalid', 'no_matches'] } } },
   'native.stage': { required: { stage: { values: ['authorization', 'subscription', 'region', 'catalog_search', 'save_queue', 'prepare_queue', 'play_queue'] }, phase: { values: ['begin', 'end'] }, elapsedMs: testMillis, outcome: { values: ['success', 'error', 'cancelled'] } }, optional: { index: testIndex, domain: { values: ['MPErrorDomain', 'MPMusicPlayerControllerErrorDomain', 'NSOSStatusErrorDomain', 'NSURLErrorDomain', 'other'] }, code: testSigned } },
-  'native.state': { required: { state: { values: ['playing', 'paused', 'stopped'] }, index: testIndex, positionMs: testMillis, queueCount: testCount, itemPresent: 'bool', synchronized: 'bool', preparing: 'bool', active: 'bool', authorized: 'bool' } },
+  'native.state': {
+    required: { state: { values: ['playing', 'paused', 'stopped'] }, index: testIndex, positionMs: testMillis, queueCount: testCount, itemPresent: 'bool', synchronized: 'bool', preparing: 'bool', active: 'bool', authorized: 'bool' },
+    optional: {
+      rawNativeIndex: { min: -1, max: 1000, integer: true, canonicalInteger: true }, catalogIDPresent: 'bool',
+      savedCursor: { min: -1, max: 50, integer: true, canonicalInteger: true },
+      nativeOffset: { min: -1, max: 50, integer: true, canonicalInteger: true },
+      catalogMatchCount: { min: 0, max: 50, integer: true, canonicalInteger: true }, matchAtNativeIndex: 'bool',
+      ownershipReason: { values: ['no_checkpoint', 'inactive_checkpoint', 'missing_item', 'missing_catalog_id', 'invalid_native_index', 'id_mismatch', 'mapped'] },
+    },
+  },
   'native.queue': { required: { phase: { values: ['replacement_requested', 'append_requested', 'append_returned', 'clear_requested', 'restore_requested', 'recovery_started', 'recovery_suppressed', 'starved', 'completed'] }, queueCount: testCount, skippedCount: testCount }, optional: { metadataOnlyCount: { min: 0, max: 50, integer: true } } },
   'diagnostics.lifecycle': { required: { phase: { values: ['enabled', 'disabled'] } } },
   'diagnostics.buffer': { required: { droppedCount: testCount, queueCount: { min: 0, max: 5000, integer: true } } },
@@ -483,6 +492,7 @@ function cleanMultimusicFields(event: string, raw: string): string {
       out[name] = item;
     } else {
       if (typeof item !== 'number' && (typeof item !== 'string' || !/^-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?$/.test(item))) fail('test field must be numeric');
+      if (rule.canonicalInteger && typeof item === 'string' && !/^(?:0|-?[1-9][0-9]*)$/.test(item)) fail('test field must be a canonical integer');
       const number = Number(item);
       if (!Number.isFinite(number) || number < rule.min || number > rule.max || rule.integer && !Number.isSafeInteger(number)) fail('test field exceeds safe range');
       out[name] = number;
