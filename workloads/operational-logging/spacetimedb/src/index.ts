@@ -443,6 +443,7 @@ const MULTIMUSIC_FIELDS: Record<string, TestFields> = {
   'web.aggregate': { required: {}, optional: testAggregate },
   'web.snapshot.queue': { required: { delivery: testCount, pending: testCount } },
   'web.snapshot.completed': { required: { delivery: testCount, pending: testCount, elapsedMs: testMillis } },
+  'web.snapshot.painted': { required: { delivery: testCount } },
   'web.snapshot.failed': { required: { delivery: testCount, pending: testCount, elapsedMs: testMillis, domain: { values: ['WKErrorDomain', 'NSURLErrorDomain', 'other'] }, code: testSigned } },
   'web.navigation.start': { required: { navigation: testPositive } },
   'web.navigation.finish': { required: { navigation: testPositive, musicOrigin: testFlag } },
