@@ -439,6 +439,10 @@ for (const control of ['bar', 'play', 'next', 'previous', 'slider']) {
 const MULTIMUSIC_FIELDS: Record<string, TestFields> = {
   'native.lifecycle': { required: { phase: { values: ['resume', 'suspend'] }, active: 'bool', preparing: 'bool', queueCount: testCount } },
   'native.command': { required: { command: { values: ['play', 'pause', 'next', 'previous', 'seek', 'clear', 'restore'] }, phase: testPhase }, optional: { reason: { values: ['inactive', 'unavailable', 'unmapped', 'invalid_seek', 'invalidSelection', 'unmappedQueue', 'awaitingNext', 'nativeFailure', 'timedOut', 'foreignPlayback', 'noMatch', 'cleared', 'unauthorized', 'cancelled'] } } },
+  'native.controls': {
+    required: { command: { values: ['play', 'pause', 'next', 'previous', 'seek'] }, commandId: 'hex32', commandStartedMs: testAggregate.commandStartedMs, commandFrameOutcome: testAggregate.commandFrameOutcome },
+    optional: { feedbackFrameMs: testAggregate.feedbackFrameMs, completedFrameMs: testAggregate.completedFrameMs, nativeConfirmedMs: { min: 0, max: 60_000 }, commandTimingDroppedCount: testAggregate.commandTimingDroppedCount },
+  },
   'native.selection': { required: { phase: testPhase, trackCount: testCount }, optional: { reason: { values: ['inactive', 'unauthorized', 'invalid', 'no_matches'] } } },
   'native.stage': { required: { stage: { values: ['authorization', 'subscription', 'region', 'catalog_search', 'save_queue', 'prepare_queue', 'play_queue'] }, phase: { values: ['begin', 'end'] }, elapsedMs: testMillis, outcome: { values: ['success', 'error', 'cancelled'] } }, optional: { index: testIndex, domain: { values: ['MPErrorDomain', 'MPMusicPlayerControllerErrorDomain', 'NSOSStatusErrorDomain', 'NSURLErrorDomain', 'other'] }, code: testSigned } },
   'native.state': {
@@ -483,7 +487,7 @@ function cleanMultimusicFields(event: string, raw: string): string {
   for (const name of Object.keys(value).sort()) {
     const rule = (Object.hasOwn(schema.required, name) ? schema.required[name] : undefined)
       ?? (schema.optional && Object.hasOwn(schema.optional, name) ? schema.optional[name] : undefined)
-      ?? (['commandId', 'selectionId', 'documentId', 'snapshotId'].includes(name) ? 'hex32' : undefined);
+      ?? (event !== 'native.controls' && ['commandId', 'selectionId', 'documentId', 'snapshotId'].includes(name) ? 'hex32' : undefined);
     if (!rule) fail('unsupported test field');
     const item = value[name];
     if (rule === 'hex32') {
@@ -503,9 +507,13 @@ function cleanMultimusicFields(event: string, raw: string): string {
       out[name] = number;
     }
   }
-  if (event === 'web.aggregate' && ['commandStartedMs', 'feedbackFrameMs', 'completedFrameMs', 'commandFrameOutcome'].some(name => Object.hasOwn(out, name))) {
+  if (event === 'native.controls' || event === 'web.aggregate' && ['commandStartedMs', 'feedbackFrameMs', 'completedFrameMs', 'commandFrameOutcome'].some(name => Object.hasOwn(out, name))) {
     if (!Object.hasOwn(out, 'commandId') || !Object.hasOwn(out, 'commandStartedMs') || !Object.hasOwn(out, 'commandFrameOutcome')) fail('command timing sample requires id start and outcome');
     if ((out.commandFrameOutcome === 1) !== Object.hasOwn(out, 'completedFrameMs')) fail('completed frame requires completed timing outcome');
+    if (event === 'native.controls') {
+      if (out.commandFrameOutcome === 1 && (!Object.hasOwn(out, 'nativeConfirmedMs') || Number(out.completedFrameMs) < Number(out.nativeConfirmedMs))) fail('native frame requires earlier confirmed completion');
+      if ([2, 3].includes(Number(out.commandFrameOutcome)) && Object.hasOwn(out, 'nativeConfirmedMs')) fail('failed command cannot claim native confirmation');
+    }
   }
   const canonical = JSON.stringify(out);
   if (bytes(canonical) > MAX_DETAIL_JSON_BYTES) fail('test fields exceed 1024 bytes');

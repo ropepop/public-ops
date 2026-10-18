@@ -165,6 +165,19 @@ integer `commandTimingDroppedCount` (0 through one billion) reports the interval
 drop count and may appear without a command sample. Legacy aggregates remain
 valid; this adds no events, admission allowance, or retention extension.
 
+`native.controls` measures the native transport separately. Each terminal sample
+requires `command` (`play`, `pause`, `next`, `previous`, or `seek`), `commandId`,
+run-relative `commandStartedMs`, and the same `commandFrameOutcome` vocabulary.
+The same duration/drop bounds apply. Optional `nativeConfirmedMs` is stamped at
+the successful playback call's return, before logging dispatch; outcome 1 requires
+it and a `completedFrameMs` no earlier than that confirmation. Rejected/timed-out
+samples cannot claim native confirmation. Native frames describe a verified
+SwiftUI control update followed by a refresh opportunity, never physical pixels
+or touch latency. Producers emit at most one queued sample per second, bound the
+pending queue at 128, and cancel probes/pending samples when diagnostics turn off.
+Events use the existing persistent buffer, writer authorization, global 180/minute
+admission, five-day expiry and cleanup; no table or retention policy is added.
+
 `operationallog_import_legacy_events` is owner-only, typed, and limited to 64
 events and 64 KiB per call. Non-archive rows preserve supplied occurrence and
 expiry timestamps. Only imported ChatGPT rows may select archive retention;
