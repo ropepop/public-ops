@@ -1,10 +1,62 @@
-# Cloud acceptance and timings - October 15–16, 2026
+# Cloud acceptance and timings - October 15–18, 2026
 
 All durations are seconds. The current migration targets **the fastest practical development and deployment from Mac, Codex Cloud and Cursor Cloud**, with network time reported separately. The requested Mac/cloud comparison remains **parity within ±10% for equivalent work**; out-of-range or unproved comparisons remain open. Comparisons require the same operation and consumed public inputs, comparable cache conditions, and equivalent whole-command clock boundaries. Existing single observations remain single observations; retained medians remain historical medians. No new five-run requirement or 0.90 multiplier applies.
 
 This table preserves measured outcomes, including failures. Passing a source check, generating an artifact, delivering it, verifying the running service, and observing the phone are separate results. Nested phases overlap whole-command clocks and must not be added into a fabricated journey total. Model scheduling/thinking is excluded except where explicitly stated. The active machine now generates artifacts; the server receives and runs them.
 
 ## Current proof and targets
+
+### Dzimumakts permanent-domain cutover — October 18
+
+Mac deployed clean source `cbb4e0e16688558b124f18904df267bba509ed61` as
+`tuvuma-dzimumakts-20261018`, selecting only `tuvuma,tuvuma_tunnel` through the
+normal standard deployment owner. The successful script journey took
+47.993 seconds; its 550,065-byte archive reused verified unchanged application
+dependencies. The deployed source hash is
+`29eadc845f7b68722b9e220407a3a3edb2b3df2a44c0f216af81dc7f8057f787`.
+The `tuvuma`, `infra` and `logging` source gates and independent diff review
+passed. A cold local Go cache initially blocked an infra fixture; downloading
+the missing pinned modules resolved it and the complete infra gate passed.
+
+The domain is active on the existing Cloudflare account's Free plan, with the
+healthy dedicated remotely managed tunnel `dzimumakts`. NIC.lv retains
+registration and delegates to `joel.ns.cloudflare.com` and
+`tani.ns.cloudflare.com`. HTTPS health returned an available database; `www`
+redirected to the apex while retaining path/query, and plain HTTP upgraded to
+HTTPS. Cloudflare reports DNSSEC protection; the registry publishes its DS and
+Google's resolver returned an authenticated DNSSEC answer. NIC's official
+public WHOIS publishes only natural-person holder/technical-contact types,
+without personal contact details. Its browser lookup stalled; the official
+WHOIS service supplied the privacy proof after the user approved its terms.
+
+Existing SpacetimeAuth project/client display names and exact new callback were
+saved without replacing the client or database. Fresh email sign-in recovered
+the existing linked moderator account at `https://dzimumakts.lv`; the retired
+temporary callback/logout URLs were then removed. Brave checks
+covered LV/EN/RU phone and desktop layouts without horizontal overflow and the
+rebranded public entry page. The local source checks do not substitute for this
+provider/browser proof.
+
+Live fixture `f0d1bfd6` created two unlocated disposable guests, displayed and
+approved only its exact neutral migration image in Brave, and passed persisted
+media approval, metadata stripping, unauthorized moderation/origin/read denial,
+private consent/revocation, idempotent messages, live delivery/reconnection,
+blocking and unblocking. Cleanup proved both accounts deleted, media unavailable,
+sessions ended, conversation removed and no retained live sockets; Brave's
+moderation queue no longer contained the fixture. Optional browser chat/reply
+was not exercised. Physical GPS and browser file-picker acceptance remain
+separate from these results.
+
+The first deployment attempt stopped before activation because the new public
+origin had been mirror-pushed before rollback capture. Restoring only the old
+host origin, staging the desired origin locally and letting deployment's own
+post-snapshot mirror push apply it passed the safeguard. The README now records
+that order. Standard post-deploy storage cleanup removed eligible old artifacts
+but left some parent images that Docker refused because child images remain;
+the owner reported a maintenance warning and the deployed release stayed valid.
+Guarded mirror reconciliation identified only expected release identity changes
+and finished with a clean audit. The subsequent documentation/mirror commit is
+closure metadata and does not require redeployment.
 
 ### Latest Android build and delivery — October 16
 

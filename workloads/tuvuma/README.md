@@ -214,13 +214,18 @@ deploys do not start, build or restart them.
    other account tunnels and configure `www` to redirect to the HTTPS apex.
 3. Run `mirror-pull`, then save the tunnel token privately in the ignored
    local mirror path `etc/example.invalid/cloudflared/tuvuma.token`, mode `0600`.
-   Set the mirrored `PUBLIC_ORIGIN=https://dzimumakts.lv`, register exactly
-   `https://dzimumakts.lv/auth/callback` in SpacetimeAuth and retain the
-   configured public client ID. Review `mirror-audit`, use `mirror-push`,
-   then set the new host token file's owner to `65532:65532` and mode `0600`
-   before starting the connector. A new file pushed by the mirror starts
-   root-owned; subsequent writes preserve its owner. Never paste token-bearing
-   dashboard installation commands into the shell or evidence.
+   Keep the host and mirrored `PUBLIC_ORIGIN` at the running app's old origin
+   while reviewing `mirror-audit` and pushing only the new token. Set the new
+   host token file's owner to `65532:65532` and mode `0600` before connector
+   startup. A new file pushed by the mirror starts root-owned; subsequent
+   writes preserve its owner. Then stage `PUBLIC_ORIGIN=https://dzimumakts.lv`
+   only in the local mirror and register exactly
+   `https://dzimumakts.lv/auth/callback` in SpacetimeAuth, retaining the existing
+   public client ID. Set the auth project/client display names to `Dzimumakts`
+   without renaming the database. Let deployment's own mirror push apply the
+   new origin after it captures the running configuration for rollback. Pre-pushing an
+   origin change makes that safeguard refuse deployment. Never paste
+   token-bearing dashboard installation commands into the shell or evidence.
 4. Save only non-secret release inputs. Standard deployment refuses dirty
    release inputs. Publish only the application and its dedicated connector:
 
@@ -239,7 +244,9 @@ deploys do not start, build or restart them.
    ```
 6. Verify profile/photo creation, discovery, separate-identity conversations,
    private-photo consent, blocking, reports, gatherings, deletion and account
-   sign-in/recovery through the live origin. Run `mirror-pull` and
+   sign-in/recovery through the live origin. After recovery succeeds, remove the
+   retired temporary callback and logout URLs from the existing auth client.
+   Run `mirror-pull` and
    `mirror-audit` after deployment to reconcile the active release metadata.
 
 The shell deployment health check verifies the two running services, application

@@ -8,10 +8,17 @@ public origin and provider cap before reporting current availability.
 - Host: `example.invalid` (`192.0.2.1`), Compose project `example.invalid`.
 - Database: independent Maincloud `tuvuma-preview`; durable application data,
   including images, stays in its private tables.
-- Intended permanent origin: `https://dzimumakts.lv`, through a dedicated
-  remotely managed Cloudflare Tunnel. Source configuration is not evidence of
-  completed DNS, HTTPS, authentication or browser acceptance; verify those
-  during cutover before reporting the domain live.
+- Permanent origin verified October 18, 2026: `https://dzimumakts.lv`, through
+  the healthy dedicated remotely managed Cloudflare Tunnel `dzimumakts`.
+  NIC.lv retains registration; Cloudflare Free owns authoritative DNS and
+  traffic protection. HTTPS, the path/query-preserving `www` redirect and
+  DNSSEC validation passed. Public NIC WHOIS hides both natural-person contacts.
+- Active application release: `tuvuma-dzimumakts-20261018`, clean source
+  `cbb4e0e16688558b124f18904df267bba509ed61`. Fresh email sign-in recovered the
+  existing linked moderator account on the permanent origin. LV/EN/RU phone
+  and desktop layouts, live media authorization, consent/revocation, blocking,
+  messages, stream reconnection and fixture cleanup passed; dated evidence
+  belongs in the deployment ledger.
 - Application: TypeScript with locked Sharp and SpacetimeDB dependencies.
   The development machine builds browser/server assets with Node26.9.0 and
   installs the locked Linux x64/glibc production dependencies. The server
@@ -42,8 +49,7 @@ Desktop/phone viewport checks do not establish physical iPhone GPS accuracy,
 Safari permission or keyboard behavior. Automatic location reached the browser
 permission request but did not prove acquisition. Browser file selection was
 blocked by extension file access; storage/thumbnail checks do not close that
-UI gap. Fresh provider sign-in also remains unverified. Keep these limits
-explicit until the corresponding acceptance succeeds.
+UI gap. Keep these limits explicit until the corresponding acceptance succeeds.
 
 ## Operations
 
