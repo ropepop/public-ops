@@ -139,6 +139,10 @@ The four new integer fields accept typed integers or canonical integer strings;
 decimal, signed-zero, plus-prefixed and leading-zero strings are rejected.
 These fields record no catalog identifiers, titles or hashes and do not alter
 playback policy. Existing state payloads and all other event contracts remain valid.
+`native.state` may also include optional `rawPlaybackState`, a canonical integer
+from 0 through 5 matching Apple's native playback-state value. It distinguishes
+paused, interrupted and seeking observations without changing the existing
+`state` vocabulary; it carries no song metadata.
 `web.aggregate` also accepts optional `renderAtLeast4Count`, `adapterOver50Count`,
 `progressRenders`, and `progressRowsScanned` integer counts from 0 to one billion,
 plus finite fractional `adapterTaskMaxMs` from 0 to 604,800,000 milliseconds.

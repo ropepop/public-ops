@@ -440,6 +440,7 @@ const MULTIMUSIC_FIELDS: Record<string, TestFields> = {
   'native.state': {
     required: { state: { values: ['playing', 'paused', 'stopped'] }, index: testIndex, positionMs: testMillis, queueCount: testCount, itemPresent: 'bool', synchronized: 'bool', preparing: 'bool', active: 'bool', authorized: 'bool' },
     optional: {
+      rawPlaybackState: { min: 0, max: 5, integer: true, canonicalInteger: true },
       rawNativeIndex: { min: -1, max: 1000, integer: true, canonicalInteger: true }, catalogIDPresent: 'bool',
       savedCursor: { min: -1, max: 50, integer: true, canonicalInteger: true },
       nativeOffset: { min: -1, max: 50, integer: true, canonicalInteger: true },
