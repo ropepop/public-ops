@@ -125,6 +125,10 @@ dropped or repaired locally, without blocking browser gestures or playback.
 `native.queue` alone may include optional `metadataOnlyCount`, an integer from
 0 through 50. This counts queue entries matched from metadata alone; the field
 does not change playback decisions. Existing queue events without it remain valid.
+`native.stage` may include optional `domain` and signed 32-bit integer `code`
+for bounded platform errors. Domains are limited to `MPErrorDomain`,
+`MPMusicPlayerControllerErrorDomain`, `NSOSStatusErrorDomain`,
+`NSURLErrorDomain`, or `other`; error messages and arbitrary domains are rejected.
 
 `operationallog_import_legacy_events` is owner-only, typed, and limited to 64
 events and 64 KiB per call. Non-archive rows preserve supplied occurrence and
