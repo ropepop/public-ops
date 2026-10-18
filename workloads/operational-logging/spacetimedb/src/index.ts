@@ -429,6 +429,10 @@ for (const name of ['intents', 'gestureToSendMaxMs', 'renders', 'renderQueueMaxM
 }
 for (const name of ['renderAtLeast4Count', 'adapterOver50Count', 'progressRenders', 'progressRowsScanned']) testAggregate[name] = testCount;
 testAggregate.adapterTaskMaxMs = { min: 0, max: 604_800_000 };
+testAggregate.commandStartedMs = { min: 0, max: 604_800_000 };
+for (const name of ['feedbackFrameMs', 'completedFrameMs']) testAggregate[name] = { min: 0, max: 60_000 };
+testAggregate.commandFrameOutcome = { min: 1, max: 6, integer: true, canonicalInteger: true };
+testAggregate.commandTimingDroppedCount = { min: 0, max: 1_000_000_000, integer: true, canonicalInteger: true };
 for (const control of ['bar', 'play', 'next', 'previous', 'slider']) {
   for (const coordinate of ['X', 'Y', 'Width', 'Height']) testAggregate[control + coordinate] = { min: coordinate === 'X' || coordinate === 'Y' ? -1_000_000_000_000 : 0, max: 1_000_000_000_000 };
 }
@@ -498,6 +502,10 @@ function cleanMultimusicFields(event: string, raw: string): string {
       if (!Number.isFinite(number) || number < rule.min || number > rule.max || rule.integer && !Number.isSafeInteger(number)) fail('test field exceeds safe range');
       out[name] = number;
     }
+  }
+  if (event === 'web.aggregate' && ['commandStartedMs', 'feedbackFrameMs', 'completedFrameMs', 'commandFrameOutcome'].some(name => Object.hasOwn(out, name))) {
+    if (!Object.hasOwn(out, 'commandId') || !Object.hasOwn(out, 'commandStartedMs') || !Object.hasOwn(out, 'commandFrameOutcome')) fail('command timing sample requires id start and outcome');
+    if ((out.commandFrameOutcome === 1) !== Object.hasOwn(out, 'completedFrameMs')) fail('completed frame requires completed timing outcome');
   }
   const canonical = JSON.stringify(out);
   if (bytes(canonical) > MAX_DETAIL_JSON_BYTES) fail('test fields exceed 1024 bytes');

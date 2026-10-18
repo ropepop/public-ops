@@ -151,6 +151,19 @@ synchronous adapter callback tasks over 50 ms. Nested callbacks count once;
 website handlers are excluded. Progress counts isolate paints without root,
 metadata, intent or source-highlight changes. The existing 1 KiB/48-field limits,
 event name, privacy boundary, retention and diagnostics switch remain unchanged.
+At most one terminal command measurement may accompany each existing aggregate.
+Its opaque `commandId`, finite document-relative `commandStartedMs` (0 through
+604,800,000), and canonical integer `commandFrameOutcome` must appear together.
+Optional `feedbackFrameMs` and `completedFrameMs` are finite durations from 0
+through 60,000 milliseconds to a subsequent animation-frame opportunity;
+they do not measure physical touch or screen presentation. Outcome codes are
+1 completed native state with matching rendered controls, 2 rejected, 3 timed
+out, 4 superseded, 5 unmeasured hidden/detached controls, and 6 unaccepted/stale
+completion. Only outcome 1 includes—and requires—`completedFrameMs`. Feedback
+may be absent when no visible control change was verified. Optional canonical
+integer `commandTimingDroppedCount` (0 through one billion) reports the interval
+drop count and may appear without a command sample. Legacy aggregates remain
+valid; this adds no events, admission allowance, or retention extension.
 
 `operationallog_import_legacy_events` is owner-only, typed, and limited to 64
 events and 64 KiB per call. Non-archive rows preserve supplied occurrence and
