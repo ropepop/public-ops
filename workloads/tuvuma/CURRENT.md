@@ -13,12 +13,18 @@ public origin and provider cap before reporting current availability.
   NIC.lv retains registration; Cloudflare Free owns authoritative DNS and
   traffic protection. HTTPS, the path/query-preserving `www` redirect and
   DNSSEC validation passed. Public NIC WHOIS hides both natural-person contacts.
-- Active application release: `tuvuma-dzimumakts-20261018`, clean source
-  `cbb4e0e16688558b124f18904df267bba509ed61`. Fresh email sign-in recovered the
+- Active application release: `tuvuma-dzimumakts-arrow-20261018`, clean source
+  `0890f9ff9a238678bbf58b58c089f09161321866`. Fresh email sign-in recovered the
   existing linked moderator account on the permanent origin. LV/EN/RU phone
   and desktop layouts, live media authorization, consent/revocation, blocking,
   messages, stream reconnection and fixture cleanup passed; dated evidence
   belongs in the deployment ledger.
+- Final browser acceptance also passed actual live invitation arrival, a reply
+  sent in Brave and received by its disposable peer, private-photo denial and
+  complete fixture cleanup. A build-only guard fixes ArrowJS 1.0.6 running queued
+  watchers after screen teardown; its lifecycle regression and the full Tuvumā
+  gate passed. The final build's pane changes and sign-out/recovery produced no
+  browser warnings or errors.
 - Application: TypeScript with locked Sharp and SpacetimeDB dependencies.
   The development machine builds browser/server assets with Node26.9.0 and
   installs the locked Linux x64/glibc production dependencies. The server

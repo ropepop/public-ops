@@ -55,8 +55,46 @@ that order. Standard post-deploy storage cleanup removed eligible old artifacts
 but left some parent images that Docker refused because child images remain;
 the owner reported a maintenance warning and the deployed release stayed valid.
 Guarded mirror reconciliation identified only expected release identity changes
-and finished with a clean audit. The subsequent documentation/mirror commit is
-closure metadata and does not require redeployment.
+and finished with a clean audit. The final application release follows below.
+
+#### Final rendering and browser acceptance — October 18
+
+Final console inspection found an ArrowJS 1.0.6 queued watcher executing after
+screen teardown had released its expression. A regression reproduced the exact
+exception using the unchanged installed runtime. The build now adds only an
+inactive-watcher guard, with exact version/runtime checks and failure if the
+patch is missed. No dependency version or installed package was changed. The
+regression also proves normal updates and surviving watchers still work; the
+complete `tuvuma` gate and independent review passed.
+
+The normal standard owner then deployed only `tuvuma` as
+`tuvuma-dzimumakts-arrow-20261018`, from clean source
+`0890f9ff9a238678bbf58b58c089f09161321866`, leaving the named connector in place.
+The script took 29.463 seconds with a 550,080-byte archive. Its source hash is
+`afb20d5a9a304c825fca26f4f0b8eaac680518be9d3dbc26b17392a64eb8c3f0`.
+The preceding cutover release remains the app-only rollback target. Standard
+health/private-ingress/permanent-origin validation passed. Optional storage
+cleanup again left a parent image with dependent children; this maintenance
+warning did not invalidate the release.
+
+Brave loaded `app-7IWC7RKM.js` with `tuvumaUi=arrow`. All three languages passed
+phone and desktop checks without horizontal overflow. Settings, profile,
+moderation, conversation, entry and sign-out/recovery transitions produced no
+warnings or errors. Recovery returned the existing linked moderator through the
+provider's existing session; the fresh email challenge had already passed during
+the initial cutover.
+
+Live fixture `ad32358d` repeated the complete API/privacy journey and added the
+owned-moderator browser conversation check. The labeled invitation appeared
+without a reload, its approved neutral avatar rendered, and the exact reply sent
+in Brave was received and persisted for the disposable guest. The browser kept
+photo sending disabled without consent, and an authenticated direct private-photo
+request returned `media_not_found`. Cleanup proved the fixture accounts/media
+unavailable, sessions ended and conversation removed; Brave showed no remaining
+fixture conversation or moderation item. A sanitized check receipt was retained;
+the private fixture state and preview were removed. Guarded mirror pull changed
+only expected release identity fields and the following audit was clean. The
+later documentation/mirror closure commit does not require another deployment.
 
 ### Latest Android build and delivery — October 16
 
