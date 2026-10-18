@@ -21,6 +21,13 @@ cat >"${classification}" <<'JSON'
   "schemaVersion": 1,
   "classifications": [
     {
+      "database": "operational-logging-prod",
+      "table": "multimusic_test_event",
+      "kind": "test_log_exception",
+      "expectedAccess": "private",
+      "note": "approved five-day prototype fixture"
+    },
+    {
       "database": "canonical-fixture",
       "table": "operationallog_event",
       "kind": "canonical_log",
@@ -75,6 +82,9 @@ Associated databases for user aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
  app-fixture       | 3333333333333333333333333333333333333333333333333333333333333333
  paused-fixture    | 4444444444444444444444444444444444444444444444444444444444444444
 LIST
+  if [[ "${INVENTORY_TEST_MODE:-}" == test-* ]]; then
+    printf '%s\n' ' operational-logging-prod | 6666666666666666666666666666666666666666666666666666666666666666'
+  fi
   if [[ "${INVENTORY_TEST_MODE:-}" == "unclassified" || \
         "${INVENTORY_TEST_MODE:-}" == "expanded-unclassified" ]]; then
     printf '%s\n' ' mystery-fixture   | 5555555555555555555555555555555555555555555555555555555555555555'
@@ -116,6 +126,15 @@ case "${identity}" in
       printf '%s\n' '{"tables":[{"name":"runtime_telemetry","table_access":{"Private":[]}},{"name":"service_observability","table_access":{"Private":[]}},{"name":"worker_diagnostics","table_access":{"Private":[]}},{"name":"request_breadcrumbs","table_access":{"Private":[]}},{"name":"health_metrics","table_access":{"Private":[]}},{"name":"user_activity","table_access":{"Private":[]}}]}'
     else
       printf '%s\n' '{"tables":[{"name":"mystery_audit_history","table_access":{"Private":[]}}]}'
+    fi
+    ;;
+  6666666666666666666666666666666666666666666666666666666666666666)
+    if [[ "${INVENTORY_TEST_MODE:-}" == test-public ]]; then
+      printf '%s\n' '{"tables":[{"name":"multimusic_test_event","table_access":{"Public":[]}}]}'
+    elif [[ "${INVENTORY_TEST_MODE:-}" == test-wrong-table ]]; then
+      printf '%s\n' '{"tables":[{"name":"another_test_event","table_access":{"Private":[]}}]}'
+    else
+      printf '%s\n' '{"tables":[{"name":"multimusic_test_event","table_access":{"Private":[]}}]}'
     fi
     ;;
   *) exit 91 ;;
@@ -302,4 +321,29 @@ for expected in \
   }
 done
 
+INVENTORY_TEST_CALLS="${calls}" INVENTORY_TEST_MODE=test-approved \
+  "${INVENTORY}" "${common_args[@]}" --allow-incomplete >"${tmp_dir}/test-approved.stdout"
+rg -F 'classification=test_log_exception database=operational-logging-prod table=multimusic_test_event access=private' "${tmp_dir}/test-approved.stdout" >/dev/null
+rg -F -x 'canonical_log_tables=1' "${tmp_dir}/test-approved.stdout" >/dev/null
+for test_mode in test-public test-wrong-table; do
+  if INVENTORY_TEST_CALLS="${calls}" INVENTORY_TEST_MODE="${test_mode}" \
+    "${INVENTORY}" "${common_args[@]}" --allow-incomplete >"${tmp_dir}/${test_mode}.stdout"; then
+    printf 'unapproved test log surface was admitted: %s\n' "${test_mode}" >&2
+    exit 1
+  fi
+done
+rg -F 'attention=access_mismatch database=operational-logging-prod table=multimusic_test_event access=public' "${tmp_dir}/test-public.stdout" >/dev/null
+rg -F 'attention=unclassified database=operational-logging-prod table=another_test_event' "${tmp_dir}/test-wrong-table.stdout" >/dev/null
+python3 - "${classification}" "${tmp_dir}/invalid-classification.json" <<'PY'
+import json,sys
+value=json.load(open(sys.argv[1]));value['classifications'][0]['database']='another-database'
+with open(sys.argv[2],'w') as target: json.dump(value,target)
+PY
+if INVENTORY_TEST_CALLS="${calls}" "${INVENTORY}" "${common_args[@]}" \
+  --classification-file "${tmp_dir}/invalid-classification.json" --allow-incomplete \
+  >"${tmp_dir}/invalid-classification.stdout" 2>"${tmp_dir}/invalid-classification.stderr"; then
+  printf 'test log exception accepted another database\n' >&2
+  exit 1
+fi
+rg -F 'test log exception is limited to private operational-logging-prod.multimusic_test_event' "${tmp_dir}/invalid-classification.stderr" >/dev/null
 printf 'private log-source inventory tests passed\n'

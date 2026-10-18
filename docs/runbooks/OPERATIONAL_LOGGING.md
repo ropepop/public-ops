@@ -2,7 +2,8 @@
 
 `workloads/operational-logging` is the canonical private cloud logging module
 for deployment timing, Pixel orchestrator events, and Ticket Remote safe
-operational events. It holds one log-data table, `operationallog_event`.
+operational events. It holds one canonical log-data table, `operationallog_event`,
+and the explicitly approved private `multimusic_test_event` prototype exception.
 
 Production consolidation completed on 2026-07-22. Retained history passed
 count-and-content parity, and the standalone `deployment-timing-prod` and
@@ -80,9 +81,45 @@ changes do not alter old rows. Enabling a second domain for an identity is
 rejected. To move an identity, disable its current domain first, then enable
 the replacement domain.
 
+## Multimusic prototype diagnostics
+
+The app creates a dedicated identity on the phone and retains its token in
+Keychain. Retrieve only the public identity for enrollment. Never package an
+operator or another service's token into the IPA. Using the verified temporary
+operator config from the publication procedure, enroll the installation:
+
+```bash
+spacetime --config-path "$publisher_dir/cli.toml" call \
+  --server https://maincloud.spacetimedb.com --no-config --yes operational-logging-prod \
+  operationallog_set_reporter '"<phone-public-identity>"' '"multimusic_test"' \
+  '"multimusic-test-phone"' true
+```
+
+The app calls `operationallog_append_multimusic_test_events` directly with its
+own bearer token and HTTP body `[events]`. Admission, privacy, batch, event and
+field constraints are specified in the workload README. Reporter identities
+cannot query either private log table. Authorization failures and logging
+outages must never delay UI gestures or native playback. Uploads use bounded
+asynchronous retries; the rolling admission-limit error is retryable.
+
+Agent reads use the operator identity and the task-owned bounded reader:
+
+```bash
+python3 workloads/operational-logging/scripts/read-multimusic-tests.py \
+  --config-path "$publisher_dir/cli.toml" --build '<exact-build-id>' \
+  --run '<24-hex-launch-id>' --minutes 15 --limit 500
+```
+
+Run it from the repository root. Build is required, run is optional, lookback
+is 1-7,200 minutes and output is capped at 1,000 rows. It projects only safe
+event fields and server receipt time and excludes expired rows. The query is
+bounded; it is not a full export or a count of every event in a build. Keep the
+temporary verified config private and remove it after the query. Do not print
+CLI config, bearer headers, Keychain data or another application's log rows.
+
 ## Verify privacy and authorization
 
-Describe the schema as the owner and confirm that all three tables are private:
+Describe the schema as the owner and confirm that all four tables are private:
 
 ```bash
 spacetime describe --server https://maincloud.spacetimedb.com \
@@ -94,6 +131,7 @@ Expected tables:
 - `operationallog_event`
 - `operationallog_reporter`
 - `operationallog_retention_schedule`
+- `multimusic_test_event`
 
 Test each enrolled identity only in its assigned domain. Also verify that an
 anonymous caller and a disabled reporter cannot append an event. Do not print
@@ -229,6 +267,15 @@ Live writers use the database clock:
 - `ticket_6h`
 - `pixel_24h`
 - `deployment_30d`
+- Multimusic test events: receipt time plus exactly 432,000 seconds.
+
+Multimusic expiry is server-owned and has its own 1,000-row cleanup allowance
+per scheduled pass. Physical deletion can lag expiry by five minutes without
+backlog; the bounded reader excludes expired rows immediately. Its separate
+global cap of 180 new events per rolling minute stays below that table's
+200-row/minute cleanup capacity. Existing domain limits and retention remain
+unchanged. Never roll back to a module that removes the additive test table
+with `--delete-data=never`; retain the new schema in a compatible rollback.
 
 The single internal schedule runs every five minutes and deletes at most 1,000
 expired rows per transaction through the expiry index. This keeps cleanup cost

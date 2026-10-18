@@ -7,9 +7,15 @@ application state.
 
 ## Data layout
 
-There is one log-data table:
+There is one canonical operational log-data table:
 
 - `operationallog_event`: private, append-only operational events.
+
+The explicitly approved prototype exception is `multimusic_test_event`, a
+separate private table in this same database for Multimusic test builds. It
+stores only bounded diagnostic categories, measurements and opaque build/run
+correlation IDs, with five-day retention. It contains no account details,
+tokens, URLs, page content, song names or listening history.
 
 Two private metadata tables support it:
 
@@ -30,7 +36,8 @@ The column order is deliberate: row identity and schema first; domain and
 classification next; safe scope/correlation/component references after that;
 bounded detail and numeric measurements next; and retention plus occurrence,
 recording, and expiry timestamps last. This keeps routine scans predictable
-without introducing a second domain-specific log table.
+for the canonical operational domains. The Multimusic test exception does not
+change that table or its existing retention.
 
 The table and metadata are private. There are no public subscriptions and no
 generic live append reducer.
@@ -41,6 +48,7 @@ generic live append reducer.
 - Pixel operational events: 24 hours.
 - Deployment run and phase events: 30 days.
 - Explicitly selected, sanitized legacy archive rows: no automatic expiry.
+- Multimusic test diagnostics: exactly five days from server receipt.
 
 Cleanup runs every five minutes and deletes at most 1,000 expired rows in one
 transaction by the `expiresAt` index. With no backlog, normal deletion can lag
@@ -54,11 +62,17 @@ sampled browser and latency-proof rates use less than half of cleanup capacity,
 leaving headroom for warnings and other domains. Archive rows use a far-future
 expiry and stay outside the normal cleanup range.
 
+Multimusic cleanup has an independent 1,000-row allowance in each scheduled
+transaction. Its global admission cap is 180 new rows in a rolling minute,
+below its own 200-row/minute cleanup capacity; retries do not consume admission.
+Expiry excludes rows from agent reads immediately. Physical deletion can lag
+by five minutes without a backlog. Client clocks cannot extend the server TTL.
+
 ## Writer contracts
 
 The owner enrolls each dedicated non-owner identity for exactly one live
-domain: `deployment`, `pixel`, or `ticket`. Trying to enable a second domain for
-the same identity is rejected; disable the old assignment before enabling the
+domain: `deployment`, `pixel`, `ticket`, or `multimusic_test`. Trying to enable
+a second domain for the same identity is rejected; disable the old assignment before enabling the
 new one. The database owner may write all domains; production deployment
 reporting currently uses that owner path.
 
@@ -69,6 +83,7 @@ Live reducers are domain-specific:
 - `operationallog_append_pixel_event`
 - `operationallog_append_ticket_event`
 - `operationallog_append_ticket_latency_phase`
+- `operationallog_append_multimusic_test_events`
 
 Deployment completion accepts the existing bounded phase-bundle format and
 inserts all phases plus the finished run in one transaction. Pixel uses the
@@ -96,6 +111,18 @@ no-op. Reusing an ID for a different payload fails the whole transaction,
 except for a sampled Ticket minute bucket, where later details are deliberately
 dropped.
 
+The Multimusic reducer accepts one `events` array argument: HTTP body `[events]`,
+at most 32 entries and 32 KiB. Entries are `{eventId, buildId, runId, sequence,
+elapsedMillis, event, fieldsJson}`. Event IDs are 32 lowercase hex characters,
+launch IDs 24; build IDs are bounded safe tokens. Sequence is at most one
+billion and elapsed time at most seven days. `fieldsJson` is a maximum 1 KiB
+object with event-specific fixed keys and enum values; numeric/boolean strings
+are canonicalized. No free-form text is admitted. Optional command, selection,
+document and snapshot correlations are opaque 32-hex IDs. Exact retries retain
+their original receipt/expiry; changed payloads collide atomically. The SDK's
+HTTP 530 admission-limit error is retryable. Other invalid payloads must be
+dropped or repaired locally, without blocking browser gestures or playback.
+
 `operationallog_import_legacy_events` is owner-only, typed, and limited to 64
 events and 64 KiB per call. Non-archive rows preserve supplied occurrence and
 expiry timestamps. Only imported ChatGPT rows may select archive retention;
@@ -120,15 +147,21 @@ Ordinary builds have one TypeScript owner. Prepare dependencies through scoped
 journey once, plus the existing reporter, deployment integration, retained-
 history and inventory journeys. `make module-test` runs the module boundary
 alone without Rust or production credentials. `make module-upgrade-test`
-separately covers populated Rust→TS→Rust/scheduler rollback from the three
+separately covers populated Rust→additive TS/scheduler upgrade from the three
 immutable `0fa5a7f` Rust inputs and requires its Rust toolchain; it does not
-replay the domain cases. The retained schema snapshot is the independent wire
-contract; matching SDK argument-type extras remain qualified.
+replay the old domain cases. Both checks exercise actual authorization,
+idempotence, five-day expiry, admission limits, a bounded agent read, and the
+independent 1001→1→0 cleanup boundary. The retained schema snapshot is the
+independent old wire contract; the new private table and batch API have an
+explicit additive contract. Matching SDK argument-type extras remain qualified.
 
 First publish only a saved-source JS bundle through the existing Maincloud
 publisher with explicit `--js-path`, `--no-config` and `--delete-data=never`.
 The obsolete Rust source is retained in Git. Keep its verified source-bound
 rollback artifact; source history does not replace that database artifact.
+After adding the test table, an older three-table artifact cannot be restored
+with data preservation. Any rollback must retain the new table and schema;
+never delete production data to restore an old module.
 
 ## Private database inventory
 
@@ -143,9 +176,13 @@ only. It never reads rows. Every table whose name looks like a log, trace,
 audit, event, attempt, history, batch, phase, run, telemetry, observability,
 diagnostic, breadcrumb, metric, or activity surface must have an explicit
 decision in `scripts/private-log-source-classification.json`: canonical log,
-legacy logging source, or application state. New unclassified candidates and
+legacy logging source, application state, or the exact approved test exception.
+New unclassified candidates and
 unexpectedly public log tables fail the check so they cannot be silently left
-outside the one-table design.
+outside the canonical design. `test_log_exception` is accepted only for private
+`operational-logging-prod.multimusic_test_event`; it cannot waive another name,
+database or public access. Exactly one private canonical log table is still
+required.
 
 Paused and otherwise uninspectable databases are named and make the default
 result incomplete. `--allow-incomplete` is available only after those databases

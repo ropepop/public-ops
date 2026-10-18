@@ -146,11 +146,14 @@ func inventoryClasses(path string) map[inventoryKey]inventoryEntry {
 		table := inventoryString(v, "table", "classification table name is invalid")
 		require(regex(`\A[A-Za-z0-9_]{1,160}\z`).MatchString(table), "classification table name is invalid")
 		kind := inventoryString(v, "kind", "classification kind is invalid")
-		require(kind == "canonical_log" || kind == "legacy_log_source" || kind == "application_state", "classification kind is invalid")
+		require(kind == "canonical_log" || kind == "legacy_log_source" || kind == "application_state" || kind == "test_log_exception", "classification kind is invalid")
 		note := inventoryString(v, "note", "classification note is invalid")
 		require(note != "" && utf8.RuneCountInString(note) <= 200 && !strings.Contains(note, "\n"), "classification note is invalid")
 		access, ok := defaultValue(v, "expectedAccess", "").(string)
 		require(ok && (access == "" || access == "private" || access == "public"), "classification expected access is invalid")
+		if kind == "test_log_exception" {
+			require(database == "operational-logging-prod" && table == "multimusic_test_event" && access == "private", "test log exception is limited to private operational-logging-prod.multimusic_test_event")
+		}
 		key := inventoryKey{database, table}
 		_, exists := out[key]
 		require(!exists, "classification contains a duplicate table")

@@ -3,6 +3,13 @@
   "classifications": [
     {
       "database": "operational-logging-prod",
+      "table": "multimusic_test_event",
+      "kind": "test_log_exception",
+      "expectedAccess": "private",
+      "note": "user-approved separate Multimusic prototype diagnostics with five-day retention"
+    },
+    {
+      "database": "operational-logging-prod",
       "table": "operationallog_event",
       "kind": "canonical_log",
       "expectedAccess": "private",

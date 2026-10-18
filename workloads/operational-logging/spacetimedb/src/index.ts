@@ -21,6 +21,8 @@ const MAX_LEGACY_BATCH_BYTES = 65536;
 const MAX_DETAIL_JSON_BYTES = 1024;
 const MAX_EVENT_ID_LEN = 240;
 const MAX_RAW_EVENT_ID_LEN = 220;
+const MULTIMUSIC_RETENTION_MICROS = 432_000_000_000n;
+const MAX_MULTIMUSIC_EVENTS_PER_MINUTE = 180;
 const ARCHIVE_EXPIRES_AT_MICROS = 253_402_300_799_999_999n;
 
 const reporterRow = t.row('OperationallogReporter', {
@@ -49,6 +51,15 @@ const legacyInput = t.object('OperationallogLegacyEventInput', {
   durationMillis: t.u64(), totalDurationMillis: t.u64(), count: t.u64(),
   byteCount: t.u64(), occurredAtMicros: t.i64(), expiresAtMicros: t.i64(), archive: t.bool(),
 });
+const multimusicInput = t.object('MultimusicTestEventInput', {
+  eventId: t.string(), buildId: t.string(), runId: t.string(), sequence: t.u64(),
+  elapsedMillis: t.u64(), event: t.string(), fieldsJson: t.string(),
+});
+const multimusicRow = t.row('MultimusicTestEvent', {
+  eventId: t.string().primaryKey(), schemaVersion: t.u16(), writerLabel: t.string(),
+  buildId: t.string(), runId: t.string(), sequence: t.u64(), elapsedMillis: t.u64(),
+  event: t.string(), fieldsJson: t.string(), recordedAt: t.timestamp(), expiresAt: t.timestamp(),
+});
 
 const operationallog_reporter = table({ name: 'operationallog_reporter' }, reporterRow);
 const operationallog_event = table({
@@ -64,8 +75,17 @@ const operationallog_retention_schedule = table({
   name: 'operationallog_retention_schedule',
   scheduled: (): ReducerExport<any, any> => operationallog_scheduled_cleanup,
 }, scheduleRow);
+const multimusic_test_event = table({
+  name: 'multimusic_test_event',
+  indexes: [
+    { accessor: 'buildRecordedAt', name: 'multimusic_test_event_build_recordedAt_idx_btree', algorithm: 'btree', columns: ['buildId', 'recordedAt'] },
+    { accessor: 'runSequence', name: 'multimusic_test_event_run_sequence_idx_btree', algorithm: 'btree', columns: ['runId', 'sequence'] },
+    { accessor: 'recordedAt', name: 'multimusic_test_event_recordedAt_idx_btree', algorithm: 'btree', columns: ['recordedAt'] },
+    { accessor: 'expiresAt', name: 'multimusic_test_event_expiresAt_idx_btree', algorithm: 'btree', columns: ['expiresAt'] },
+  ],
+}, multimusicRow);
 const spacetimedb = schema({
-  operationallog_reporter, operationallog_event, operationallog_retention_schedule,
+  operationallog_reporter, operationallog_event, operationallog_retention_schedule, multimusic_test_event,
 }, { CASE_CONVERSION_POLICY: CaseConversionPolicy.None });
 // shortcut: omit SDK 2.8’s empty submodule section for CLI 2.6; remove after the CLI upgrade.
 if (spacetimedb.moduleDef.submodules.length) throw new Error('flat logging module required');
@@ -75,6 +95,7 @@ export default spacetimedb;
 type Context = ReducerCtx<typeof spacetimedb.schemaType>;
 type Event = Infer<typeof eventRow>;
 type LegacyInput = Infer<typeof legacyInput>;
+type MultimusicEvent = Infer<typeof multimusicRow>;
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 
 export const init = spacetimedb.init(ctx => ensureRetentionSchedule(ctx));
@@ -84,7 +105,7 @@ export const operationallog_set_reporter = spacetimedb.reducer({
 }, (ctx, args) => {
   requireOperator(ctx);
   const identity = cleanIdentity(args.reporterIdentity);
-  const domain = fixed(args.domain, 'reporter domain', ['deployment', 'pixel', 'ticket']);
+  const domain = fixed(args.domain, 'reporter domain', ['deployment', 'pixel', 'ticket', 'multimusic_test']);
   const label = token(args.label, 'reporter label', 48);
   const id = `${domain}:${identity}`;
   const rows = ctx.db.operationallog_reporter;
@@ -98,6 +119,37 @@ export const operationallog_set_reporter = spacetimedb.reducer({
 export const operationallog_refresh_retention_schedule = spacetimedb.reducer(ctx => {
   requireOperator(ctx);
   ensureRetentionSchedule(ctx);
+});
+
+export const operationallog_append_multimusic_test_events = spacetimedb.reducer({
+  events: t.array(multimusicInput),
+}, (ctx, { events }) => {
+  const writerLabel = requireReporter(ctx, 'multimusic_test');
+  if (!events.length || events.length > 32) fail('test event batch must contain 1-32 events');
+  // Include the complete HTTP argument shape, rather than only the detail strings.
+  if (bytes(JSON.stringify([events], (_, value) => typeof value === 'bigint' ? Number(value) : value)) > 32768) fail('test event batch exceeds 32768 bytes');
+  const rows = events.map(input => ({
+    eventId: hex(input.eventId, 'test event id', 32), schemaVersion: SCHEMA_VERSION, writerLabel,
+    buildId: token(input.buildId, 'test build id', 80), runId: correlation(input.runId, 'test run id'),
+    sequence: bounded(input.sequence, MAX_COUNT, 'test sequence exceeds safe limit'),
+    elapsedMillis: duration(input.elapsedMillis), event: input.event,
+    fieldsJson: cleanMultimusicFields(input.event, input.fieldsJson), recordedAt: ctx.timestamp,
+    expiresAt: new Timestamp(ctx.timestamp.microsSinceUnixEpoch + MULTIMUSIC_RETENTION_MICROS),
+  }));
+  const pending = new Map<string, MultimusicEvent>();
+  for (const row of rows) {
+    const existing = pending.get(row.eventId) ?? ctx.db.multimusic_test_event.eventId.find(row.eventId);
+    if (existing) {
+      if (!sameMultimusicPayload(existing, row)) fail('test event id collision with different payload');
+    } else pending.set(row.eventId, row);
+  }
+  if (!pending.size) return;
+  let recent = 0;
+  const from = new Timestamp(ctx.timestamp.microsSinceUnixEpoch - 60_000_000n);
+  for (const _row of ctx.db.multimusic_test_event.recordedAt.filter(new Range({ tag: 'included', value: from }))) {
+    if (++recent + pending.size > MAX_MULTIMUSIC_EVENTS_PER_MINUTE) fail('test event admission limit exceeded');
+  }
+  for (const row of pending.values()) ctx.db.multimusic_test_event.insert(row);
 });
 
 export const operationallog_append_deployment_run = spacetimedb.reducer({
@@ -309,6 +361,12 @@ export const operationallog_scheduled_cleanup = spacetimedb.reducer({ arg: sched
     if (expired.length === CLEANUP_BATCH_SIZE) break;
   }
   for (const row of expired) ctx.db.operationallog_event.id.delete(row.id);
+  const expiredTests: MultimusicEvent[] = [];
+  for (const row of ctx.db.multimusic_test_event.expiresAt.filter(new Range(null, { tag: 'included', value: ctx.timestamp }))) {
+    expiredTests.push(row);
+    if (expiredTests.length === CLEANUP_BATCH_SIZE) break;
+  }
+  for (const row of expiredTests) ctx.db.multimusic_test_event.eventId.delete(row.eventId);
   ensureRetentionSchedule(ctx);
 });
 
@@ -348,6 +406,93 @@ function insertLegacyEvent(ctx: Context, row: Event): void {
 function samePayload(left: Event, right: Event): boolean {
   return Object.keys(left).every(key => key === 'writerLabel' || key === 'occurredAt'
     || key === 'recordedAt' || key === 'expiresAt' || left[key as keyof Event] === right[key as keyof Event]);
+}
+
+function sameMultimusicPayload(left: MultimusicEvent, right: MultimusicEvent): boolean {
+  return left.buildId === right.buildId && left.runId === right.runId
+    && left.sequence === right.sequence && left.elapsedMillis === right.elapsedMillis
+    && left.event === right.event && left.fieldsJson === right.fieldsJson;
+}
+
+type TestField = 'bool' | 'hex32' | { values: readonly string[] } | { min: number; max: number; integer?: boolean };
+type TestFields = { required: Record<string, TestField>; optional?: Record<string, TestField> };
+const testCount: TestField = { min: 0, max: 1_000_000_000, integer: true };
+const testMillis: TestField = { min: 0, max: 604_800_000, integer: true };
+const testIndex: TestField = { min: -1, max: 1000, integer: true };
+const testPositive: TestField = { min: 1, max: 1_000_000_000, integer: true };
+const testSigned: TestField = { min: -2_147_483_648, max: 2_147_483_647, integer: true };
+const testFlag: TestField = { min: 0, max: 1, integer: true };
+const testPhase: TestField = { values: ['received', 'rejected', 'completed', 'cancelled', 'error'] };
+const testAggregate: Record<string, TestField> = {};
+for (const name of ['intents', 'gestureToSendMaxMs', 'renders', 'renderQueueMaxMs', 'rowsScanned', 'renderTotalMs', 'renderMaxMs', 'framesQueued', 'observerCallbacks', 'mutations', 'viewportWidth', 'viewportHeight', 'devicePixelRatio', 'visualWidth', 'visualHeight', 'visualScale']) {
+  testAggregate[name] = { min: 0, max: 1_000_000_000_000 };
+}
+for (const control of ['bar', 'play', 'next', 'previous', 'slider']) {
+  for (const coordinate of ['X', 'Y', 'Width', 'Height']) testAggregate[control + coordinate] = { min: coordinate === 'X' || coordinate === 'Y' ? -1_000_000_000_000 : 0, max: 1_000_000_000_000 };
+}
+const MULTIMUSIC_FIELDS: Record<string, TestFields> = {
+  'native.lifecycle': { required: { phase: { values: ['resume', 'suspend'] }, active: 'bool', preparing: 'bool', queueCount: testCount } },
+  'native.command': { required: { command: { values: ['play', 'pause', 'next', 'previous', 'seek', 'clear', 'restore'] }, phase: testPhase }, optional: { reason: { values: ['inactive', 'unavailable', 'unmapped', 'invalid_seek', 'invalidSelection', 'unmappedQueue', 'awaitingNext', 'nativeFailure', 'timedOut', 'foreignPlayback', 'noMatch', 'cleared', 'unauthorized', 'cancelled'] } } },
+  'native.selection': { required: { phase: testPhase, trackCount: testCount }, optional: { reason: { values: ['inactive', 'unauthorized', 'invalid', 'no_matches'] } } },
+  'native.stage': { required: { stage: { values: ['authorization', 'subscription', 'region', 'catalog_search', 'save_queue', 'prepare_queue', 'play_queue'] }, phase: { values: ['begin', 'end'] }, elapsedMs: testMillis, outcome: { values: ['success', 'error', 'cancelled'] } }, optional: { index: testIndex } },
+  'native.state': { required: { state: { values: ['playing', 'paused', 'stopped'] }, index: testIndex, positionMs: testMillis, queueCount: testCount, itemPresent: 'bool', synchronized: 'bool', preparing: 'bool', active: 'bool', authorized: 'bool' } },
+  'native.queue': { required: { phase: { values: ['replacement_requested', 'append_requested', 'append_returned', 'clear_requested', 'restore_requested', 'recovery_started', 'recovery_suppressed', 'starved', 'completed'] }, queueCount: testCount, skippedCount: testCount } },
+  'diagnostics.lifecycle': { required: { phase: { values: ['enabled', 'disabled'] } } },
+  'diagnostics.buffer': { required: { droppedCount: testCount, queueCount: { min: 0, max: 5000, integer: true } } },
+  'diagnostics.upload': { required: { phase: { values: ['completed', 'error'] }, count: { min: 0, max: 32, integer: true }, elapsedMs: { min: 0, max: 120000, integer: true } }, optional: { reason: { values: ['network_error', 'timeout', 'authorization_failed', 'rate_limited', 'rejected'] } } },
+  'web.aggregate': { required: {}, optional: testAggregate },
+  'web.snapshot.queue': { required: { delivery: testCount, pending: testCount } },
+  'web.snapshot.completed': { required: { delivery: testCount, pending: testCount, elapsedMs: testMillis } },
+  'web.snapshot.failed': { required: { delivery: testCount, pending: testCount, elapsedMs: testMillis, domain: { values: ['WKErrorDomain', 'NSURLErrorDomain', 'other'] }, code: testSigned } },
+  'web.navigation.start': { required: { navigation: testPositive } },
+  'web.navigation.finish': { required: { navigation: testPositive, musicOrigin: testFlag } },
+  'web.navigation.fail': { required: { navigation: testPositive, code: testSigned } },
+  'web.navigation.cancel': { required: { navigation: testPositive, code: testSigned } },
+  'web.navigation.policy': { required: { type: testSigned, mainFrame: testFlag, musicOrigin: testFlag } },
+  'web.navigation.terminated': { required: {} },
+  'web.bridge.activation': { required: { ready: testFlag } },
+  'web.bridge.receive': { required: { sequence: testPositive, type: { values: ['selection', 'command', 'status'] } } },
+};
+function cleanMultimusicFields(event: string, raw: string): string {
+  const schema = Object.hasOwn(MULTIMUSIC_FIELDS, event) ? MULTIMUSIC_FIELDS[event] : undefined;
+  if (!schema) fail('unsupported test event');
+  if (bytes(raw) > MAX_DETAIL_JSON_BYTES) fail('test fields exceed 1024 bytes');
+  let value: Record<string, unknown>;
+  try { value = JSON.parse(raw); } catch { fail('test fields must be valid JSON'); }
+  if (!value || typeof value !== 'object' || Array.isArray(value)) fail('test fields must be an object');
+  if (Object.keys(value).length > 48) fail('test fields contain too many entries');
+  for (const name of Object.keys(schema.required)) if (!Object.hasOwn(value, name)) fail('missing required test field');
+  const out: Record<string, string | number | boolean> = {};
+  for (const name of Object.keys(value).sort()) {
+    const rule = (Object.hasOwn(schema.required, name) ? schema.required[name] : undefined)
+      ?? (schema.optional && Object.hasOwn(schema.optional, name) ? schema.optional[name] : undefined)
+      ?? (['commandId', 'selectionId', 'documentId', 'snapshotId'].includes(name) ? 'hex32' : undefined);
+    if (!rule) fail('unsupported test field');
+    const item = value[name];
+    if (rule === 'hex32') {
+      if (typeof item !== 'string') fail('test correlation id must be text');
+      out[name] = hex(item, 'test correlation id', 32);
+    } else if (rule === 'bool') {
+      if (typeof item !== 'boolean' && item !== 'true' && item !== 'false') fail('test field must be boolean');
+      out[name] = item === true || item === 'true';
+    } else if ('values' in rule) {
+      if (typeof item !== 'string' || !rule.values.includes(item)) fail('unsupported test field value');
+      out[name] = item;
+    } else {
+      if (typeof item !== 'number' && (typeof item !== 'string' || !/^-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?$/.test(item))) fail('test field must be numeric');
+      const number = Number(item);
+      if (!Number.isFinite(number) || number < rule.min || number > rule.max || rule.integer && !Number.isSafeInteger(number)) fail('test field exceeds safe range');
+      out[name] = number;
+    }
+  }
+  const canonical = JSON.stringify(out);
+  if (bytes(canonical) > MAX_DETAIL_JSON_BYTES) fail('test fields exceed 1024 bytes');
+  return canonical;
+}
+
+function hex(value: string, label: string, length: number): string {
+  if (!new RegExp(`^[0-9a-f]{${length}}$`).test(value)) fail(`${label} must be ${length} lowercase hexadecimal characters`);
+  return value;
 }
 
 function sameLegacyProvenance(left: Event, right: Event): boolean {
