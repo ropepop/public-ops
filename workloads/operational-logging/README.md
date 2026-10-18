@@ -129,6 +129,14 @@ does not change playback decisions. Existing queue events without it remain vali
 for bounded platform errors. Domains are limited to `MPErrorDomain`,
 `MPMusicPlayerControllerErrorDomain`, `NSOSStatusErrorDomain`,
 `NSURLErrorDomain`, or `other`; error messages and arbitrary domains are rejected.
+`web.aggregate` also accepts optional `renderAtLeast4Count`, `adapterOver50Count`,
+`progressRenders`, and `progressRowsScanned` integer counts from 0 to one billion,
+plus finite fractional `adapterTaskMaxMs` from 0 to 604,800,000 milliseconds.
+Threshold counts compare raw durations before rounding: renders at least 4 ms,
+synchronous adapter callback tasks over 50 ms. Nested callbacks count once;
+website handlers are excluded. Progress counts isolate paints without root,
+metadata, intent or source-highlight changes. The existing 1 KiB/48-field limits,
+event name, privacy boundary, retention and diagnostics switch remain unchanged.
 
 `operationallog_import_legacy_events` is owner-only, typed, and limited to 64
 events and 64 KiB per call. Non-archive rows preserve supplied occurrence and

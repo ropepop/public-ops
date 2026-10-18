@@ -427,6 +427,8 @@ const testAggregate: Record<string, TestField> = {};
 for (const name of ['intents', 'gestureToSendMaxMs', 'renders', 'renderQueueMaxMs', 'rowsScanned', 'renderTotalMs', 'renderMaxMs', 'framesQueued', 'observerCallbacks', 'mutations', 'viewportWidth', 'viewportHeight', 'devicePixelRatio', 'visualWidth', 'visualHeight', 'visualScale']) {
   testAggregate[name] = { min: 0, max: 1_000_000_000_000 };
 }
+for (const name of ['renderAtLeast4Count', 'adapterOver50Count', 'progressRenders', 'progressRowsScanned']) testAggregate[name] = testCount;
+testAggregate.adapterTaskMaxMs = { min: 0, max: 604_800_000 };
 for (const control of ['bar', 'play', 'next', 'previous', 'slider']) {
   for (const coordinate of ['X', 'Y', 'Width', 'Height']) testAggregate[control + coordinate] = { min: coordinate === 'X' || coordinate === 'Y' ? -1_000_000_000_000 : 0, max: 1_000_000_000_000 };
 }
