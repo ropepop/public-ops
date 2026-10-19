@@ -67,9 +67,9 @@ html`${() => members.rows.map(row => {
     <span class="admin-member-email">${row.email}</span>
     <div class="admin-member-main"><span class="${'admin-pill ' + row.role}">${row.role}</span><span class="admin-muted" hidden="${row.active}">${row.active ? '' : 'Paused'}</span><details class="admin-member-history"><summary>History</summary><span class="admin-muted" data-member-source-email="${row.email}"></span></details></div>
     <span class="admin-member-actions">
-      <span class="admin-member-action" hidden="${!row.active}"><button type="button" data-member-email="${row.email}" data-member-action="pause" aria-label="${pauseLabel}" disabled="${!row.canPause || members.busy === row.email}">Pause</button><button type="button" class="admin-member-confirm" data-member-email="${row.email}" data-member-confirm="pause" hidden="${members.confirm !== pauseKey}" aria-label="${'Confirm ' + pauseLabel}">Confirm</button></span>
+      <span class="admin-member-action" hidden="${!row.active}"><button type="button" data-member-email="${row.email}" data-member-action="pause" aria-label="${members.confirm === pauseKey ? 'Confirm ' + pauseLabel : pauseLabel}" disabled="${!row.canPause || members.busy === row.email}">${members.confirm === pauseKey ? 'Confirm' : 'Pause'}</button></span>
       <span class="admin-member-action" hidden="${row.active}"><button type="button" data-member-email="${row.email}" data-member-action="resume" aria-label="${resumeLabel}" disabled="${!row.canResume || members.busy === row.email}">Resume</button></span>
-      <span class="admin-member-action"><button type="button" data-member-email="${row.email}" data-member-action="delete" aria-label="${deleteLabel}" disabled="${!row.canDelete || members.busy === row.email}">Delete</button><button type="button" class="admin-member-confirm" data-member-email="${row.email}" data-member-confirm="delete" hidden="${members.confirm !== deleteKey}" aria-label="${'Confirm ' + deleteLabel}">Confirm</button></span>
+      <span class="admin-member-action"><button type="button" data-member-email="${row.email}" data-member-action="delete" aria-label="${members.confirm === deleteKey ? 'Confirm ' + deleteLabel : deleteLabel}" disabled="${!row.canDelete || members.busy === row.email}">${members.confirm === deleteKey ? 'Confirm' : 'Delete'}</button></span>
     </span>
   </form>`.key(row.email);
 })}`(memberList);
@@ -77,27 +77,20 @@ html`${() => members.error}`(memberStatus);
 people.addEventListener('input', cancelMemberConfirmation);
 people.addEventListener('change', cancelMemberConfirmation);
 memberList.addEventListener('click', event => {
-  const confirmButton = event.target.closest?.('.admin-member-confirm');
-  if (confirmButton && !confirmButton.hidden) {
-    const key = `${confirmButton.dataset.memberEmail}:${confirmButton.dataset.memberConfirm}`;
-    const row = members.rows.find(item => item.email === confirmButton.dataset.memberEmail);
-    if (row && members.confirm === key) { cancelMemberConfirmation(); void commitMember(row, confirmButton.dataset.memberConfirm); }
-    return;
-  }
   const button = event.target.closest?.('[data-member-action]');
   if (!button || button.disabled) return;
-  if (button.dataset.memberAction === 'resume') {
-    const row = members.rows.find(item => item.email === button.dataset.memberEmail);
-    if (row) { cancelMemberConfirmation(); void commitMember(row, 'resume'); }
-    return;
-  }
-  members.confirm = `${button.dataset.memberEmail}:${button.dataset.memberAction}`;
+  const row = members.rows.find(item => item.email === button.dataset.memberEmail);
+  if (!row) return;
+  if (button.dataset.memberAction === 'resume') { cancelMemberConfirmation(); void commitMember(row, 'resume'); return; }
+  const key = `${row.email}:${button.dataset.memberAction}`;
+  if (members.confirm === key) { cancelMemberConfirmation(); void commitMember(row, button.dataset.memberAction); return; }
+  members.confirm = key;
 });
 document.addEventListener('click', event => {
   const key = members.confirm;
   if (!key) return;
-  const button = event.target.closest?.('[data-member-action], .admin-member-confirm, [data-member-confirm="add"]');
-  const buttonKey = button?.dataset.memberConfirm === 'add' ? 'add' : button?.dataset.memberAction ? `${button.dataset.memberEmail}:${button.dataset.memberAction}` : button?.dataset.memberConfirm ? `${button.dataset.memberEmail}:${button.dataset.memberConfirm}` : '';
+  const button = event.target.closest?.('[data-member-action], [data-member-confirm="add"]');
+  const buttonKey = button?.dataset.memberConfirm === 'add' ? 'add' : button?.dataset.memberAction ? `${button.dataset.memberEmail}:${button.dataset.memberAction}` : '';
   if (buttonKey === key) return;
   cancelMemberConfirmation();
 }, true);
