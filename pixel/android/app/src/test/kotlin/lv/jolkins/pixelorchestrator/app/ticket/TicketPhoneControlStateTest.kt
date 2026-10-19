@@ -18,6 +18,17 @@ class TicketPhoneControlStateTest {
     atMillis = capture + 20
   )
 
+  @Test fun readyUnactivatedSliderPassesPendingRecoveryAndOtherSurfacesDoNot() {
+    val ready = observation(100)
+    assertTrue(ticketRegisterCurrentCanPassPendingRecovery(TicketVisualActionTarget.REGISTER_CURRENT, ready))
+    assertFalse(ticketRegisterCurrentCanPassPendingRecovery(
+      TicketVisualActionTarget.REGISTER_CURRENT, ready.copy(sliderBounds = null)))
+    assertFalse(ticketRegisterCurrentCanPassPendingRecovery(
+      TicketVisualActionTarget.REGISTER_CURRENT, ready.copy(state = TicketVisualPhoneState.ACTIVATED_DETAIL)))
+    assertFalse(ticketRegisterCurrentCanPassPendingRecovery(TicketVisualActionTarget.OPEN_LATEST_AND_REGISTER, ready))
+    assertFalse(ticketRegisterCurrentCanPassPendingRecovery(TicketVisualActionTarget.REGISTER_CURRENT, null))
+  }
+
   @Test fun controlRegionUsesClassifierOutputDimensionsRatherThanItsLargerInputProbe() {
     val normalized = ticketPhoneControlBounds(TicketVisualProbeBounds(0, 168, 184, 196))!!
     assertEquals(0, normalized.leftBasisPoints)

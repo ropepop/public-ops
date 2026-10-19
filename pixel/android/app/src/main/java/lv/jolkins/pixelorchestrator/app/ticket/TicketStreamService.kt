@@ -2288,7 +2288,12 @@ class TicketStreamService : Service() {
       streamEpoch,
       frameSequence
     )?.let { return it }
-    if (loadTicketSelfRecovery().pending != null) {
+    if (loadTicketSelfRecovery().pending != null &&
+      !ticketRegisterCurrentCanPassPendingRecovery(
+        request.target,
+        phoneControlState.exactContext(request.expectedInteractionRevision, SystemClock.elapsedRealtime())
+      )
+    ) {
       return request.terminal("ticket_action_navigation_dispatch_uncertain", status = "needs_attention")
     }
     if (ticketActionV3Generation != generation) {
