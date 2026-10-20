@@ -98,6 +98,11 @@ try{
   cli(['call',name,'configure',account.conn.identity!.toHexString(),uploader.conn.identity!.toHexString(),JSON.stringify(issuer),JSON.stringify(audience)]);
   server=launch();
   await ready();
+  for(const adult of [false,'false',null,[],1,undefined]){
+    const denied=await json('/api/session','',{adult,language:'lv'});
+    assert.equal(denied.r.status,400,'Adult entry requires the literal boolean true');assert.equal(denied.v.error,'adults_only');
+    assert(!denied.r.headers.getSetCookie().length,'Rejected attestation must not create a guest session');
+  }
   const guest=await json('/api/session','',{adult:true,language:'lv'});current=sessionCookie(guest.r);const originalId=guest.v.profile.id;
   await json('/api/action',current,{type:'profile',name:'Account test',age:32,bio:'Preserve me',interests:[],language:'lv'});
   await json('/api/action',current,{type:'location',lat:56.961234,lng:24.123456,source:'city'});
