@@ -16,6 +16,11 @@ export function setLanguage(language) {
 // Latvian is the existing source copy; keep one shared dictionary for the viewer.
 const translations = {
   'Valoda': ['Language', 'Язык'],
+  'Nav norādīts': ['Not specified', 'Не указано'],
+  'Virzieni': ['Directions', 'Направления'],
+  'Vagoni': ['Carriages', 'Вагоны'],
+  'Kopsavilkuma skats': ['Summary view', 'Вид сводки'],
+  'Pārvaldīt reģistrēšanos': ['Manage check-in', 'Управление отметкой'],
   'Reģistrēšanās vilcienā': ['Train check-in', 'Отметка в поезде'],
   'Atsevišķi no ViVi biļetes reģistrācijas.': ['Separate from ViVi ticket registration.', 'Отдельно от регистрации билета ViVi.'],
   'Uz Rīgu': ['To Riga', 'В Ригу'],

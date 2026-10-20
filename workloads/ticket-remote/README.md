@@ -19,14 +19,28 @@ forty-minute active window and two-hour history window. Early check-out preserve
 the history deadline. Every accepted action advances the account revision, so a
 delayed action cannot overwrite a newer one. The existing scheduled policy
 boundary owns expiry, so pages do not poll.
-A passive 48px bar above the mobile menu replaces automatic opening notices in
-the current client. Its mirrored direction totals switch to all four carriage
-counts in each direction; separate plus controls preselect a direction in the
-existing dialog. Loading or disconnected counts show dashes, and writes wait for
-the connection. The existing lower menu entry stays in place. The server notice
-claim remains available for older clients. The v2 views include unknown details;
-older views hide partial groups and mark partial own reports as requiring a
-refresh. Older check-in and check-out writes require a page refresh.
+The 48px bar stays above the mobile menu without moving the stream or existing
+menu entries. A first tap on either mirrored direction area checks in with that
+direction and an unspecified carriage; the carriage grid is one target that
+checks in with both details unspecified. Later taps open management without
+renewing or changing the report. A separate disclosure and the existing lower
+menu entry open the same panel without checking in. Saving, confirmation and
+connection errors appear above the bar without automatically opening it.
+The nonmodal panel grows upward, at most 250px and within the visible viewport.
+Its content scrolls while renewal and check-out remain visible. Direction and
+optional carriage changes save immediately, one at a time; changing or clearing
+direction clears carriage in the same write. The header switches between
+Directions and Carriages, remembered until reload. Unknown direction has a
+separate badge; unknown carriage has a separate grid column. Exact accessible
+counts include these buckets, and each account contributes once. These are
+voluntary reports, not passenger counts or ViVi ticket registration.
+Closing, Escape and outside gestures dismiss only the panel. Pending or uncertain
+actions survive reopening, with an explicit retry retaining its original identity;
+newer account state is never overwritten by an old selection. Loading or
+disconnected counts show dashes and writes wait for the connection. The v2 views
+include unknown details; older views hide partial groups and mark partial own
+reports as requiring a refresh. Older check-in and check-out writes require a
+page refresh; the server notice claim remains available for older clients.
 
 Viewer rows and raw stream reports are private. `ticketremote_privileged_viewers`
 is restricted to current owners/admins and registered services; ordinary members
