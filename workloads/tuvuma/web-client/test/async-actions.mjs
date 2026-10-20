@@ -7,8 +7,8 @@ import ts from 'typescript';
 // No source assertions, production exports, browser state, or application data.
 const source = readFileSync(new URL('../src/app.ts', import.meta.url), 'utf8');
 const ast = ts.createSourceFile('app.ts', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
-const callbacks = ast.statements.filter(node => ts.isFunctionDeclaration(node) && ['upload', 'sendMessage', 'submitPlace'].includes(node.name?.text));
-assert.equal(callbacks.length, 3);
+const callbacks = ast.statements.filter(node => ts.isFunctionDeclaration(node) && ['upload', 'saveProfile', 'sendMessage', 'submitPlace'].includes(node.name?.text));
+assert.equal(callbacks.length, 4);
 const code = ts.transpileModule(callbacks.map(node => node.getText(ast)).join('\n'), { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
 const deferred = () => { let resolve; const promise = new Promise(done => { resolve = done; }); return { promise, resolve }; };
 const tick = () => new Promise(resolve => setImmediate(resolve));
@@ -23,6 +23,25 @@ function setup() {
   return { context, calls, input, form, s, converted, uploaded, sent, change() { context.locationSequence++; s.selected = 'recipient-B'; } };
 }
 const cases = {
+  async 'a saved profile returns to its profile pane'() {
+    const x = setup(); x.s.pane = 'edit';
+    const pending = x.context.saveProfile({ target: x.form, preventDefault() {} });
+    x.sent.resolve(true); await pending;
+    assert.deepEqual(x.calls.panes, ['profile']);
+  },
+  async 'leaving a profile form prevents a delayed save from navigating'() {
+    const x = setup(); x.s.pane = 'edit';
+    const pending = x.context.saveProfile({ target: x.form, preventDefault() {} });
+    x.s.pane = 'settings'; x.form.isConnected = false; x.context.locationSequence++;
+    x.sent.resolve(true); await pending;
+    assert.equal(x.calls.panes.length, 0);
+  },
+  async 'changing account prevents an earlier profile save from navigating'() {
+    const x = setup(); x.s.pane = 'edit';
+    const pending = x.context.saveProfile({ target: x.form, preventDefault() {} });
+    x.s.snap.me = { id: 'owner-B' }; x.sent.resolve(true); await pending;
+    assert.equal(x.calls.panes.length, 0);
+  },
   async 'private upload stays with the original chat'() {
     const x = setup(); const pending = x.context.upload({ target: x.input }, true);
     x.converted.resolve({}); await tick(); x.uploaded.resolve({ id: 'photo-1' }); await tick();

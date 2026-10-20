@@ -1,5 +1,6 @@
 export type Language = 'lv' | 'en' | 'ru';
 const words = {
+  suspendedProfiles: ['Apturētie profili', 'Suspended profiles', 'Приостановленные профили'],
   nearby: ['Tuvumā', 'Nearby', 'Рядом'], map: ['Karte', 'Map', 'Карта'], messages: ['Sarunas', 'Chats', 'Чаты'], places: ['Vietas', 'Places', 'Места'], gatherings: ['Satikšanās', 'Gatherings', 'Встречи'], profile: ['Mans profils', 'My profile', 'Мой профиль'], settings: ['Iestatījumi', 'Settings', 'Настройки'], moderation: ['Moderēšana', 'Moderation', 'Модерация'],
   subtitle: ['Tava vieta satikties.', 'Find your kind of nearby.', 'Твои люди рядом.'], latvia: ['LATVIJA', 'LATVIA', 'ЛАТВИЯ'], tagline: ['Vīriešiem, kuriem patīk vīrieši.', 'For men who are into men.', 'Для мужчин, которым нравятся мужчины.'],
   welcome: ['Satiekamies tuvumā.', 'Let’s meet nearby.', 'Давай встретимся рядом.'], welcomeText: ['Atklāj cilvēkus, vietas un satikšanās Latvijā. Sāc anonīmi, savā tempā.', 'Discover people, places and gatherings in Latvia. Start anonymously, at your own pace.', 'Находи людей, места и встречи в Латвии. Начни анонимно, в своём ритме.'],
