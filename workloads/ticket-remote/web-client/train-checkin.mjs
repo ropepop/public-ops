@@ -21,17 +21,13 @@ export function mountTrainCheckin(mount, getClient) {
   const ownSummary = () => active() ? `${label(view.own.direction)} · ${carriageLabel(view.own.carriage)} · ${t('Atlikušas {n} min.', { n: Math.max(0, Math.ceil((Number(view.own.activeUntilMs) - view.now) / 60000)) })}` : '';
   const locked = () => !view.ready || view.busy || view.uncertain || view.conflict;
   const syncDetails = () => { view.direction = active() ? view.own.direction : ''; view.carriage = active() ? view.own.carriage : 0; };
-  function placePanel(reveal = false) {
-    if (!view.open) return;
+  function revealPanel() {
     const viewport = window.visualViewport, top = viewport?.offsetTop || 0, height = viewport?.height || innerHeight;
-    const desired = Math.min(250, Math.max(0, height - 64));
-    let bounds = bar.getBoundingClientRect();
-    if (reveal && (bounds.top < top + desired + 8 || bounds.bottom > top + height - 8)) {
-      // Scroll only on explicit opening; absolute overlays never move the menu.
-      window.scrollBy({ top: bounds.top - top - desired - 8, behavior: 'instant' });
-      bounds = bar.getBoundingClientRect();
+    const bounds = panel.getBoundingClientRect();
+    if (bounds.top < top + 8 || bounds.bottom > top + height - 8) {
+      // Reveal the natural panel; short screens use ordinary page scrolling.
+      window.scrollBy({ top: bounds.top - top - 8, behavior: 'instant' });
     }
-    panel.style.maxHeight = `${Math.max(0, Math.min(250, bounds.top - top - 8))}px`;
   }
   function open(event) {
     if (!view.open) opener = event?.currentTarget || document.activeElement;
@@ -40,8 +36,7 @@ export function mountTrainCheckin(mount, getClient) {
     view.open = true;
     queueMicrotask(() => {
       if (!view.open) return;
-      placePanel(!wasOpen);
-      if (!wasOpen) panel.querySelector('h2').focus({ preventScroll: true });
+      if (!wasOpen) { revealPanel(); panel.querySelector('h2').focus({ preventScroll: true }); }
     });
   }
   function close(restoreFocus = true) {
@@ -153,10 +148,6 @@ export function mountTrainCheckin(mount, getClient) {
   });
   document.addEventListener('pointercancel', () => { outsidePointer = null; });
   document.addEventListener('keydown', event => { if (view.open && event.key === 'Escape') close(); });
-  window.addEventListener('scroll', () => placePanel(), { passive: true });
-  window.addEventListener('resize', () => placePanel());
-  window.visualViewport?.addEventListener('resize', () => placePanel());
-  window.visualViewport?.addEventListener('scroll', () => placePanel());
   document.documentElement.dataset.ticketCheckinUi = 'arrow';
   return {
     update(state, ready, clock) {

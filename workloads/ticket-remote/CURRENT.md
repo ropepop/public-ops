@@ -46,13 +46,13 @@ it is not part of ordinary development checks.
 
 - The 48px mobile train check-in bar stays above the menu. First direction taps
   check in with that direction and an unspecified carriage; the grid starts with
-  both details unknown. Later taps open one nonmodal upward panel for immediate detail edits,
-  explicit renewal and check-out. The panel is capped at 250px with scrolling
-  content and visible actions; existing stream and menu document positions stay
-  fixed. Source fixtures cover 320/390px, a short viewport and all three languages.
-  Deployed signed-in checks at 320/390px confirmed partial check-ins, immediate
-  edits, explicit renewal, check-out, reload persistence and unchanged menu
-  positions. The stream stayed fresh. Physical handset touch remains unverified.
+  both details unknown. Later taps open one nonmodal upward panel for immediate
+  detail edits, explicit renewal and check-out. The panel now expands to its full
+  content height without internal scrolling or controls hidden under its heading.
+  Only unusually short screens need ordinary page scrolling. Existing stream and
+  menu document positions stay fixed. Source fixtures cover 320/390px, a short
+  viewport and all three languages. The full-height change still needs deployed
+  signed-in and physical handset acceptance.
 - Authenticated members share the phone stream. The browser has no direct phone
   access or arbitrary input. Exact control-code digits and frozen results are
   requester-private; the shared picture may still show code or account actions.

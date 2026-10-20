@@ -26,8 +26,9 @@ checks in with both details unspecified. Later taps open management without
 renewing or changing the report. A separate disclosure and the existing lower
 menu entry open the same panel without checking in. Saving, confirmation and
 connection errors appear above the bar without automatically opening it.
-The nonmodal panel grows upward, at most 250px and within the visible viewport.
-Its content scrolls while renewal and check-out remain visible. Direction and
+The nonmodal panel grows upward to its full content height, with all choices
+and actions shown together and no internal scrolling. Opening reveals the panel;
+only unusually short screens need ordinary page scrolling. Direction and
 optional carriage changes save immediately, one at a time; changing or clearing
 direction clears carriage in the same write. The header switches between
 Directions and Carriages, remembered until reload. Unknown direction has a

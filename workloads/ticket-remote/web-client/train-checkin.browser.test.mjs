@@ -29,13 +29,16 @@ function probe() {
       const p = panel.getBoundingClientRect(), b = bar.getBoundingClientRect(), viewport = visualViewport;
       check(b.height === 48 && Math.abs(b.bottom - document.querySelector('.panel').getBoundingClientRect().top) <= 1, name + ' bar remains 48px with existing border overlap');
       check(sameLayout(), name + ' preserves existing document coordinates');
-      check(p.height <= 250 && p.top >= (viewport?.offsetTop || 0) + 7 && Math.abs(p.bottom - b.top) < 1, name + ' panel grows upward within visible space');
+      check(Math.abs(p.bottom - b.top) < 1 && p.top + scrollY >= 0, name + ' natural panel grows upward within reachable document space');
       check(panel.scrollWidth <= panel.clientWidth && document.documentElement.scrollWidth <= innerWidth, name + ' has no horizontal overflow');
-      const footer = panel.querySelector('.checkin-actions').getBoundingClientRect();
-      check(footer.bottom <= p.bottom && footer.top >= p.top && [...panel.querySelectorAll('.checkin-actions button')].filter(node => node.checkVisibility()).every(node => node.getBoundingClientRect().height >= 44), name + ' action row stays visible with 44px targets');
-      const content = panel.querySelector('.checkin-content'); content.scrollTop = content.scrollHeight;
-      check(Math.abs(panel.querySelector('.checkin-actions').getBoundingClientRect().top - footer.top) < 1, name + ' scrolling content does not move actions');
-      content.scrollTop = 0;
+      const content = panel.querySelector('.checkin-content'), c = content.getBoundingClientRect();
+      check(content.scrollHeight <= content.clientHeight + 1 && panel.scrollHeight <= panel.clientHeight + 1, name + ' all content fits without an internal scroll area');
+      content.scrollTop = content.scrollHeight;
+      check(content.scrollTop === 0, name + ' details cannot scroll behind the heading');
+      const header = panel.querySelector('.checkin-heading').getBoundingClientRect(), footer = panel.querySelector('.checkin-actions').getBoundingClientRect();
+      check(header.bottom <= c.top + 1 && c.bottom <= footer.top + 1 && footer.bottom <= p.bottom && [...panel.querySelectorAll('fieldset label')].every(node => { const r=node.getBoundingClientRect(); return r.top >= c.top && r.bottom <= c.bottom; }), name + ' direction and carriage controls never overlap heading or actions');
+      check([...panel.querySelectorAll('.checkin-actions button')].filter(node => node.checkVisibility()).every(node => node.getBoundingClientRect().height >= 44), name + ' action buttons retain 44px targets');
+      check(p.height + 16 > (viewport?.height || innerHeight) || (p.top >= (viewport?.offsetTop || 0) + 7 && p.bottom <= (viewport?.offsetTop || 0) + (viewport?.height || innerHeight) - 7), name + ' whole panel is visible when it fits the viewport');
     };
     const pointer = (type, target) => target.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 1, button: 0 }));
     fixture.update(); await pause();
@@ -86,7 +89,7 @@ function probe() {
     disclosure.click(); await pause();
     fixture.hold = true; select('checkinDirection','towards_riga'); await pause();
     const held = fixture.pending, heldAction = fixture.actions.at(-1), heldCount = fixture.actions.length;
-    check([...panel.querySelectorAll('fieldset')].every(field=>field.disabled) && action('renew').disabled && action('checkout').disabled, 'pending autosave disables details and pinned actions');
+    check([...panel.querySelectorAll('fieldset')].every(field=>field.disabled) && action('renew').disabled && action('checkout').disabled, 'pending autosave disables details and actions');
     close(); await pause(); toggle.click(); await pause();
     check(fixture.actions.length === heldCount && selected('checkinDirection') === 'towards_riga' && action('renew').disabled, 'close and lower-entry reopen preserve pending identity and details');
     close(); await pause(); const hiddenFocus = document.activeElement; held.resolve(); await pause();
@@ -191,7 +194,7 @@ async function startFixture() {
     })); fixture.update=()=>island.update(fixture.state,fixture.ready,fixture.now);`, resolveDir: new URL('.', import.meta.url).pathname }, bundle: true, write: false, format: 'iife' });
   const server = createServer((req, res) => {
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
-    res.end(`<!doctype html><html lang="lv"><meta name="viewport" content="width=device-width,initial-scale=1"><style>${style}${pageStyle}</style><body class="details-visible" style="padding-bottom:900px"><div id="screen" style="position:relative;height:220px;width:100%;background:#000"></div><aside class="panel" style="min-height:0;margin-top:48px"><div id="identity" class="identity"><span>Ticket</span><div id="viewerLanguageMount"></div></div><div id="trainCheckinMount"><button type="button" class="checkin-toggle"><span>Reģistrēšanās vilcienā</span><small>Atsevišķi no ViVi biļetes reģistrācijas.</small><span class="checkin-chevron" aria-hidden="true">›</span></button></div>${actions}</aside><input id="outsideInput" aria-label="Outside input"><script>${bundle.outputFiles[0].text}</script>${req.url.includes('probe') ? `<script>(${probe})();</script>` : `<script>(${preview})();</script>`}</body></html>`);
+    res.end(`<!doctype html><html lang="lv"><meta name="viewport" content="width=device-width,initial-scale=1"><style>${style}${pageStyle}</style><body class="details-visible" style="padding-bottom:900px"><div id="screen" style="position:relative;height:100vh;width:100%;background:#000"></div><aside class="panel" style="min-height:0;margin-top:100vh"><div id="identity" class="identity"><span>Ticket</span><div id="viewerLanguageMount"></div></div><div id="trainCheckinMount"><button type="button" class="checkin-toggle"><span>Reģistrēšanās vilcienā</span><small>Atsevišķi no ViVi biļetes reģistrācijas.</small><span class="checkin-chevron" aria-hidden="true">›</span></button></div>${actions}</aside><input id="outsideInput" aria-label="Outside input"><script>${bundle.outputFiles[0].text}</script>${req.url.includes('probe') ? `<script>(${probe})();</script>` : `<script>(${preview})();</script>`}</body></html>`);
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   return { url: `http://127.0.0.1:${server.address().port}`, close: () => new Promise(resolve => server.close(resolve)) };
