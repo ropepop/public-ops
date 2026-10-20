@@ -13,22 +13,24 @@ public origin and provider cap before reporting current availability.
   NIC.lv retains registration; Cloudflare Free owns authoritative DNS and
   traffic protection. HTTPS, the path/query-preserving `www` redirect and
   DNSSEC validation passed. Public NIC WHOIS hides both natural-person contacts.
-- Active application release: `tuvuma-auth-report-20261020`, clean source
-  `3a985657bdd2dfda23eca74405aef7e5e33747cc`. Authentication requires an exact
+- Active application release: `tuvuma-review-client-20261020`, clean source
+  `6be9b1f3ca3da9c7051a4791a01242abd7d6a792`. Authentication requires an exact
   string issuer and only the configured audience, in either string or
   singleton-array form, at the callback and database account-claim boundaries.
-  Delayed report submission preserves newer navigation. The full source gate,
-  independent authentication fixture and standard deployment checks passed;
-  fresh provider sign-in and browser acceptance remain in progress.
-- Preceding application release: `tuvuma-privacy-moderation-20261020`, clean source
-  `617d74004ea6808f3648010d3b964b484435cfba`. The matching database update
-  preserved all tables and data. Blocked consent cannot restore private-photo
+  All October 20 database updates preserved tables and retained data.
+  Blocked consent cannot restore private-photo
   access; moderators cannot suspend themselves and can restore suspended
-  profiles after resolving reports. Profile ages match the advertised 18–99
-  range, and delayed profile saves preserve newer navigation. The full source
-  gate and standard deployment checks passed; fresh multi-user/browser
-  acceptance is in progress. The following sign-in and broad journey evidence
-  remains the October 18 baseline. Fresh email sign-in recovered the
+  profiles after resolving reports. The review queue and approval action both
+  require a viewable owner. Profile ages match the advertised 18–99 range.
+  Delayed profile/report saves preserve newer navigation; exhausted history
+  stops offering earlier pages. Confirmed unsent private uploads are removed
+  only before a send attempt and while the original account remains active;
+  uncertain sends are never deleted. Error notices follow the selected language
+  and distinguish public/private photo limits and the UTC daily reset.
+- Full source gates and independent authentication, integration and client
+  checks passed, as did standard deployment validation. Fresh provider sign-in
+  and broad browser acceptance remain in progress. The following sign-in and
+  broad journey evidence is the October 18 baseline: fresh email sign-in recovered the
   existing linked moderator account on the permanent origin. LV/EN/RU phone
   and desktop layouts, live media authorization, consent/revocation, blocking,
   messages, stream reconnection and fixture cleanup passed; dated evidence

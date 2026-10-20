@@ -6,6 +6,39 @@ This table preserves measured outcomes, including failures. Passing a source che
 
 ## Current proof and targets
 
+### Dzimumakts photo review and client failure states — October 20
+
+Clean source `6be9b1f3ca3da9c7051a4791a01242abd7d6a792` was deployed as
+`tuvuma-review-client-20261020`, with source hash
+`1d0472dc51a5a02e2188cb4fcd8c7277ecee7fe5b3f1c9c96a7c7b20ea298ea8`.
+Its app-only standard deployment passed in 31.093 seconds with a 551,880-byte
+archive, preserving Ticket and the dedicated tunnel. The provider's enabled
+40,000-TeV account limit was freshly checked. Before the retained-data database
+publication, the duplicate message timestamp aggregate was zero; the provider
+reported an empty migration plan under `--delete-data=never`.
+
+Negative controls reproduced inaccessible photos remaining in the moderation
+queue, exhausted history continuing to offer empty pages, silent unsent private
+uploads and error text staying in the previous language. The review queue now
+omits unviewable owners, and direct approval is denied until the owner becomes
+viewable; rejection and existing private access restrictions are preserved.
+Confirmed uploads canceled before a send attempt are deleted only through the
+same account. Lost send acknowledgements never trigger deletion, and uncertain
+cleanup is described as unconfirmed rather than claiming a definite outcome.
+
+The full Tuvuma gate passed. Independent integration checked blocked/suspended
+review and recovery, the private 30-photo cap and rejected 31st upload, a seeded
+old UTC-day counter resetting through the real upload reducer, the same-day
+20-MiB cap, and durable listing/attendance/report deletion. Independent client
+checks passed history and localized error rendering plus 20 async scenarios;
+an added account-switch deletion safeguard assertion also passed. Quota and
+counter seeds existed only in disposable loopback databases. Fresh browser
+acceptance of this release remains in progress.
+
+The private host mirror audit found only expected release-record drift; guarded
+pull and re-audit were clean. Only reviewed release metadata was copied into the
+tracked mirror, preserving the pre-existing edited local tunnel token.
+
 ### Dzimumakts authentication and report navigation — October 20
 
 Clean source `3a985657bdd2dfda23eca74405aef7e5e33747cc` was deployed as
