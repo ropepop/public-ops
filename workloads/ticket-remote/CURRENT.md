@@ -51,8 +51,10 @@ it is not part of ordinary development checks.
   content height without internal scrolling or controls hidden under its heading.
   Only unusually short screens need ordinary page scrolling. Existing stream and
   menu document positions stay fixed. Source fixtures cover 320/390px, a short
-  viewport and all three languages. The full-height change still needs deployed
-  signed-in and physical handset acceptance.
+  viewport and all three languages. Deployed signed-in checks at 320/390px and
+  320x360 confirmed the complete form without internal scrolling, unchanged menu
+  positions and a fresh stream. The active form and checkout passed too.
+  Physical handset touch remains unverified.
 - Authenticated members share the phone stream. The browser has no direct phone
   access or arbitrary input. Exact control-code digits and frozen results are
   requester-private; the shared picture may still show code or account actions.
