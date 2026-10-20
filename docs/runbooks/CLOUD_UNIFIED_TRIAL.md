@@ -6,6 +6,40 @@ This table preserves measured outcomes, including failures. Passing a source che
 
 ## Current proof and targets
 
+### Dzimumakts strict action booleans — October 20
+
+Database-only source `9141abf9442cb1dc6f9eb09f9ac0d4f17b1ea2ef` was published
+to `tuvuma-preview` with module SHA256
+`b1c15229f8861d46ddf60749e0cc82d45332468562a0e31100a40d474b6c1d21`.
+Fresh provider proof confirmed the enabled 40,000-TeV account cap. The duplicate
+message timestamp aggregate was zero immediately before `--delete-data=never`
+publication, whose migration plan was empty. Selected counts matched before and
+after: 12 profiles, 15 messages, 3 media, 4 listings and 0 edges; configured
+issuer/audience also matched. These are whole-database aggregates, not counts
+of task-owned fixtures.
+
+Negative controls reproduced malformed `enabled` values creating consent,
+favorites, blocks, suspensions and attendance; malformed `approved` values
+changed photo review. The canonical regression failed on consent returning 200
+instead of 400. The shared guard now rejects supplied string, null, array and
+numeric flags before actor updates. Local integration verifies unchanged
+durable state after rejection, valid true/false behavior and the existing
+omitted-field defaults. Adult entry already required literal true; added tests
+prove invalid or missing attestation creates no session.
+
+The full Tuvuma gate and independent integration/auth owners passed with the
+exact current deployed server bytes (SHA256
+`139070058994eff0ada1fe597975d2fa5ffe24af38619f37cfb63ee3598440b7`).
+The app producer's documented inputs were unchanged from `092fb689`; its native
+component-input helper does not support Tuvuma, so exact producer paths and
+deployed binary bytes supplied the comparison. The application remains
+`tuvuma-keyboard-focus-20261020`, without restart. Ticket, the tunnel and host
+configuration were untouched, and public health confirmed database readiness.
+The controlled live synthetic check then passed: string `enabled:"false"`
+returned 400 `invalid_payload` without granting private-photo access. Literal
+true granted access and literal false revoked it; the final recipient read was
+404 while the owner retained 200, restoring the fixture's baseline state.
+
 ### Dzimumakts nested-pane keyboard focus — October 20
 
 Clean source `092fb689e996efe46e530aed4c68c5496caca0ca` was deployed as
@@ -22,8 +56,9 @@ after an opener disappeared. All three cases passed after the repair. The full
 Tuvuma gate and independent client review passed. In Brave on the local preview
 using the copied deployed client bundle, Tab cycled through Close, Favorite,
 Chat, Report and Block back to Close. Enter opened Chat; Escape returned focus
-to the live Chats navigation control instead of the document. This is local
-browser proof; the authenticated public-origin repeat remains pending.
+to the live Chats navigation control instead of the document. The separate
+authenticated public-origin repeat also passed, with the same owned moderator
+identity before and after and no message, consent or location changes.
 Private-mirror guarded pull and re-audit were clean after expected release-record
 drift, with the original edited local tunnel token preserved.
 

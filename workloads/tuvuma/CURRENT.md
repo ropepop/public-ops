@@ -29,6 +29,13 @@ public origin and provider cap before reporting current availability.
   and distinguish public/private photo limits and the UTC daily reset.
   Nested panes preserve their original keyboard opener; closing restores that
   live control or a navigation fallback without taking focus from an outside control.
+- Database module source: `9141abf9442cb1dc6f9eb09f9ac0d4f17b1ea2ef`, artifact
+  SHA256 `b1c15229f8861d46ddf60749e0cc82d45332468562a0e31100a40d474b6c1d21`.
+  Supplied `enabled` and `approved` flags must be booleans; malformed values
+  cannot grant consent, suspend profiles, join gatherings or change photo review.
+  Existing omitted-field defaults and literal true/false behavior remain valid.
+  This database-only update preserved the unchanged keyboard-focus application;
+  its producer inputs and server bytes match the deployed release.
 - Full source gates and independent authentication, integration and client
   checks passed, as did standard deployment validation. Fresh provider sign-in
   and broad browser acceptance remain in progress. The following sign-in and
