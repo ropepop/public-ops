@@ -13,8 +13,8 @@ public origin and provider cap before reporting current availability.
   NIC.lv retains registration; Cloudflare Free owns authoritative DNS and
   traffic protection. HTTPS, the path/query-preserving `www` redirect and
   DNSSEC validation passed. Public NIC WHOIS hides both natural-person contacts.
-- Active application release: `tuvuma-review-client-20261020`, clean source
-  `6be9b1f3ca3da9c7051a4791a01242abd7d6a792`. Authentication requires an exact
+- Active application release: `tuvuma-keyboard-focus-20261020`, clean source
+  `092fb689e996efe46e530aed4c68c5496caca0ca`. Authentication requires an exact
   string issuer and only the configured audience, in either string or
   singleton-array form, at the callback and database account-claim boundaries.
   All October 20 database updates preserved tables and retained data.
@@ -27,6 +27,8 @@ public origin and provider cap before reporting current availability.
   only before a send attempt and while the original account remains active;
   uncertain sends are never deleted. Error notices follow the selected language
   and distinguish public/private photo limits and the UTC daily reset.
+  Nested panes preserve their original keyboard opener; closing restores that
+  live control or a navigation fallback without taking focus from an outside control.
 - Full source gates and independent authentication, integration and client
   checks passed, as did standard deployment validation. Fresh provider sign-in
   and broad browser acceptance remain in progress. The following sign-in and

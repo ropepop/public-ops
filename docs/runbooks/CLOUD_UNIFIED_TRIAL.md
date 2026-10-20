@@ -6,6 +6,27 @@ This table preserves measured outcomes, including failures. Passing a source che
 
 ## Current proof and targets
 
+### Dzimumakts nested-pane keyboard focus — October 20
+
+Clean source `092fb689e996efe46e530aed4c68c5496caca0ca` was deployed as
+`tuvuma-keyboard-focus-20261020`, with source hash
+`f1ec0d8a668e8bedcf9909dc32577d4eb1b9deae6dc464a33095ecf77b668e7b`.
+The app-only standard deployment passed in 28.647 seconds with a 552,000-byte
+archive. No database publication was required; Ticket, the dedicated tunnel
+and retained fixtures were preserved. Fresh browser proof confirmed the saved
+40,000-TeV account limit remains enabled.
+
+The existing client owner reproduced loss of the original opener during nested
+pane changes, stealing focus from another outside control, and no fallback
+after an opener disappeared. All three cases passed after the repair. The full
+Tuvuma gate and independent client review passed. In Brave on the local preview
+using the copied deployed client bundle, Tab cycled through Close, Favorite,
+Chat, Report and Block back to Close. Enter opened Chat; Escape returned focus
+to the live Chats navigation control instead of the document. This is local
+browser proof; the authenticated public-origin repeat remains pending.
+Private-mirror guarded pull and re-audit were clean after expected release-record
+drift, with the original edited local tunnel token preserved.
+
 ### Dzimumakts photo review and client failure states — October 20
 
 Clean source `6be9b1f3ca3da9c7051a4791a01242abd7d6a792` was deployed as
