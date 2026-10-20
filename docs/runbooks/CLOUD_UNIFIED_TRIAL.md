@@ -1,10 +1,36 @@
-# Cloud acceptance and timings - October 15–18, 2026
+# Cloud acceptance and timings - October 15–20, 2026
 
 All durations are seconds. The current migration targets **the fastest practical development and deployment from Mac, Codex Cloud and Cursor Cloud**, with network time reported separately. The requested Mac/cloud comparison remains **parity within ±10% for equivalent work**; out-of-range or unproved comparisons remain open. Comparisons require the same operation and consumed public inputs, comparable cache conditions, and equivalent whole-command clock boundaries. Existing single observations remain single observations; retained medians remain historical medians. No new five-run requirement or 0.90 multiplier applies.
 
 This table preserves measured outcomes, including failures. Passing a source check, generating an artifact, delivering it, verifying the running service, and observing the phone are separate results. Nested phases overlap whole-command clocks and must not be added into a fabricated journey total. Model scheduling/thinking is excluded except where explicitly stated. The active machine now generates artifacts; the server receives and runs them.
 
 ## Current proof and targets
+
+### Dzimumakts four-hour QA closeout — October 20
+
+The [user-readable report](../../workloads/tuvuma/QA_2026-10-20.md) consolidates
+the sanitized coverage matrix and live receipt, fourteen deployed fix groups,
+evidence levels and remaining gaps. The fresh window began at 12:43:39 UTC.
+Final API checkpoint 12 passed after the 16:43:41 clock read and before the
+16:43:52 read, establishing at least 4h00m02s without inventing an exact event
+second. Brave confirmed the four-hour observer message once and cleared unread
+only after opening its thread. The earlier preparatory window is not counted.
+
+Live cleanup was verified at 16:52 UTC: all four owned accounts/sessions ended,
+temporary location/listings disappeared, stale listing actions returned 404,
+peer history and media disappeared, and moderator rows were clear. Local
+preview/database/controller data and artifact copies were removed, including
+the contained unnamed failed-attempt DB. Original user tabs, sessions, unrelated
+services and the edited ignored token were preserved. One blank fresh-login
+handoff remains intentionally open; no email was submitted or magic-link/code
+challenge reached, so fresh sign-in is not a pass. Public guest-upload and
+interruption/history UI gaps are explicitly separated from local/API proof.
+The temporary evidence root and private report draft were subsequently removed,
+with absence confirmed by 16:59:58 UTC; the sanitized repository report is retained.
+
+The website remains `tuvuma-keyboard-focus-20261020` from `092fb689`; the final
+database source is `9141abf9`, artifact `b1c15229…`. This closeout changes only
+documentation and requires no runtime restart or new deployment.
 
 ### Dzimumakts strict action booleans — October 20
 

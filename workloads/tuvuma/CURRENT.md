@@ -36,20 +36,16 @@ public origin and provider cap before reporting current availability.
   Existing omitted-field defaults and literal true/false behavior remain valid.
   This database-only update preserved the unchanged keyboard-focus application;
   its producer inputs and server bytes match the deployed release.
-- Full source gates and independent authentication, integration and client
-  checks passed, as did standard deployment validation. Fresh provider sign-in
-  and broad browser acceptance remain in progress. The following sign-in and
-  broad journey evidence is the October 18 baseline: fresh email sign-in recovered the
-  existing linked moderator account on the permanent origin. LV/EN/RU phone
-  and desktop layouts, live media authorization, consent/revocation, blocking,
-  messages, stream reconnection and fixture cleanup passed; dated evidence
-  belongs in the deployment ledger.
-- Final browser acceptance also passed actual live invitation arrival, a reply
-  sent in Brave and received by its disposable peer, private-photo denial and
-  complete fixture cleanup. A build-only guard fixes ArrowJS 1.0.6 running queued
-  watchers after screen teardown; its lifecycle regression and the full Tuvumā
-  gate passed. The final build's pane changes and sign-out/recovery produced no
-  browser warnings or errors.
+- The [October 20 four-hour QA report](QA_2026-10-20.md) records fourteen fixed
+  groups, source/independent checks, live saved-state and Brave proof, and verified
+  cleanup of all four test accounts. The final API check establishes at least
+  4h00m02s after the 12:43:39 UTC start; its completion was bounded by the
+  16:43:41 and 16:43:52 clock reads. Fresh email sign-in still needs the account
+  owner's human step. Public-origin guest upload/interruption and multi-page
+  history remain separate UI gaps; local counterparts are not public proof.
+- The build-only ArrowJS 1.0.6 queued-watcher guard and its lifecycle regression
+  remain in place. Dated deployment, rollback and acceptance details belong in
+  the [ledger](../../docs/runbooks/CLOUD_UNIFIED_TRIAL.md).
 - Application: TypeScript with locked Sharp and SpacetimeDB dependencies.
   The development machine builds browser/server assets with Node26.9.0 and
   installs the locked Linux x64/glibc production dependencies. The server
@@ -77,10 +73,10 @@ past, daylight-saving-gap and over-90-day values. Map changes outside the
 selected database snapshot may wait for the existing 60-second or focus refresh.
 
 Desktop/phone viewport checks do not establish physical iPhone GPS accuracy,
-Safari permission or keyboard behavior. Automatic location reached the browser
-permission request but did not prove acquisition. Browser file selection was
-blocked by extension file access; storage/thumbnail checks do not close that
-UI gap. Keep these limits explicit until the corresponding acceptance succeeds.
+Safari permission or keyboard behavior. No real GPS coordinates were granted or
+read during the October 20 run; only the temporary local origin's request was
+denied. Local guest file selection/upload and pending-photo display passed, but
+do not close the public-origin guest upload gap. Keep these boundaries explicit.
 
 ## Operations
 
