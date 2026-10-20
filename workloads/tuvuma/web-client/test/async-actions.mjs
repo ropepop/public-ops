@@ -85,7 +85,7 @@ const cases = {
     x.converted.resolve({}); await tick(); x.s.snap.me = { id: 'owner-B' }; x.uploaded.resolve({ id: 'photo-1' }); x.sent.resolve(true); await pending;
     assert.equal(x.calls.messages.length, 0); assert.equal(x.calls.uploads.length, 1, 'A changed account must not be used to delete the original upload');
   },
-  async 'a failed cleanup explains the retained unsent photo'() {
+  async 'an unconfirmed cleanup asks the owner to check the photo library'() {
     const x = setup(); x.calls.cleanupFailure = new Error('offline');
     const pending = x.context.upload({ target: x.input }, true);
     x.converted.resolve({}); await tick(); x.change(); x.uploaded.resolve({ id: 'photo-1' }); await pending;
