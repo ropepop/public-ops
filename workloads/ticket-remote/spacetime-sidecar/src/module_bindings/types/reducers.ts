@@ -31,6 +31,7 @@ import TicketremoteMemberActivateTicketButtonV2Reducer from "../ticketremote_mem
 import TicketremoteMemberAppendSafeOperationalLogReducer from "../ticketremote_member_append_safe_operational_log_reducer";
 import TicketremoteMemberCheckInReducer from "../ticketremote_member_check_in_reducer";
 import TicketremoteMemberCheckOutReducer from "../ticketremote_member_check_out_reducer";
+import TicketremoteMemberCheckinActionV2Reducer from "../ticketremote_member_checkin_action_v_2_reducer";
 import TicketremoteMemberClaimCheckinNoticeReducer from "../ticketremote_member_claim_checkin_notice_reducer";
 import TicketremoteMemberClaimTicketSliderReducer from "../ticketremote_member_claim_ticket_slider_reducer";
 import TicketremoteMemberClaimTicketSliderV2Reducer from "../ticketremote_member_claim_ticket_slider_v_2_reducer";
@@ -117,6 +118,7 @@ export type TicketremoteMemberActivateTicketButtonV2Params = __Infer<typeof Tick
 export type TicketremoteMemberAppendSafeOperationalLogParams = __Infer<typeof TicketremoteMemberAppendSafeOperationalLogReducer>;
 export type TicketremoteMemberCheckInParams = __Infer<typeof TicketremoteMemberCheckInReducer>;
 export type TicketremoteMemberCheckOutParams = __Infer<typeof TicketremoteMemberCheckOutReducer>;
+export type TicketremoteMemberCheckinActionV2Params = __Infer<typeof TicketremoteMemberCheckinActionV2Reducer>;
 export type TicketremoteMemberClaimCheckinNoticeParams = __Infer<typeof TicketremoteMemberClaimCheckinNoticeReducer>;
 export type TicketremoteMemberClaimTicketSliderParams = __Infer<typeof TicketremoteMemberClaimTicketSliderReducer>;
 export type TicketremoteMemberClaimTicketSliderV2Params = __Infer<typeof TicketremoteMemberClaimTicketSliderV2Reducer>;

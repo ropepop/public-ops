@@ -13,14 +13,20 @@ The service checks Ticket membership and relays the phone stream to signed-in br
 The voluntary check-in above ticket actions is independent of ViVi registration.
 Spacetime stores each account's latest direction and carriage for two hours,
 marks it inactive after forty minutes, and provides anonymous grouped summaries.
-Replacing a report resets its times; early check-out retains only its historical
-status. The existing scheduled policy boundary owns expiry, so pages do not poll.
+A report may omit its direction and carriage, or specify a direction without a
+carriage. Changing details preserves its times; explicit renewal starts a fresh
+forty-minute active window and two-hour history window. Early check-out preserves
+the history deadline. Every accepted action advances the account revision, so a
+delayed action cannot overwrite a newer one. The existing scheduled policy
+boundary owns expiry, so pages do not poll.
 A passive 48px bar above the mobile menu replaces automatic opening notices in
 the current client. Its mirrored direction totals switch to all four carriage
 counts in each direction; separate plus controls preselect a direction in the
 existing dialog. Loading or disconnected counts show dashes, and writes wait for
 the connection. The existing lower menu entry stays in place. The server notice
-claim remains available for older clients.
+claim remains available for older clients. The v2 views include unknown details;
+older views hide partial groups and mark partial own reports as requiring a
+refresh. Older check-in and check-out writes require a page refresh.
 
 Viewer rows and raw stream reports are private. `ticketremote_privileged_viewers`
 is restricted to current owners/admins and registered services; ordinary members

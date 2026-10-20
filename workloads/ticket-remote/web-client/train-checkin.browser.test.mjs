@@ -115,7 +115,7 @@ function probe() {
     const initialTime = dialog.querySelector('time').dateTime;
     fixture.state.checkinGroups = fixture.state.checkinGroups.map((row, i) => i === 0 ? {...row,latestAtMs:fixture.now} : row); fixture.update(); await pause();
     check(dialog.querySelector('time').dateTime !== initialTime && dialog.querySelector('.checkin-count-number').textContent === '125', 'renewal changes latest time without count');
-    button('Change or renew').click(); await pause();
+    button('Change check-in').click(); await pause();
     fixture.conflict = true; save(); await pause();
     check(dialog.querySelector('[role=alert]').textContent.includes('another device') && dialog.querySelector('button[type=submit]').disabled, 'cross-device conflict blocks stale submission and explains reopening');
     fixture.conflict = false; close(); await pause(); info.click(); await pause();
@@ -129,8 +129,8 @@ function probe() {
     check(!dialog.open && document.activeElement === hiddenFocus, 'hidden save completion never reopens or moves focus');
     fixture.state.checkin = {...fixture.state.checkin,revision:pendingId,carriage:2}; fixture.update(); await pause();
     plus[0].click(); await pause();
-    check(!dialog.querySelector('.checkin-success').hidden && dialog.querySelector('.checkin-success').textContent.includes('40 minutes'), 'next opening shows hidden save outcome before a new direction');
-    button('Change or renew').click(); await pause();
+    check(!dialog.querySelector('.checkin-success').hidden && dialog.querySelector('.checkin-success').textContent.includes('details updated'), 'next opening shows hidden detail update without claiming renewal');
+    button('Change check-in').click(); await pause();
     check(!dialog.querySelector('form').hidden && dialog.querySelector('input[name=checkinDirection]:checked').value === 'away_from_riga' && dialog.querySelector('input[name=checkinCarriage]:checked').value === '2', 'acknowledged hidden save allows normal change with current selection');
     select('checkinCarriage', 1); await pause(); save(); await pause();
     const uncertainId = fixture.submissions.at(-1)[0]; fixture.pending.reject(Error('offline')); await pause(); close(); await pause(); plus[0].click(); await pause();
@@ -160,7 +160,7 @@ function probe() {
     button('Try again').click(); await pause();
     check(fixture.checkouts.slice(-2).join() === 'checkout-retry,checkout-retry', 'checkout retry retains expected revision');
     const expiredCheckout = fixture.pending;
-    fixture.state.checkin = {...fixture.state.checkin,status:'expired',activeUntilMs:fixture.now}; fixture.update(); await pause(); expiredCheckout.resolve(); await pause();
+    fixture.state.checkin = {...fixture.state.checkin,revision:fixture.actions.at(-1).id,status:'expired',activeUntilMs:fixture.now}; fixture.update(); await pause(); expiredCheckout.resolve(); await pause();
     check(dialog.textContent.includes('Your check-in is no longer active.') && !dialog.textContent.includes('You’re checked out.'), 'expiry reconciles checkout without falsely reporting a leave');
     close(); await pause(); plus[0].click(); await pause(); select('checkinCarriage', 1); await pause(); fixture.hold = 'save'; save(); await pause();
     const expiredSave = fixture.pending, expiredId = fixture.submissions.at(-1)[0];
@@ -177,6 +177,36 @@ function probe() {
     check(!dialog.querySelector('form').hidden, 'inactive carriage-view check-in opens form');
     fixture.ready = false; fixture.update(); await pause(); select('checkinDirection', 'towards_riga'); select('checkinCarriage', 1); await pause();
     check(button('Confirm check-in').disabled, 'offline submission disabled');
+    close(); await pause();
+    fixture.ready=true; fixture.hold=''; fixture.state.checkin={id:'self',revision:'partial',direction:'',carriage:0,status:'active',activeUntilMs:fixture.now+1800000};
+    fixture.state.checkinGroups=[{id:'unknown',direction:'',carriage:0,status:'active',count:2,latestAtMs:fixture.now},{id:'direction-only',direction:'towards_riga',carriage:0,status:'active',count:3,latestAtMs:fixture.now}];
+    fixture.update(); toggle.click(); await pause();
+    check(dialog.querySelectorAll('.checkin-group').length===2 && dialog.textContent.includes('Direction unknown') && dialog.textContent.includes('Carriage unknown') && !dialog.textContent.includes('Carriage 0'), 'partial reports have truthful group and own labels');
+    button('Change check-in').click(); await pause();
+    check(button('Confirm check-in').disabled, 'compatibility creation and details form still requires complete selection');
+    button('Back').click(); await pause(); fixture.lag=true;
+    const previousGroups=fixture.state.checkinGroups; button('Renew for 40 minutes').click(); await pause();
+    const renewal=fixture.actions.at(-1);
+    check(renewal.operation==='renew' && renewal.direction==='' && renewal.carriage===0 && dialog.querySelector('.checkin-renew').disabled && fixture.state.checkinGroups===previousGroups, 'renew uses canonical fields and receipt alone does not release write fence or change counts');
+    close(); await pause(); toggle.click(); await pause();
+    const actionCount=fixture.actions.length; button('Check out').click(); await pause();
+    check(fixture.actions.length===actionCount, 'reopening after receipt cannot write against stale own state');
+    fixture.state.checkin={...fixture.state.checkin,revision:renewal.id}; fixture.update(); await pause();
+    check(!dialog.querySelector('.checkin-renew').disabled && !dialog.querySelector('.checkin-success').textContent.includes('Carriage 0'), 'matching subscribed revision releases write fence with truthful partial success');
+    fixture.lag=false; fixture.rejection='checkin_inactive';
+    button('Renew for 40 minutes').click(); await pause();
+    check(dialog.textContent.includes('Your check-in is no longer active.') && button('Check in') && !button('Try again'), 'server expiry rejection ends pending renewal and permits fresh check-in');
+    const rejectedRenewal=fixture.actions.at(-1);
+    check(!button('Check in').disabled, 'fresh check-in is enabled after confirmed expiry');
+    fixture.rejection=''; button('Check in').click(); await pause(); select('checkinDirection','towards_riga'); select('checkinCarriage',1); await pause(); save(); await pause();
+    check(fixture.actions.at(-1).operation==='check_in' && fixture.actions.at(-1).id!==rejectedRenewal.id, 'expiry recovery submits a new check-in with a fresh request identity');
+    fixture.state.checkin={...fixture.state.checkin,revision:'partial-again',direction:'',carriage:0,status:'active'}; fixture.update(); await pause();
+    button('Change check-in').click(); await pause(); select('checkinDirection','towards_riga'); select('checkinCarriage',1); await pause();
+    fixture.rejection='checkin_invalid_selection'; save(); await pause();
+    check(!carriageField.disabled && !button('Try again'), 'deterministic selection rejection releases form rather than locking a transport retry');
+    fixture.rejection=''; button('Back').click(); await pause();
+    fixture.lag=false; button('Check out').click(); await pause();
+    check(fixture.actions.at(-1).operation==='check_out' && fixture.state.checkin.status==='checked_out', 'compatibility client can check out unknown details');
     close(); await pause();
     for (const language of ['lv','en','ru']) {
       await lang(language);
@@ -210,7 +240,19 @@ async function startFixture() {
     mountLanguage(document.querySelector('#viewerLanguageMount')); translatePage(); document.addEventListener('ticket:language', () => translatePage()); window.setLanguage=setLanguage;
     const fixture = window.fixture = { now:Date.now(), ready:true, claims:[], submissions:[], checkouts:[], state:{checkin:{id:'self',revision:''},checkinGroups:[]}, baseline:Object.fromEntries(['screen','identity','trainCheckinMount','activateTicket'].map(id=>{const rect=document.getElementById(id).getBoundingClientRect();return [id,{top:rect.top,height:rect.height}]})) }; document.querySelector('#trainCheckinMount').replaceChildren();
     const island=mountTrainCheckin(document.querySelector('#trainCheckinMount'),()=>({
-      claimCheckinNotice:async id=>{fixture.claims.push(id)}, checkIn:async (...args)=>{fixture.submissions.push(args); if(fixture.conflict) throw Error('checkin_changed'); if(fixture.fail) throw Error('offline'); if(fixture.hold==='save') await new Promise((resolve,reject)=>{fixture.pending={resolve,reject}});},checkOut:async id=>{fixture.checkouts.push(id); if(fixture.hold==='checkout') await new Promise((resolve,reject)=>{fixture.pending={resolve,reject}});}
+      claimCheckinNotice:async id=>{fixture.claims.push(id)}, checkinAction:async (id,revision,operation,direction,carriage)=>{
+        fixture.actions ||= []; fixture.actions.push({id,revision,operation,direction,carriage});
+        const checkout = operation === 'check_out';
+        if(checkout) fixture.checkouts.push(revision); else fixture.submissions.push([id,revision,direction,carriage]);
+        if(fixture.rejection) throw Error(fixture.rejection); if(fixture.conflict) throw Error('checkin_changed'); if(fixture.fail) throw Error('offline');
+        if(fixture.hold===(checkout?'checkout':'save')) await new Promise((resolve,reject)=>{fixture.pending={resolve,reject}});
+        if(!fixture.lag && fixture.state.checkin.revision===revision){
+          const own=fixture.state.checkin;
+          fixture.state.checkin={...own,revision:id,direction:checkout||operation==='renew'?own.direction:direction,carriage:checkout||operation==='renew'?own.carriage:carriage,status:checkout?'checked_out':'active',activeUntilMs:operation==='check_in'||operation==='renew'?fixture.now+2400000:own.activeUntilMs};
+          fixture.update();
+        }
+      }
+
     })); fixture.update=()=>island.update(fixture.state,fixture.ready,fixture.now);`, resolveDir: new URL('.', import.meta.url).pathname }, bundle: true, write: false, format: 'iife' });
   const server = createServer((req, res) => {
     res.setHeader('Content-Type', 'text/html; charset=utf-8');

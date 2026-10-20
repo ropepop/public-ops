@@ -59,6 +59,7 @@ import TicketremoteMemberActivateTicketButtonV2Reducer from "./ticketremote_memb
 import TicketremoteMemberAppendSafeOperationalLogReducer from "./ticketremote_member_append_safe_operational_log_reducer";
 import TicketremoteMemberCheckInReducer from "./ticketremote_member_check_in_reducer";
 import TicketremoteMemberCheckOutReducer from "./ticketremote_member_check_out_reducer";
+import TicketremoteMemberCheckinActionV2Reducer from "./ticketremote_member_checkin_action_v_2_reducer";
 import TicketremoteMemberClaimCheckinNoticeReducer from "./ticketremote_member_claim_checkin_notice_reducer";
 import TicketremoteMemberClaimTicketSliderReducer from "./ticketremote_member_claim_ticket_slider_reducer";
 import TicketremoteMemberClaimTicketSliderV2Reducer from "./ticketremote_member_claim_ticket_slider_v_2_reducer";
@@ -129,7 +130,9 @@ import TicketremoteControlCodeFastStateRow from "./ticketremote_control_code_fas
 import TicketremoteControlCodeRequestRow from "./ticketremote_control_code_request_table";
 import TicketremoteLatencyLinkV1Row from "./ticketremote_latency_link_v_1_table";
 import TicketremoteMemberCheckinViewRow from "./ticketremote_member_checkin_view_table";
+import TicketremoteMemberCheckinGroupsV2ViewRow from "./ticketremote_member_checkin_groups_v_2_view_table";
 import TicketremoteMemberCheckinGroupsViewRow from "./ticketremote_member_checkin_groups_view_table";
+import TicketremoteMemberCheckinV2ViewRow from "./ticketremote_member_checkin_v_2_view_table";
 import TicketremoteMemberHdrBoostStateRow from "./ticketremote_member_hdr_boost_state_table";
 import TicketremoteMemberHdrEngineStateRow from "./ticketremote_member_hdr_engine_state_table";
 import TicketremoteMemberHdrStateRow from "./ticketremote_member_hdr_state_table";
@@ -583,6 +586,20 @@ const tablesSchema = __schema({
     constraints: [
     ],
   }, TicketremoteMemberCheckinGroupsViewRow),
+  ticketremote_member_checkin_groups_v2_view: __table({
+    name: 'ticketremote_member_checkin_groups_v2',
+    indexes: [
+    ],
+    constraints: [
+    ],
+  }, TicketremoteMemberCheckinGroupsV2ViewRow),
+  ticketremote_member_checkin_v2_view: __table({
+    name: 'ticketremote_member_checkin_v2',
+    indexes: [
+    ],
+    constraints: [
+    ],
+  }, TicketremoteMemberCheckinV2ViewRow),
   ticketremote_member_limits_view: __table({
     name: 'ticketremote_member_limits',
     indexes: [
@@ -787,6 +804,7 @@ const reducersSchema = __reducers(
   __reducerSchema("ticketremote_member_append_safe_operational_log", TicketremoteMemberAppendSafeOperationalLogReducer),
   __reducerSchema("ticketremote_member_check_in", TicketremoteMemberCheckInReducer),
   __reducerSchema("ticketremote_member_check_out", TicketremoteMemberCheckOutReducer),
+  __reducerSchema("ticketremote_member_checkin_action_v2", TicketremoteMemberCheckinActionV2Reducer),
   __reducerSchema("ticketremote_member_claim_checkin_notice", TicketremoteMemberClaimCheckinNoticeReducer),
   __reducerSchema("ticketremote_member_claim_ticket_slider", TicketremoteMemberClaimTicketSliderReducer),
   __reducerSchema("ticketremote_member_claim_ticket_slider_v2", TicketremoteMemberClaimTicketSliderV2Reducer),

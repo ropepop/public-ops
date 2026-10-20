@@ -12,5 +12,9 @@ import {
 
 export default {
   ticketId: __t.string(),
+  requestId: __t.string(),
   expectedRevision: __t.string(),
+  operation: __t.string(),
+  direction: __t.string(),
+  carriage: __t.u8(),
 };

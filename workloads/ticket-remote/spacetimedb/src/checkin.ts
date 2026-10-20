@@ -13,27 +13,41 @@ function storeAccount(ctx:Context,row:TicketremoteTrainCheckinAccount){
   const table=ctx.db.ticketremote_train_checkin_account;
   if(table.id.find(row.id))table.id.update(row);else table.insert(row);
 }
-export const ticketremote_member_check_in=db.reducer({ticketId:t.string(),requestId:t.string(),expectedRevision:t.string(),direction:t.string(),carriage:t.u8()},(ctx,args)=>{
-  const {ticketId,requestId,expectedRevision,direction,carriage}=args;
-  if(!['towards_riga','away_from_riga'].includes(direction)||carriage<1||carriage>4)throw new SenderError('checkin_invalid_selection');
-  if(!validIdentifier(requestId))throw new SenderError('checkin_invalid_request');
+export const ticketremote_member_checkin_action_v2=db.reducer({ticketId:t.string(),requestId:t.string(),expectedRevision:t.string(),operation:t.string(),direction:t.string(),carriage:t.u8()},(ctx,args)=>{
+  const {ticketId,requestId,expectedRevision,operation,direction,carriage}=args;
   const ticket=cleanTicket(ticketId),email=viewerActor(ctx,ticket),id=memberId(ticket,email),state=account(ctx,id);
+  if(!validIdentifier(requestId))throw new SenderError('checkin_invalid_request');
+  if(!['check_in','update','renew','check_out'].includes(operation))throw new SenderError('checkin_invalid_operation');
+  if(operation==='check_in'||operation==='update'){
+    if(!['','towards_riga','away_from_riga'].includes(direction)||carriage>4||(!direction&&carriage!==0))throw new SenderError('checkin_invalid_selection');
+  }else if(direction!==''||carriage!==0)throw new SenderError('checkin_invalid_selection');
   if(state.revision===requestId)return;
   if(state.revision!==expectedRevision)throw new SenderError('checkin_changed');
-  const clock=ctx.timestamp.microsSinceUnixEpoch/1000n;
+  const clock=ctx.timestamp.microsSinceUnixEpoch/1000n,table=ctx.db.ticketremote_train_checkin,previous=table.id.find(id);
+  const active=previous?.status==='active'&&previous.activeUntilMs>clock;
+  if(operation==='check_in'&&active)throw new SenderError('checkin_already_active');
+  if((operation==='update'||operation==='renew')&&!active)throw new SenderError('checkin_inactive');
   state.revision=requestId;storeAccount(ctx,state);
-  const table=ctx.db.ticketremote_train_checkin,row={id,ticketId:ticket,email,requestId,direction,carriage,checkedInAtMs:clock,activeUntilMs:clock+ACTIVE_MS,historyUntilMs:clock+HISTORY_MS,status:'active'};
-  if(table.id.find(id))table.id.update(row);else table.insert(row);
-  replacePolicyTimer(ctx,ticket,'checkin',email,clock+ACTIVE_MS,now(ctx));
-});
-export const ticketremote_member_check_out=db.reducer({ticketId:t.string(),expectedRevision:t.string()},(ctx,{ticketId,expectedRevision})=>{
-  const ticket=cleanTicket(ticketId),email=viewerActor(ctx,ticket),id=memberId(ticket,email);
-  if(account(ctx,id).revision!==expectedRevision)throw new SenderError('checkin_changed');
-  const table=ctx.db.ticketremote_train_checkin,row=table.id.find(id);
-  if(row?.status==='active'){
-    row.status='checked_out';table.id.update(row);
-    replacePolicyTimer(ctx,ticket,'checkin',email,row.historyUntilMs,now(ctx));
+  if(operation==='check_out'){
+    if(previous){
+      if(previous.historyUntilMs<=clock)table.id.delete(id);
+      else{previous.requestId=requestId;previous.status='checked_out';table.id.update(previous);}
+      replacePolicyTimer(ctx,ticket,'checkin',email,previous.historyUntilMs,now(ctx));
+    }
+    return;
   }
+  const row=operation==='check_in'?{id,ticketId:ticket,email,requestId,direction,carriage,checkedInAtMs:clock,activeUntilMs:clock+ACTIVE_MS,historyUntilMs:clock+HISTORY_MS,status:'active'}:previous!;
+  row.requestId=requestId;
+  if(operation==='update'){row.direction=direction;row.carriage=carriage;}
+  if(operation==='renew'){row.checkedInAtMs=clock;row.activeUntilMs=clock+ACTIVE_MS;row.historyUntilMs=clock+HISTORY_MS;}
+  if(previous)table.id.update(row);else table.insert(row);
+  replacePolicyTimer(ctx,ticket,'checkin',email,row.activeUntilMs,now(ctx));
+});
+export const ticketremote_member_check_in=db.reducer({ticketId:t.string(),requestId:t.string(),expectedRevision:t.string(),direction:t.string(),carriage:t.u8()},(ctx,{ticketId})=>{
+  viewerActor(ctx,cleanTicket(ticketId));throw new SenderError('checkin_refresh_required');
+});
+export const ticketremote_member_check_out=db.reducer({ticketId:t.string(),expectedRevision:t.string()},(ctx,{ticketId})=>{
+  viewerActor(ctx,cleanTicket(ticketId));throw new SenderError('checkin_refresh_required');
 });
 export const ticketremote_member_claim_checkin_notice=db.reducer({ticketId:t.string(),pageId:t.string()},(ctx,{ticketId,pageId})=>{
   if(!validIdentifier(pageId))throw new SenderError('checkin_invalid_request');

@@ -35,8 +35,7 @@ import {
 
 // Import all reducer arg schemas
 import TicketremoteAdminScheduleTicketActionV3Reducer from "./ticketremote_admin_schedule_ticket_action_v_3_reducer";
-import TicketremoteMemberCheckInReducer from "./ticketremote_member_check_in_reducer";
-import TicketremoteMemberCheckOutReducer from "./ticketremote_member_check_out_reducer";
+import TicketremoteMemberCheckinActionV2Reducer from "./ticketremote_member_checkin_action_v_2_reducer";
 import TicketremoteMemberClaimCheckinNoticeReducer from "./ticketremote_member_claim_checkin_notice_reducer";
 import TicketremoteMemberCloseControlCodeReducer from "./ticketremote_member_close_control_code_reducer";
 import TicketremoteMemberCommandReducer from "./ticketremote_member_command_reducer";
@@ -56,8 +55,8 @@ import TicketremoteOwnerSetHdrDisplayBoostReducer from "./ticketremote_owner_set
 
 // Import all table schema definitions
 import TicketremoteControlCodeRequestRow from "./ticketremote_control_code_request_table";
-import TicketremoteMemberCheckinViewRow from "./ticketremote_member_checkin_view_table";
-import TicketremoteMemberCheckinGroupsViewRow from "./ticketremote_member_checkin_groups_view_table";
+import TicketremoteMemberCheckinGroupsV2ViewRow from "./ticketremote_member_checkin_groups_v_2_view_table";
+import TicketremoteMemberCheckinV2ViewRow from "./ticketremote_member_checkin_v_2_view_table";
 import TicketremoteMemberHdrBoostStateRow from "./ticketremote_member_hdr_boost_state_table";
 import TicketremoteMemberHdrStateRow from "./ticketremote_member_hdr_state_table";
 import TicketremoteMemberLimitsViewRow from "./ticketremote_member_limits_view_table";
@@ -258,20 +257,20 @@ const tablesSchema = __schema({
       { name: 'ticketremote_vivi_reauth_attempt_id_key', constraint: 'unique', columns: ['id'] },
     ],
   }, TicketremoteViviReauthAttemptRow),
-  ticketremote_member_checkin__view: __table({
-    name: 'ticketremote_member_checkin',
+  ticketremote_member_checkin_groups_v2_view: __table({
+    name: 'ticketremote_member_checkin_groups_v2',
     indexes: [
     ],
     constraints: [
     ],
-  }, TicketremoteMemberCheckinViewRow),
-  ticketremote_member_checkin_groups_view: __table({
-    name: 'ticketremote_member_checkin_groups',
+  }, TicketremoteMemberCheckinGroupsV2ViewRow),
+  ticketremote_member_checkin_v2_view: __table({
+    name: 'ticketremote_member_checkin_v2',
     indexes: [
     ],
     constraints: [
     ],
-  }, TicketremoteMemberCheckinGroupsViewRow),
+  }, TicketremoteMemberCheckinV2ViewRow),
   ticketremote_member_limits_view: __table({
     name: 'ticketremote_member_limits',
     indexes: [
@@ -333,8 +332,7 @@ const tablesSchema = __schema({
 /** The schema information for all reducers in this module. This is defined the same way as the reducers would have been defined in the server, except the body of the reducer is omitted in code generation. */
 const reducersSchema = __reducers(
   __reducerSchema("ticketremote_admin_schedule_ticket_action_v3", TicketremoteAdminScheduleTicketActionV3Reducer),
-  __reducerSchema("ticketremote_member_check_in", TicketremoteMemberCheckInReducer),
-  __reducerSchema("ticketremote_member_check_out", TicketremoteMemberCheckOutReducer),
+  __reducerSchema("ticketremote_member_checkin_action_v2", TicketremoteMemberCheckinActionV2Reducer),
   __reducerSchema("ticketremote_member_claim_checkin_notice", TicketremoteMemberClaimCheckinNoticeReducer),
   __reducerSchema("ticketremote_member_close_control_code", TicketremoteMemberCloseControlCodeReducer),
   __reducerSchema("ticketremote_member_command", TicketremoteMemberCommandReducer),

@@ -37,8 +37,14 @@ export const TicketremoteControlCodeRequest = __t.object("TicketremoteControlCod
 });
 export type TicketremoteControlCodeRequest = __Infer<typeof TicketremoteControlCodeRequest>;
 
+export const TicketremoteMemberCheckinGroupsV2View = __t.object("TicketremoteMemberCheckinGroupsV2View", {});
+export type TicketremoteMemberCheckinGroupsV2View = __Infer<typeof TicketremoteMemberCheckinGroupsV2View>;
+
 export const TicketremoteMemberCheckinGroupsView = __t.object("TicketremoteMemberCheckinGroupsView", {});
 export type TicketremoteMemberCheckinGroupsView = __Infer<typeof TicketremoteMemberCheckinGroupsView>;
+
+export const TicketremoteMemberCheckinV2View = __t.object("TicketremoteMemberCheckinV2View", {});
+export type TicketremoteMemberCheckinV2View = __Infer<typeof TicketremoteMemberCheckinV2View>;
 
 export const TicketremoteMemberCheckinView = __t.object("TicketremoteMemberCheckinView", {});
 export type TicketremoteMemberCheckinView = __Infer<typeof TicketremoteMemberCheckinView>;

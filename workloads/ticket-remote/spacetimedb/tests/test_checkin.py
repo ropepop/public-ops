@@ -20,7 +20,7 @@ FIXTURE = r'''
 import {clientEmail,upsertMemberIdentity} from './auth';
 import {memberId} from './primitives';
 import {upsertDesiredState} from './stream';
-import {expireCheckin,ticketremote_member_claim_checkin_notice} from './checkin';
+import {expireCheckin,ticketremote_member_claim_checkin_notice,ticketremote_member_checkin_action_v2} from './checkin';
 import {admitLimitEvent,refreshLimits} from './limits';
 
 const fixtureAssert=(ok:boolean)=>{if(!ok)throw Error('fixture_assert');};
@@ -76,6 +76,25 @@ export const fixture_limit_policy=db.reducer({bypass:t.bool()},(ctx,{bypass})=>{
     fixtureAssert(events.length===(bypass?6:kind==='registration'?1:5));
   }
 });
+export const fixture_action_timing=db.reducer({operation:t.string(),requestId:t.string()},(ctx,{operation,requestId})=>{
+  const id=memberId('fixture',clientEmail(ctx,'fixture')),before=ctx.db.ticketremote_train_checkin.id.find(id)!;
+  ticketremote_member_checkin_action_v2(ctx,{ticketId:'fixture',requestId,expectedRevision:before.requestId,operation,direction:operation==='update'?'away_from_riga':'',carriage:0});
+  const after=ctx.db.ticketremote_train_checkin.id.find(id)!;
+  if(operation==='update')fixtureAssert(after.checkedInAtMs===before.checkedInAtMs&&after.activeUntilMs===before.activeUntilMs&&after.historyUntilMs===before.historyUntilMs);
+  else if(operation==='renew'){
+    const clock=ctx.timestamp.microsSinceUnixEpoch/1000n;
+    fixtureAssert(after.direction===before.direction&&after.carriage===before.carriage&&after.checkedInAtMs===clock&&after.activeUntilMs===clock+2400000n&&after.historyUntilMs===clock+7200000n);
+  }else fixtureAssert(after.historyUntilMs===before.historyUntilMs&&after.checkedInAtMs===before.checkedInAtMs&&after.activeUntilMs===before.activeUntilMs);
+  fixtureAssert(after.requestId===requestId&&ctx.db.ticketremote_train_checkin_account.id.find(id)!.revision===requestId);
+});
+export const fixture_overdue_checkout=db.reducer(ctx=>{
+  const id=memberId('fixture',clientEmail(ctx,'fixture')),table=ctx.db.ticketremote_train_checkin,row=table.id.find(id)!;
+  row.activeUntilMs=ctx.timestamp.microsSinceUnixEpoch/1000n-4800001n;
+  row.historyUntilMs=ctx.timestamp.microsSinceUnixEpoch/1000n-1n;table.id.update(row);
+  ticketremote_member_checkin_action_v2(ctx,{ticketId:'fixture',requestId:'overdue-out',expectedRevision:row.requestId,operation:'check_out',direction:'',carriage:0});
+  fixtureAssert(!table.id.find(id)&&ctx.db.ticketremote_train_checkin_account.id.find(id)!.revision==='overdue-out');
+  fixtureAssert(Array.from(ctx.db.ticketremote_policy_boundary_timer.ticketSubject.filter(['fixture','checkin',clientEmail(ctx,'fixture')])).length===0);
+});
 export const fixture_no_phone_actions=db.reducer(ctx=>{
   fixtureAssert(Array.from(ctx.db.ticketremote_stream_command.iter()).length===0);
   fixtureAssert(Array.from(ctx.db.ticketremote_ticket_action_v3.iter()).length===0);
@@ -102,7 +121,7 @@ def main():
         reports = module / 'src/phone_reports.ts'
         reports.write_text(reports.read_text() + FIXTURE)
         index = module / 'src/index.ts'
-        index.write_text(index.read_text() + "\nexport {fixture_member,fixture_seed,fixture_age,fixture_notice_due,fixture_age_assert,fixture_notice_boundary,fixture_limit_policy,fixture_no_phone_actions} from './phone_reports';\n")
+        index.write_text(index.read_text() + "\nexport {fixture_member,fixture_seed,fixture_age,fixture_notice_due,fixture_age_assert,fixture_notice_boundary,fixture_limit_policy,fixture_action_timing,fixture_overdue_checkout,fixture_no_phone_actions} from './phone_reports';\n")
         def build(source, name):
             HELPERS['run']([*cli, 'build', '--module-path', str(source)], cwd=directory)
             output = directory / name
@@ -152,6 +171,7 @@ def main():
                         return json.loads(body) if body else None
                 def identity(): return http('/v1/identity')['token']
                 def call(token, name, *values):
+                    if callable(name): return name(token, *values)
                     return http('/v1/database/checkin-fixture/call/' + name, json.dumps(values).encode(), token)
                 def sql(token, table):
                     return http('/v1/database/checkin-fixture/sql', ('SELECT * FROM ' + table).encode(), token)[0]['rows']
@@ -161,7 +181,15 @@ def main():
                         if reason: assert reason in error.read().decode()
                         return
                     raise AssertionError('unexpected authorized operation')
-                def own(token): return sql(token, 'ticketremote_member_checkin')[0]
+                def own(token): return sql(token, 'ticketremote_member_checkin_v2')[0]
+                def action(token, request, revision, operation, direction='', carriage=0):
+                    return call(token, 'ticketremote_member_checkin_action_v2', 'fixture', request, revision, operation, direction, carriage)
+                def save(token, ticket, request, revision, direction, carriage):
+                    current = own(token) if sql(token, 'ticketremote_member_checkin_v2') else None
+                    operation = 'update' if current and current[6] == 'active' else 'check_in'
+                    return action(token, request, revision, operation, direction, carriage)
+                def checkout(token, ticket, revision):
+                    return action(token, revision + '-out', revision, 'check_out')
                 def wave(*actions):
                     start = threading.Barrier(len(actions))
                     def run(action):
@@ -193,7 +221,7 @@ def main():
                 assert len(sql(alice, 'ticketremote_member_stream_state')[0]) == 5
                 assert sql(outsider, 'ticketremote_member_checkin_groups') == []
                 print('PASS data-preserving privacy cutover and role-filtered views', flush=True)
-                checkin = 'ticketremote_member_check_in'
+                checkin = save
                 claim = 'ticketremote_member_claim_checkin_notice'
                 call(alice, checkin, 'fixture', 'a1', '', 'towards_riga', 2)
                 first = own(alice)
@@ -206,7 +234,7 @@ def main():
                 call(bob, claim, 'fixture', 'bob-device-two')
                 assert own(bob)[7] == 'bob-page'
                 rejects(lambda: call(outsider, checkin, 'fixture', 'bad', '', 'towards_riga', 1))
-                for direction, carriage in [('towards_riga', 0), ('towards_riga', 5), ('invalid', 1)]:
+                for direction, carriage in [('', 1), ('towards_riga', 5), ('invalid', 1)]:
                     rejects(lambda: call(alice, checkin, 'fixture', 'bad', 'a1', direction, carriage), 'checkin_invalid_selection')
                 for request in ('', 'x' * 81, 'contains space', 'contains@sign'):
                     rejects(lambda: call(alice, checkin, 'fixture', request, 'a1', 'towards_riga', 1), 'checkin_invalid_request')
@@ -216,13 +244,13 @@ def main():
                 call(alice, checkin, 'fixture', 'a2', 'a1', 'away_from_riga', 4)
                 rejects(lambda: call(alice, checkin, 'fixture', 'a1', '', 'towards_riga', 2))
                 assert len(sql(bob, 'ticketremote_member_checkin_groups')) == 1
-                call(alice, 'ticketremote_member_check_out', 'fixture', 'a2')
-                call(alice, 'ticketremote_member_check_out', 'fixture', 'a2')
+                call(alice, checkout, 'fixture', 'a2')
+                call(alice, checkout, 'fixture', 'a2')
                 assert own(alice)[6] == 'checked_out'
                 call(admin, claim, 'fixture', 'no-active')
                 assert own(admin)[7] == ''
                 print('PASS replacement, stale delivery rejection and early check-out history', flush=True)
-                call(alice, checkin, 'fixture', 'a3', 'a2', 'towards_riga', 1)
+                call(alice, checkin, 'fixture', 'a3', 'a2-out', 'towards_riga', 1)
                 call(admin, 'fixture_age', 'user@example.invalid', 40 * 60000 - 1500)
                 deadline = time.monotonic() + 8
                 while own(alice)[6] != 'expired':
@@ -235,7 +263,7 @@ def main():
                     assert time.monotonic() < deadline, '120-minute timer failed'
                     time.sleep(.15)
                 assert own(alice)[1] == 'a3' and own(alice)[6] == ''
-                call(alice, checkin, 'fixture', 'a3', 'a2', 'towards_riga', 1)
+                call(alice, checkin, 'fixture', 'a3', 'a2-out', 'towards_riga', 1)
                 assert sql(bob, 'ticketremote_member_checkin_groups') == []
                 print('PASS scheduled expiry and purge without page activity; expired retries stay inert', flush=True)
                 call(alice, checkin, 'fixture', 'a4', 'a3', 'towards_riga', 3)
@@ -261,7 +289,7 @@ def main():
                 wave(
                     lambda: call(alice, checkin, 'fixture', 'a5', 'a4', 'away_from_riga', 4),
                     lambda: call(bob, checkin, 'fixture', 'b2', 'b1', 'away_from_riga', 3),
-                    lambda: call(admin, 'ticketremote_member_check_out', 'fixture', 'c1'))
+                    lambda: call(admin, checkout, 'fixture', 'c1'))
                 assert {(row[1], row[2], row[3], row[4]) for row in sql(bob, 'ticketremote_member_checkin_groups')} == {
                     ('away_from_riga', 4, 'active', 1), ('away_from_riga', 3, 'active', 1),
                     ('towards_riga', 2, 'checked_out', 1)}
@@ -275,7 +303,7 @@ def main():
                         return False
                 assert sorted(wave(lambda: competing_replace('a6-one'), lambda: competing_replace('a6-two'))) == [False, True]
                 revision = own(alice)[1]
-                rejects(lambda: call(alice, 'ticketremote_member_check_out', 'fixture', 'a5'))
+                rejects(lambda: call(alice, checkout, 'fixture', 'a5'))
                 for direction in ('towards_riga', 'away_from_riga'):
                     for carriage in range(1, 5):
                         request = f'choice-{direction}-{carriage}'
@@ -309,7 +337,7 @@ def main():
                 call(admin, 'fixture_member', 'user@example.invalid', 'member', True)
                 for table in ('privileged_viewers', 'service_stream_desired_state', 'privileged_relay_report', 'service_phone_current_report'):
                     assert sql(admin, 'ticketremote_' + table) == []
-                call(admin, checkin, 'fixture', 'c2', 'c1', 'towards_riga', 4)
+                call(admin, checkin, 'fixture', 'c2', 'c1-out', 'towards_riga', 4)
                 assert own(admin)[1] == 'c2'
                 call(alice, 'fixture_member', 'user@example.invalid', 'member', False)
                 assert sql(alice, 'ticketremote_member_checkin') == []
@@ -318,6 +346,51 @@ def main():
                 call(bob, 'fixture_member', 'user@example.invalid', 'member', False)
                 assert {(row[1], row[2], row[3], row[4]) for row in sql(admin, 'ticketremote_member_checkin_groups')} == {
                     ('towards_riga', 4, 'active', 1)}
+                rejects(lambda: call(admin, 'ticketremote_member_check_in', 'fixture', 'legacy', 'c2', 'towards_riga', 1), 'checkin_refresh_required')
+                rejects(lambda: call(admin, 'ticketremote_member_check_out', 'fixture', 'c2'), 'checkin_refresh_required')
+                rejects(lambda: action(admin, 'active-again', 'c2', 'check_in'), 'checkin_already_active')
+                for operation in ('renew', 'check_out'):
+                    rejects(lambda: action(admin, 'noncanonical', 'c2', operation, 'towards_riga', 1), 'checkin_invalid_selection')
+                rejects(lambda: action(admin, 'bad-operation', 'c2', 'invalid'), 'checkin_invalid_operation')
+                action(admin, 'partial-both', 'c2', 'update')
+                assert own(admin)[1:4] == ['partial-both', '', 0]
+                assert sql(admin, 'ticketremote_member_checkin')[0][6] == 'refresh_required'
+                assert sql(admin, 'ticketremote_member_checkin_groups') == []
+                assert sql(admin, 'ticketremote_member_checkin_groups_v2')[0][1:5] == ['', 0, 'active', 1]
+                call(admin, 'fixture_action_timing', 'update', 'partial-direction')
+                assert own(admin)[2:4] == ['away_from_riga', 0]
+                call(admin, 'fixture_age', 'user@example.invalid', 60000)
+                call(admin, 'fixture_action_timing', 'renew', 'partial-renew')
+                renewed = own(admin)
+                action(admin, 'partial-renew', 'partial-direction', 'renew')
+                assert own(admin) == renewed
+                rejects(lambda: action(admin, 'stale-update', 'partial-direction', 'update'), 'checkin_changed')
+                call(admin, 'fixture_action_timing', 'check_out', 'partial-out')
+                assert own(admin)[1:4] == ['partial-out', 'away_from_riga', 0] and own(admin)[6] == 'checked_out'
+                rejects(lambda: action(admin, 'stale-renew', 'partial-renew', 'renew'), 'checkin_changed')
+                for operation in ('update', 'renew'):
+                    rejects(lambda: action(admin, 'inactive-' + operation, 'partial-out', operation), 'checkin_inactive')
+                action(admin, 'inactive-out', 'partial-out', 'check_out')
+                assert own(admin)[1] == 'inactive-out'
+                call(admin, 'fixture_age', 'user@example.invalid', 7200000)
+                action(admin, 'absent-out', 'inactive-out', 'check_out')
+                assert own(admin)[1] == 'absent-out' and own(admin)[6] == ''
+                action(admin, 'new-partial', 'absent-out', 'check_in')
+                assert own(admin)[2:4] == ['', 0]
+                def checkout_race(operation):
+                    try:
+                        action(admin, 'race-' + operation, 'new-partial', operation)
+                        return True
+                    except urllib.error.HTTPError as error:
+                        assert 'checkin_changed' in error.read().decode()
+                        return False
+                assert sorted(wave(lambda: checkout_race('check_out'), lambda: checkout_race('renew'))) == [False, True]
+                assert '@' not in json.dumps(sql(admin, 'ticketremote_member_checkin_v2') + sql(admin, 'ticketremote_member_checkin_groups_v2'))
+                for legacy in ('ticketremote_member_check_in', 'ticketremote_member_check_out'):
+                    values = ('fixture','legacy','', 'towards_riga',1) if legacy.endswith('check_in') else ('fixture','')
+                    rejects(lambda: call(alice, legacy, *values), 'membership_required')
+                print('PASS v2 partial states, canonical payloads, update/renew clocks, inactive checkout fencing, races and safe legacy rejection', flush=True)
+                call(admin, 'fixture_overdue_checkout')
                 call(admin, 'fixture_no_phone_actions')
                 print('PASS owner/admin access, immediate demotion, ordinary check-in access and membership revocation', flush=True)
                 print('PASS no check-in, notice, replacement or checkout created a phone command', flush=True)

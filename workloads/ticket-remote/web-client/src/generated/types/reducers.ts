@@ -7,8 +7,7 @@ import { type Infer as __Infer } from "spacetimedb";
 
 // Import all reducer arg schemas
 import TicketremoteAdminScheduleTicketActionV3Reducer from "../ticketremote_admin_schedule_ticket_action_v_3_reducer";
-import TicketremoteMemberCheckInReducer from "../ticketremote_member_check_in_reducer";
-import TicketremoteMemberCheckOutReducer from "../ticketremote_member_check_out_reducer";
+import TicketremoteMemberCheckinActionV2Reducer from "../ticketremote_member_checkin_action_v_2_reducer";
 import TicketremoteMemberClaimCheckinNoticeReducer from "../ticketremote_member_claim_checkin_notice_reducer";
 import TicketremoteMemberCloseControlCodeReducer from "../ticketremote_member_close_control_code_reducer";
 import TicketremoteMemberCommandReducer from "../ticketremote_member_command_reducer";
@@ -25,8 +24,7 @@ import TicketremoteOwnerSaveViviCredentialsReducer from "../ticketremote_owner_s
 import TicketremoteOwnerSetHdrDisplayBoostReducer from "../ticketremote_owner_set_hdr_display_boost_reducer";
 
 export type TicketremoteAdminScheduleTicketActionV3Params = __Infer<typeof TicketremoteAdminScheduleTicketActionV3Reducer>;
-export type TicketremoteMemberCheckInParams = __Infer<typeof TicketremoteMemberCheckInReducer>;
-export type TicketremoteMemberCheckOutParams = __Infer<typeof TicketremoteMemberCheckOutReducer>;
+export type TicketremoteMemberCheckinActionV2Params = __Infer<typeof TicketremoteMemberCheckinActionV2Reducer>;
 export type TicketremoteMemberClaimCheckinNoticeParams = __Infer<typeof TicketremoteMemberClaimCheckinNoticeReducer>;
 export type TicketremoteMemberCloseControlCodeParams = __Infer<typeof TicketremoteMemberCloseControlCodeReducer>;
 export type TicketremoteMemberCommandParams = __Infer<typeof TicketremoteMemberCommandReducer>;

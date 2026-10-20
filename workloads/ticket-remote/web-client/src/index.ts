@@ -308,12 +308,8 @@ class TicketSpacetimeClient {
     });
   }
 
-  checkIn(requestId: string, expectedRevision: string, direction: string, carriage: number): Promise<void> {
-    return this.callReducer("memberCheckIn", { ticketId: this.cfg.ticketId, requestId, expectedRevision, direction, carriage });
-  }
-
-  checkOut(expectedRevision: string): Promise<void> {
-    return this.callReducer("memberCheckOut", { ticketId: this.cfg.ticketId, expectedRevision });
+  checkinAction(requestId: string, expectedRevision: string, operation: 'check_in' | 'update' | 'renew' | 'check_out', direction = '', carriage = 0): Promise<void> {
+    return this.callReducer("memberCheckinActionV2", { ticketId: this.cfg.ticketId, requestId, expectedRevision, operation, direction, carriage });
   }
 
   claimCheckinNotice(pageId: string): Promise<void> {
@@ -514,8 +510,8 @@ class TicketSpacetimeClient {
       `SELECT * FROM ticketremote_phone_control_state WHERE id = ${backendRow}`,
       `SELECT * FROM ticketremote_privileged_relay_report WHERE id = ${backendRow}`,
       `SELECT * FROM ticketremote_privileged_viewers WHERE ticketId = ${ticket} AND backendId = ${backendId}`,
-      `SELECT * FROM ticketremote_member_checkin`,
-      `SELECT * FROM ticketremote_member_checkin_groups`,
+      `SELECT * FROM ticketremote_member_checkin_v2`,
+      `SELECT * FROM ticketremote_member_checkin_groups_v2`,
       `SELECT * FROM ticketremote_control_code_request WHERE ticketId = ${ticket} AND ownerPublicId = ${ownerPublicId}`,
       `SELECT * FROM ticketremote_member_ticket_switch WHERE ticketId = ${ticket} AND backendId = ${backendId}`,
       `SELECT * FROM ticketremote_ticket_action_v3 WHERE ticketId = ${ticket} AND backendId = ${backendId}`,
@@ -610,8 +606,8 @@ class TicketSpacetimeClient {
       ticket: { id: ticketId, displayName: "ViVi timed ticket", updatedAt },
       viewerCount: viewerPresence.length,
       viewerPresence,
-      checkin: rows("member_checkin")[0] || null,
-      checkinGroups: rows("member_checkin_groups"),
+      checkin: rows("member_checkin_v2")[0] || null,
+      checkinGroups: rows("member_checkin_groups_v2"),
       phone: {
         id: backendId, attachName: backendId,
         desiredState: desired?.desiredActive ? "streaming" : "idle",
@@ -648,7 +644,7 @@ class TicketSpacetimeClient {
   }
 
   private focusedStateTables(source: any): any[] {
-    const names = ["member_stream_state", "service_phone_current_report", "phone_control_state", "privileged_relay_report", "privileged_viewers", "member_checkin", "member_checkin_groups", "control_code_request", "ticket_action_v3", "member_ticket_switch", "member_hdr_state", "member_hdr_boost_state", "member_limits", "member_opening_limits"];
+    const names = ["member_stream_state", "service_phone_current_report", "phone_control_state", "privileged_relay_report", "privileged_viewers", "member_checkin_v2", "member_checkin_groups_v2", "control_code_request", "ticket_action_v3", "member_ticket_switch", "member_hdr_state", "member_hdr_boost_state", "member_limits", "member_opening_limits"];
     if (this.cfg.ownerViviAuth) {
       names.push("vivi_credential_state", "vivi_reauth_attempt", "owner_vivi_credentials");
     }
