@@ -140,7 +140,11 @@ Mac and cloud runtime changes retain the existing [spending protection](../../wo
 and per-operation `TUVUMA_ACCOUNT_ENERGY_CAP_VERIFIED=40000` attestation after provider verification.
 
 Local image builds require Docker, Buildx and an accessible Unix-socket engine for
-Linux amd64. Deployment export also requires `docker image save --platform`. Reuse the offered healthy engine or
+Linux amd64. A Ticket-only Go release can build without Docker when its public
+CA bundle is reused from a fully verified retained Ticket package with the same
+pinned Alpine runtime; the captured manifest and downloaded bytes are checked
+locally, and the new program receives a fresh package manifest. Missing or
+invalid retained trust fails closed. Deployment image export also requires `docker image save --platform`. Reuse the offered healthy engine or
 existing Mac engine, including an existing default Colima socket. Preserve its
 global context and the supplied proxy and certificate trust. Build certificates
 stay out of the programs and runtime images; builds without them retain ordinary

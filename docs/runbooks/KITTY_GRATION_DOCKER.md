@@ -31,11 +31,15 @@ separate VPN project. Read only the sections needed for the operation.
    - `/etc/example.invalid/secrets/tiny-vless/`
 6. Do not set `*_WEB_BIND_ADDR` or `*_WEB_PORT` in the Train or Satiksme host env files. Do not set `TRAIN_WEB_PUBLIC_BASE_URL` in the Train host env file. Docker Compose owns those runtime values on example.invalid.
 
-The active development machine also needs Docker, Buildx, a client supporting
+Local image producers need Docker, Buildx, a client supporting
 `docker image save --platform`, and an accessible local engine for Linux amd64
 builds. Use the offered healthy engine or the existing Mac local engine; do not
 create another daemon, change global contexts or use a remote builder. The
-server receives verified artifacts and runs them. See [Cloud development](CLOUD_DEVELOPMENT.md)
+server receives verified artifacts and runs them. A Ticket-only Go release may
+instead reuse the public CA bundle from a fully verified retained Ticket package
+with the identical pinned Alpine runtime, checking the captured manifest and
+downloaded bytes locally before creating its fresh package manifest. It fails
+if retained trust is missing or invalid. See [Cloud development](CLOUD_DEVELOPMENT.md)
 for preparation, managed proxy/CA preservation and Codex TCP access boundaries.
 
 ### Private configuration rules

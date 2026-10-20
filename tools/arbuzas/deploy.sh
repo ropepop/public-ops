@@ -4979,6 +4979,52 @@ PY
   fi
 }
 
+copy_retained_ticket_trust() {
+(
+  local destination="$1" decision application encoded_manifest stage
+  stage="$(mktemp -d "${TMPDIR:-/tmp}/ticket-trust.XXXXXX")" || exit $?
+  trap 'rm -rf -- "$stage"' EXIT
+  decision="$(remote_root_shell "
+    retained=\$(readlink -f '${REMOTE_CURRENT_LINK}')
+    case \"\${retained}\" in '${REMOTE_RELEASES_ROOT}/'*) ;; *) echo 'Invalid retained Ticket release' >&2; exit 1 ;; esac
+    retained_id=\${retained#'${REMOTE_RELEASES_ROOT}/'}
+    [[ \"\${retained_id}\" =~ ^[A-Za-z0-9._-]+$ && \"\${retained_id}\" != . && \"\${retained_id}\" != .. ]] || exit 1
+    application=\"\${retained}/generated/artifacts/ticket_remote\"
+    captured=\$(base64 < \"\${application}/manifest.json\" | tr -d '\\n') || exit \$?
+    '${DEPLOYMENT_VALIDATE_REMOTE_TOOL}' artifact-component-check ticket_remote \"\${application}\" || exit \$?
+    python3 - \"\${application}/manifest.json\" \"\${captured}\" <<'PY' || exit \$?
+import base64, pathlib, sys
+if pathlib.Path(sys.argv[1]).read_bytes() != base64.b64decode(sys.argv[2], validate=True):
+    raise SystemExit('Retained Ticket manifest changed during validation')
+PY
+    printf '%s\\t%s\\n' \"\${application}\" \"\${captured}\"
+  ")" || exit $?
+  IFS=$'\t' read -r application encoded_manifest <<< "${decision}"
+  [[ "${application}" == "${REMOTE_RELEASES_ROOT}/"* && "${application%/generated/artifacts/ticket_remote}" != "${application}" && \
+     "${application#"${REMOTE_RELEASES_ROOT}/"}" =~ ^[A-Za-z0-9._-]+/generated/artifacts/ticket_remote$ ]] || exit 1
+  python3 - "${stage}/manifest.json" "${encoded_manifest}" <<'PY' || exit $?
+import base64, pathlib, sys
+pathlib.Path(sys.argv[1]).write_bytes(base64.b64decode(sys.argv[2], validate=True))
+PY
+  remote_root_shell "python3 - $(shell_quote "${application}/ca-certificates.crt") '${encoded_manifest}' <<'PY'
+import base64, hashlib, json, os, stat, sys
+expected = json.loads(base64.b64decode(sys.argv[2], validate=True))['files']['ca-certificates.crt']
+with os.fdopen(os.open(sys.argv[1], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), 'rb') as source:
+    info = os.fstat(source.fileno())
+    if not stat.S_ISREG(info.st_mode) or stat.S_IMODE(info.st_mode) != 0o644 or info.st_size != expected['size']:
+        raise SystemExit('Retained Ticket trust path or mode changed')
+    data = source.read(expected['size'] + 1)
+if expected != {'size': len(data), 'sha256': 'sha256:' + hashlib.sha256(data).hexdigest(), 'mode': 0o644}:
+    raise SystemExit('Retained Ticket trust bytes changed before transfer')
+sys.stdout.buffer.write(data)
+PY" > "${stage}/ca-certificates.crt" || exit $?
+  chmod 0644 "${stage}/ca-certificates.crt" || exit $?
+  "${DEPLOYMENT_VALIDATE_LOCAL_TOOL}" artifact-ticket-trust-check "${stage}/ca-certificates.crt" "${stage}/manifest.json" || exit $?
+  cp "${stage}/ca-certificates.crt" "${destination}/ca-certificates.crt" || exit $?
+  log 'Reused public CA trust from the verified retained Ticket package with the same pinned runtime'
+)
+}
+
 build_local_component_artifacts() {
   prepare_component_artifact_reuse qbittorrent_housekeeper RELEASE_REUSE_HOUSEKEEPER || return $?
   RELEASE_TICKET_SIDECAR_INPUTS=""
@@ -5051,7 +5097,6 @@ build_local_component_artifacts() {
   if array_contains ticket_remote ${COMPOSE_BUILD_SERVICES[@]+"${COMPOSE_BUILD_SERVICES[@]}"}; then
     local application="${ARBUZAS_RELEASE_DIR}/generated/artifacts/ticket_remote"
     local package=github.com/ropepop/ops/workloads/ticket-remote/internal/version built flags
-    check_local_build || return $?
     require_cmd go || return $?
     [[ "${ARBUZAS_RELEASE_ID}" =~ ^[A-Za-z0-9._-]+$ && "${ARBUZAS_RELEASE_SOURCE_COMMIT}" =~ ^[A-Za-z0-9._-]+$ && \
        "${ARBUZAS_RELEASE_SOURCE_DIRTY}" =~ ^(clean|dirty|unknown)$ && "${ARBUZAS_RELEASE_SOURCE_SHA256}" =~ ^[0-9a-f]{64}$ ]] || { echo 'Invalid Ticket public build metadata' >&2; return 1; }
@@ -5062,9 +5107,14 @@ build_local_component_artifacts() {
       GOTOOLCHAIN=go1.26.7 GOENV=off GOFLAGS='' GOWORK=off GOMAXPROCS=2 CGO_ENABLED=0 GOOS=linux GOARCH=amd64 GOAMD64=v1 \
       go build -mod=readonly -p=1 -buildvcs=false -trimpath -ldflags "${flags}" \
         -o "${application}/ticket-remote" ./cmd/ticket-remote) || return $?
-    local_docker buildx build --builder default --platform linux/amd64 --target artifact \
-      --output "type=local,dest=${application}" \
-      "${ARBUZAS_RELEASE_DIR}/workloads/qbittorrent-housekeeper" >&2 || return $?
+    if command -v docker >/dev/null 2>&1; then
+      check_local_build || return $?
+      local_docker buildx build --builder default --platform linux/amd64 --target artifact \
+        --output "type=local,dest=${application}" \
+        "${ARBUZAS_RELEASE_DIR}/workloads/qbittorrent-housekeeper" >&2 || return $?
+    else
+      copy_retained_ticket_trust "${application}" || return $?
+    fi
     chmod 0755 "${application%/*/*}" "${application%/*}" "${application}" "${application}/ticket-remote" || return $?
     chmod 0644 "${application}/ca-certificates.crt" || return $?
     "${DEPLOYMENT_VALIDATE_LOCAL_TOOL}" artifact-component-receipt ticket_remote "${application}" \

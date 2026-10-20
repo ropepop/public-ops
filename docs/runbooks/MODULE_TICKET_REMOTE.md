@@ -65,7 +65,12 @@ project, private networks and single public ingress. Phone releases follow
 The public Go service builds on the active development machine. Its program,
 public CA trust and existing manifest run read-only under the pinned Alpine
 runtime. The first Go release must select `ticket_remote`; later releases reuse
-only a verified retained artifact. The prior Rust release remains rollback-safe.
+only a verified retained artifact. Without a local Docker client, a fresh Go
+program may reuse only the public CA bundle from a fully verified retained
+Ticket package with the identical pinned Alpine runtime. Its captured manifest
+and downloaded CA bytes are checked locally before issuing the new package
+manifest; missing or changed trust fails the release. The first package still
+needs local Docker to extract that trust. The prior Rust release remains rollback-safe.
 
 For a private TypeScript SDK sidecar change, select that service directly:
 
