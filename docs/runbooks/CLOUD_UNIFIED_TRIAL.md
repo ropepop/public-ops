@@ -6,6 +6,31 @@ This table preserves measured outcomes, including failures. Passing a source che
 
 ## Current proof and targets
 
+### Dzimumakts privacy and moderation release — October 20
+
+Clean source `617d74004ea6808f3648010d3b964b484435cfba` was deployed as
+`tuvuma-privacy-moderation-20261020` using only the application service. Its
+source hash is `8f3549576f1290508d4cd69a7aa009986a8bfc94edcace0c86ff056cf75a584c`.
+The standard deployment took 26.048 seconds with a 551,392-byte archive;
+health, private ingress and permanent-origin validation passed. The existing
+Ticket container and dedicated Dzimumakts tunnel retained their start times.
+
+Fresh provider proof showed the saved monthly account limit at 40,000 TeV and
+enabled. Immediately before safe publication, the retained message count was
+zero; the provider reported an empty migration plan under `--delete-data=never`.
+No profile had an age above 99. Local regressions reproduced blocked-consent
+private-photo access, moderator self-suspension, and stale profile navigation;
+the full Tuvuma gate and independent verification passed after the fixes.
+Resolved reports no longer remove access to suspended-profile restoration.
+Fresh live multi-user and browser acceptance is in progress, separate from
+these source and deployment results.
+
+A fresh private host mirror avoided a pre-existing edited local tunnel token.
+Post-deploy audit found only expected release-record drift; guarded pull and
+re-audit completed cleanly. Only reviewed release metadata was copied into the
+tracked mirror; the original ignored token's bytes, permissions and owner were
+preserved.
+
 ### Dzimumakts permanent-domain cutover — October 18
 
 Mac deployed clean source `cbb4e0e16688558b124f18904df267bba509ed61` as

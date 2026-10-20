@@ -13,8 +13,15 @@ public origin and provider cap before reporting current availability.
   NIC.lv retains registration; Cloudflare Free owns authoritative DNS and
   traffic protection. HTTPS, the path/query-preserving `www` redirect and
   DNSSEC validation passed. Public NIC WHOIS hides both natural-person contacts.
-- Active application release: `tuvuma-dzimumakts-arrow-20261018`, clean source
-  `0890f9ff9a238678bbf58b58c089f09161321866`. Fresh email sign-in recovered the
+- Active application release: `tuvuma-privacy-moderation-20261020`, clean source
+  `617d74004ea6808f3648010d3b964b484435cfba`. The matching database update
+  preserved all tables and data. Blocked consent cannot restore private-photo
+  access; moderators cannot suspend themselves and can restore suspended
+  profiles after resolving reports. Profile ages match the advertised 18–99
+  range, and delayed profile saves preserve newer navigation. The full source
+  gate and standard deployment checks passed; fresh multi-user/browser
+  acceptance is in progress. The following sign-in and broad journey evidence
+  remains the October 18 baseline. Fresh email sign-in recovered the
   existing linked moderator account on the permanent origin. LV/EN/RU phone
   and desktop layouts, live media authorization, consent/revocation, blocking,
   messages, stream reconnection and fixture cleanup passed; dated evidence
