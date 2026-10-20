@@ -6,6 +6,28 @@ This table preserves measured outcomes, including failures. Passing a source che
 
 ## Current proof and targets
 
+### Dzimumakts authentication and report navigation — October 20
+
+Clean source `3a985657bdd2dfda23eca74405aef7e5e33747cc` was deployed as
+`tuvuma-auth-report-20261020`; its source hash is
+`8d17d20e1fc161b76a54fdf18e0b8be193f555fb5e90122666bb51fbb1ceb47e`.
+The app-only standard deployment passed in 27.918 seconds, preserving the
+current Ticket container and dedicated tunnel. Immediately before safe
+`--delete-data=never` database publication, an owner-authorized aggregate found
+zero duplicate `(thread, created_at)` pairs without exporting message content.
+The provider reported an empty migration plan. Fresh browser proof confirmed
+the saved account-wide 40,000-TeV limit remains enabled.
+
+Local negative controls reproduced acceptance of an additional untrusted
+audience at both callback and direct account-claim boundaries, issuer-array
+acceptance until a downstream failure, and delayed report completion closing a
+newer pane. The full source gate and independent authentication run passed
+after the repairs, including singleton-audience compatibility and existing
+account recovery/logout. Fresh provider sign-in and live browser acceptance
+are separate pending checks. Private-mirror guarded reconciliation finished
+cleanly; only expected release metadata changed, and the pre-existing edited
+local tunnel token was preserved.
+
 ### Dzimumakts privacy and moderation release — October 20
 
 Clean source `617d74004ea6808f3648010d3b964b484435cfba` was deployed as

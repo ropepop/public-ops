@@ -13,7 +13,14 @@ public origin and provider cap before reporting current availability.
   NIC.lv retains registration; Cloudflare Free owns authoritative DNS and
   traffic protection. HTTPS, the path/query-preserving `www` redirect and
   DNSSEC validation passed. Public NIC WHOIS hides both natural-person contacts.
-- Active application release: `tuvuma-privacy-moderation-20261020`, clean source
+- Active application release: `tuvuma-auth-report-20261020`, clean source
+  `3a985657bdd2dfda23eca74405aef7e5e33747cc`. Authentication requires an exact
+  string issuer and only the configured audience, in either string or
+  singleton-array form, at the callback and database account-claim boundaries.
+  Delayed report submission preserves newer navigation. The full source gate,
+  independent authentication fixture and standard deployment checks passed;
+  fresh provider sign-in and browser acceptance remain in progress.
+- Preceding application release: `tuvuma-privacy-moderation-20261020`, clean source
   `617d74004ea6808f3648010d3b964b484435cfba`. The matching database update
   preserved all tables and data. Blocked consent cannot restore private-photo
   access; moderators cannot suspend themselves and can restore suspended
