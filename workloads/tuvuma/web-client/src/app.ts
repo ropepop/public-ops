@@ -142,8 +142,16 @@ async function enter(event: Event) {
   catch (e) { error(e); } finally { s.busy = false; }
 }
 function setLanguage(language: Language, persist = true) { s.lang = language; localStorage.setItem('tuvuma-language', language); document.documentElement.lang = language; if (persist && s.authenticated && own()) void action('profile', { ...own(), language }); }
-function open(pane: Pane, target = '') { cancelLocation(); const wasChat = s.pane === 'chat'; sheetOpener = document.activeElement as HTMLElement; s.error = ''; if (s.selected !== target) { history = []; s.historyExhausted = false; latestMessage = ''; s.snap = { ...s.snap, messages: [], conversationProfile: null, photoConsent: false, myPhotoConsent: false }; } s.selected = target; s.pane = pane; s.compact = false; syncFocus(); if (pane === 'newPlace' || pane === 'newGathering') { const center = map.getCenter(); pendingCenter = { lat: center.lat, lng: center.lng }; } if (pane === 'chat' || wasChat) void refresh(); queueMicrotask(() => document.querySelector<HTMLElement>('.sheet h2')?.focus({ preventScroll: true })); }
-function close() { cancelLocation(); const wasChat = s.pane === 'chat'; s.pane = ''; s.selected = ''; s.error = ''; syncFocus(); sheetOpener?.focus({ preventScroll: true }); if (wasChat) void refresh(); }
+function open(pane: Pane, target = '') { cancelLocation(); const wasChat = s.pane === 'chat'; if (!s.pane) sheetOpener = document.activeElement as HTMLElement; s.error = ''; if (s.selected !== target) { history = []; s.historyExhausted = false; latestMessage = ''; s.snap = { ...s.snap, messages: [], conversationProfile: null, photoConsent: false, myPhotoConsent: false }; } s.selected = target; s.pane = pane; s.compact = false; syncFocus(); if (pane === 'newPlace' || pane === 'newGathering') { const center = map.getCenter(); pendingCenter = { lat: center.lat, lng: center.lng }; } if (pane === 'chat' || wasChat) void refresh(); queueMicrotask(() => document.querySelector<HTMLElement>('.sheet h2')?.focus({ preventScroll: true })); }
+function close() {
+  const restoreFocus = document.activeElement === document.body || document.activeElement?.closest('.sheet');
+  cancelLocation(); const wasChat = s.pane === 'chat'; s.pane = ''; s.selected = ''; s.error = ''; syncFocus();
+  if (restoreFocus) {
+    const target = sheetOpener?.isConnected && sheetOpener !== document.body && !sheetOpener.closest('.sheet') ? sheetOpener : s.authenticated ? document.querySelector<HTMLElement>('#navigation button') : null;
+    target?.focus({ preventScroll: true });
+  }
+  if (wasChat) void refresh();
+}
 function languages() { return html`<div class="language-switch" aria-label="${() => t('language')}">${() => ((['lv', 'en', 'ru'] as Language[]).map(lang => html`<button type="button" class="${() => s.lang === lang ? 'selected' : ''}" aria-pressed="${() => s.lang === lang}" @click="${() => setLanguage(lang)}">${lang.toUpperCase()}</button>`))}</div>`; }
 function avatar(profile?: Profile | null, large = false) { return html`<span class="${large ? 'avatar large' : 'avatar'}">${() => profile?.photos[0] ? html`<img src="${mediaUrl(profile.photos[0], !large)}" alt="${displayName(profile)}" loading="lazy">` : html`<span class="avatar-initial">${() => (profile?.name?.slice(0, 1).toUpperCase() || icon('user', large ? 48 : 24))}</span>`}</span>`; }
 function emptyState(symbol: string, title: TranslationKey, detail?: TranslationKey) { return html`<div class="empty-state"><div class="empty-symbol">${icon(symbol, 34)}</div><h3>${() => t(title)}</h3>${() => (detail ? html`<p>${() => t(detail)}</p>` : '')}</div>`; }

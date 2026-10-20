@@ -62,6 +62,24 @@ setImmediate(async () => {
       vm.runInContext(`error(new Error('${code}'), ${isPrivate})`, context);
       assert(render(mounts.get('#notices')).includes(i18n.exports.translate(key, 'ru')), `Failure ${code} must explain the applicable upload limit`);
     }
+    const focusNode = (insideSheet = false) => ({ isConnected: true, closest: selector => insideSheet && selector === '.sheet' ? {} : null, focus() { if (this.isConnected) context.document.activeElement = this; } });
+    const body = focusNode(), opener = focusNode(), nestedButton = focusNode(true), outsideControl = focusNode(), fallback = focusNode();
+    context.document.body = body;
+    const querySelector = context.document.querySelector;
+    context.document.querySelector = selector => selector === '#navigation button' ? fallback : querySelector(selector);
+    context.document.activeElement = opener;
+    vm.runInContext("s.pane = ''; open('profile', 'peer')", context);
+    context.document.activeElement = nestedButton;
+    vm.runInContext("open('chat', 'peer')", context);
+    nestedButton.isConnected = false; context.document.activeElement = body;
+    vm.runInContext('close()', context);
+    assert.equal(context.document.activeElement, opener, 'Closing nested panes returns focus to the original live opener');
+    context.document.activeElement = opener; vm.runInContext("open('settings')", context);
+    context.document.activeElement = outsideControl; vm.runInContext('close()', context);
+    assert.equal(context.document.activeElement, outsideControl, 'Closing a pane must not steal focus from another outside control');
+    context.document.activeElement = opener; vm.runInContext("open('settings')", context);
+    opener.isConnected = false; context.document.activeElement = body; vm.runInContext('close()', context);
+    assert.equal(context.document.activeElement, fallback, 'A removed opener falls back to a live navigation control');
     console.log('PASS: actual app refresh/receiveSnapshot retain 151 messages across 51 sliding windows, deduplicate/order, revoke historical photo access and reset on chat transition.');
   } catch (error) { console.error(error.message); process.exitCode = 1; }
 });
