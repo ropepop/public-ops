@@ -70,7 +70,8 @@ program may reuse only the public CA bundle from a fully verified retained
 Ticket package with the identical pinned Alpine runtime. Its captured manifest
 and downloaded CA bytes are checked locally before issuing the new package
 manifest; missing or changed trust fails the release. The first package still
-needs local Docker to extract that trust. The prior Rust release remains rollback-safe.
+needs local Docker to extract that trust. Retained releases still need the
+consumer compatibility checks below before rollback.
 
 For a private TypeScript SDK sidecar change, select that service directly:
 
@@ -96,6 +97,14 @@ deployment or mirror agreement. A later mirror/documentation commit does not
 change the deployed source identity.
 
 ## Compatibility boundaries
+
+Optional-detail train check-ins require the v2 action and both authenticated v2
+views before the browser consumer. Older check-in writes fail closed and require
+a page refresh. After partial reports exist, retain the v2 database and a
+compatible frontend when rolling back. The verified compatible fallback is web
+release `20261020T121555Z`, source `3e5efcc0cd6a2bbadf785aa91c779090f6c5a989`;
+it manages partial reports while retaining full-selection creation. Earlier
+database or browser versions are not a routine rollback target for these rows.
 
 For the non-destructive ViVi account switch, preserve the compatibility order. First deploy a Pixel that continues to accept versions 1, 2, and 3 and also understands version 4, while retaining every earlier version's semantics. Next publish the module that admits version 4 on the existing `ticketremote_owner_request_vivi_reauth_logout_login` reducer. Last, deploy the rebuilt admin page and generated browser bindings that can produce version 4. With the session-only fallback off, version 3 remains exact: a `vivi-logout-login-` request ID and only `logoutInApp: true` in the private command. With it on, version 4 requires the distinct `vivi-logout-redetect-login-` namespace and adds exactly `redetectAfterLogin: true`; it restores the original ticket first and searches for the newest unused ticket only if the original is unavailable. Version 2 full reset stays separate and unchanged with only `resetAppData: true`, and version 1 keeps its prior compatibility semantics. To roll back, remove or disable the version 4 web producer first, wait until no matching queued, pending, or running version 4 attempt remains, then remove module admission if needed and downgrade the version 4-capable Pixel last. Never reinterpret versions 1 through 3, automatically fall back to full reset, or downgrade Pixel while a version 4 command can still run.
 

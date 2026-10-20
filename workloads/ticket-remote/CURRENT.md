@@ -34,8 +34,9 @@ build, generated bindings and private fixtures use its native JavaScript bundle;
 production publication uses the saved bundle with `--delete-data=never`.
 Authentication, invitations, check-in, idle recovery, reports, queue handling,
 durable replay fencing, rolling quotas and both Riga DST boundaries passed the
-existing native checks. The original schema, privacy and older-client contracts
-remain compatible. Selected production membership, invitation and history counts
+existing native checks. Stored table definitions, privacy boundaries and existing
+action signatures remain unchanged. Older check-in pages require a refresh as
+described in README. Selected production membership, invitation and history counts
 survived the actual update, Rust rollback and TypeScript restore. Arbitrary
 population of all 62 tables is not claimed. The previous Rust producer is
 recoverable from Git for an explicit retained-data upgrade or rollback comparison;
@@ -49,8 +50,9 @@ it is not part of ordinary development checks.
   explicit renewal and check-out. The panel is capped at 250px with scrolling
   content and visible actions; existing stream and menu document positions stay
   fixed. Source fixtures cover 320/390px, a short viewport and all three languages.
-  This new panel still needs deployed signed-in acceptance and physical handset
-  touch verification.
+  Deployed signed-in checks at 320/390px confirmed partial check-ins, immediate
+  edits, explicit renewal, check-out, reload persistence and unchanged menu
+  positions. The stream stayed fresh. Physical handset touch remains unverified.
 - Authenticated members share the phone stream. The browser has no direct phone
   access or arbitrary input. Exact control-code digits and frozen results are
   requester-private; the shared picture may still show code or account actions.
