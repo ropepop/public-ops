@@ -10,15 +10,15 @@ const ast = ts.createSourceFile('app.ts', source, ts.ScriptTarget.Latest, true, 
 const callbacks = ast.statements.filter(node => ts.isFunctionDeclaration(node) && ['upload', 'saveProfile', 'sendMessage', 'submitPlace', 'reportPane'].includes(node.name?.text));
 assert.equal(callbacks.length, 5);
 const code = ts.transpileModule(callbacks.map(node => node.getText(ast)).join('\n'), { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
-const deferred = () => { let resolve; const promise = new Promise(done => { resolve = done; }); return { promise, resolve }; };
+const deferred = () => { let resolve, reject; const promise = new Promise((done, fail) => { resolve = done; reject = fail; }); return { promise, resolve, reject }; };
 const tick = () => new Promise(resolve => setImmediate(resolve));
 function setup() {
   const converted = deferred(), uploaded = deferred(), sent = deferred();
-  const calls = { uploads: [], messages: [], refreshes: 0, errors: [], focus: 0, mapViews: [], panes: [], closes: 0 };
+  const calls = { uploads: [], messages: [], refreshes: 0, errors: [], focus: 0, mapViews: [], panes: [], closes: 0, notices: [], cleanupFailure: undefined };
   const input = { files: [{ type: 'image/png' }], value: 'First message', isConnected: true, focus() { calls.focus++; } };
   const form = { isConnected: true, values: { title: 'Test place', description: 'Synthetic fixture' }, elements: { namedItem: () => input }, contains: node => node === input };
   const s = { authenticated: true, pane: 'chat', selected: 'recipient-A', uploading: false, error: '', snap: { me: { id: 'owner-A' }, ownMedia: [] } };
-  const context = vm.createContext({ s, locationSequence: 1, messageAttempt: undefined, own: () => s.snap.me, photoBlob: () => converted.promise, api: (...args) => { calls.uploads.push(args); return uploaded.promise; }, action: (...args) => { calls.messages.push(args); return sent.promise; }, refresh: async () => { calls.refreshes++; }, notify() {}, error: e => calls.errors.push(e), crypto: { randomUUID: () => 'nonce' }, document: { activeElement: input }, FormData: class { constructor(form) { this.values = form.values; } get(key) { return this.values[key] ?? null; } }, map: { setView: (...args) => calls.mapViews.push(args) }, close: () => calls.closes++, t: key => key, icon: () => '', html: (_parts, ...values) => values, open: pane => calls.panes.push(pane) });
+  const context = vm.createContext({ s, locationSequence: 1, messageAttempt: undefined, own: () => s.snap.me, photoBlob: () => converted.promise, api: (...args) => { calls.uploads.push(args); return args[0] === '/api/action' ? calls.cleanupFailure ? Promise.reject(calls.cleanupFailure) : Promise.resolve({}) : uploaded.promise; }, action: (...args) => { calls.messages.push(args); return sent.promise; }, refresh: async () => { calls.refreshes++; }, notify: key => calls.notices.push(key), error: e => calls.errors.push(e), crypto: { randomUUID: () => 'nonce' }, document: { activeElement: input }, FormData: class { constructor(form) { this.values = form.values; } get(key) { return this.values[key] ?? null; } }, map: { setView: (...args) => calls.mapViews.push(args) }, close: () => calls.closes++, t: key => key, icon: () => '', html: (_parts, ...values) => values, open: pane => calls.panes.push(pane) });
   vm.runInContext(code, context);
   return { context, calls, input, form, s, converted, uploaded, sent, change() { context.locationSequence++; s.selected = 'recipient-B'; } };
 }
@@ -70,7 +70,10 @@ const cases = {
   async 'switching recipient during upload sends no photo message'() {
     const x = setup(); const pending = x.context.upload({ target: x.input }, true);
     x.converted.resolve({}); await tick(); x.change(); x.uploaded.resolve({ id: 'photo-1' }); x.sent.resolve(true); await pending;
-    assert.equal(x.calls.uploads.length, 1); assert.equal(x.calls.messages.length, 0);
+    assert.equal(x.calls.uploads.length, 2); assert.equal(x.calls.messages.length, 0);
+    assert.equal(x.calls.uploads[1][0], '/api/action');
+    assert.equal(x.calls.uploads[1][1].type, 'deleteMedia'); assert.equal(x.calls.uploads[1][1].id, 'photo-1');
+    assert.deepEqual(x.calls.notices, ['photoNotSent']);
   },
   async 'closing and reopening the same chat cancels the upload send'() {
     const x = setup(); const pending = x.context.upload({ target: x.input }, true);
@@ -80,7 +83,19 @@ const cases = {
   async 'changing the account during upload cancels the photo send'() {
     const x = setup(); const pending = x.context.upload({ target: x.input }, true);
     x.converted.resolve({}); await tick(); x.s.snap.me = { id: 'owner-B' }; x.uploaded.resolve({ id: 'photo-1' }); x.sent.resolve(true); await pending;
-    assert.equal(x.calls.messages.length, 0);
+    assert.equal(x.calls.messages.length, 0); assert.equal(x.calls.uploads.length, 1, 'A changed account must not be used to delete the original upload');
+  },
+  async 'a failed cleanup explains the retained unsent photo'() {
+    const x = setup(); x.calls.cleanupFailure = new Error('offline');
+    const pending = x.context.upload({ target: x.input }, true);
+    x.converted.resolve({}); await tick(); x.change(); x.uploaded.resolve({ id: 'photo-1' }); await pending;
+    assert.equal(x.calls.messages.length, 0); assert.deepEqual(x.calls.notices, ['photoNotSentRetained']);
+  },
+  async 'an uncertain photo send never deletes the uploaded photo'() {
+    const x = setup(); const pending = x.context.upload({ target: x.input }, true);
+    x.converted.resolve({}); await tick(); x.uploaded.resolve({ id: 'photo-1' }); await tick();
+    x.change(); x.sent.reject(new Error('response lost')); await pending;
+    assert.equal(x.calls.messages.length, 1); assert.equal(x.calls.uploads.length, 1);
   },
   async 'the submitted unchanged draft clears normally'() {
     const x = setup(); const pending = x.context.sendMessage({ target: x.form, preventDefault() {} });

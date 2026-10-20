@@ -1,5 +1,9 @@
 export type Language = 'lv' | 'en' | 'ru';
 const words = {
+  privatePhotosLimit: ['Sasniegts 30 privāto foto limits.', 'You have reached the limit of 30 private photos.', 'Достигнут лимит в 30 приватных фотографий.'],
+  dailyUploadLimit: ['Sasniegts dienas augšupielādes limits. Mēģini vēlreiz pēc 00:00 UTC.', 'The daily upload limit has been reached. Try again after 00:00 UTC.', 'Достигнут дневной лимит загрузки. Попробуй снова после 00:00 UTC.'],
+  photoNotSent: ['Foto netika nosūtīts un tika izdzēsts.', 'The photo was not sent and was deleted.', 'Фото не отправлено и удалено.'],
+  photoNotSentRetained: ['Foto netika nosūtīts. Tas palika privāto foto bibliotēkā, kur to vari dzēst.', 'The photo was not sent. It remains in your private photo library, where you can delete it.', 'Фото не отправлено. Оно осталось в библиотеке приватных фото; его можно удалить там.'],
   suspendedProfiles: ['Apturētie profili', 'Suspended profiles', 'Приостановленные профили'],
   nearby: ['Tuvumā', 'Nearby', 'Рядом'], map: ['Karte', 'Map', 'Карта'], messages: ['Sarunas', 'Chats', 'Чаты'], places: ['Vietas', 'Places', 'Места'], gatherings: ['Satikšanās', 'Gatherings', 'Встречи'], profile: ['Mans profils', 'My profile', 'Мой профиль'], settings: ['Iestatījumi', 'Settings', 'Настройки'], moderation: ['Moderēšana', 'Moderation', 'Модерация'],
   subtitle: ['Tava vieta satikties.', 'Find your kind of nearby.', 'Твои люди рядом.'], latvia: ['LATVIJA', 'LATVIA', 'ЛАТВИЯ'], tagline: ['Vīriešiem, kuriem patīk vīrieši.', 'For men who are into men.', 'Для мужчин, которым нравятся мужчины.'],
