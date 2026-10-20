@@ -43,6 +43,10 @@ it is not part of ordinary development checks.
 
 ## Current behavior
 
+- The 48px mobile train check-in bar sits above the menu without moving its
+  contents. Its direction shortcuts, carriage counts and save/change/renew/leave
+  flow passed source checks and signed-in browser verification at 320/390px.
+  Physical handset touch for this layout remains unverified.
 - Authenticated members share the phone stream. The browser has no direct phone
   access or arbitrary input. Exact control-code digits and frozen results are
   requester-private; the shared picture may still show code or account actions.
