@@ -10,63 +10,108 @@ const exactTime = at => new Intl.DateTimeFormat(locale.language, { hour: '2-digi
 export function mountTrainCheckin(mount, getClient) {
   // Synthetic legacy page fixtures may omit the new island.
   if (!mount) return { update() {} };
-  const pageId = `page-${crypto.randomUUID()}`;
   const view = reactive({ ready: false, busy: false, error: '', mode: 'summary', direction: '', carriage: 0,
-    own: null, groups: [], now: Date.now(), revision: '', acknowledged: '' });
-  let dialog, opener, noticeAttempted = false, noticeShown = false, lastGroups, lastOwn;
-  let submission = null;
+    own: null, groups: [], now: Date.now(), revision: '', acknowledged: '', expanded: false, uncertain: false, conflict: false, operation: '' });
+  let dialog, opener, lastGroups, lastOwn, operation = null, unreadCompletion = false;
   const active = () => view.own?.status === 'active' && Number(view.own.activeUntilMs) > view.now;
   // Server expiry owns individual membership; hide wholly stale groups even while reconnecting.
   const groups = () => view.groups.filter(row => row.status === 'active' && row.count > 0 && Number(row.latestAtMs) + 40 * 60000 > view.now);
   const activeCount = () => groups().reduce((n, row) => n + row.count, 0);
+  const count = (direction, carriage) => groups().filter(row => row.direction === direction && (!carriage || row.carriage === carriage)).reduce((n, row) => n + row.count, 0);
+  const compactCount = n => view.ready ? n > 99 ? '99+' : n : '—';
+  const ownCarriage = (direction, carriage) => active() && view.own.direction === direction && view.own.carriage === carriage;
+  const countLabel = (direction, carriage) => `${label(direction)}${carriage ? ` · ${t('{n}. vagons', { n: carriage })}` : ''} · ${view.ready ? t('Aktīvas reģistrēšanās: {n}', { n: count(direction, carriage) }) : t('Savienojums atjaunojas. Dati var būt novecojuši.')}${ownCarriage(direction, carriage) ? ` · ${t('Tu esi šajā vagonā')}` : ''}`;
   const ownSummary = () => active() ? `${label(view.own.direction)} · ${t('{n}. vagons', { n: view.own.carriage })} · ${t('Atlikušas {n} min.', { n: Math.max(0, Math.ceil((Number(view.own.activeUntilMs) - view.now) / 60000)) })}` : '';
   const edit = event => open('form', event);
   const close = () => dialog.close();
-  function open(mode, event) {
+  const focusTitle = () => queueMicrotask(() => { if (dialog.open) dialog.querySelector('h2').focus({ preventScroll: true }); });
+  function open(mode, event, direction) {
     if (!dialog.open) opener = event?.currentTarget || document.activeElement;
-    view.mode = mode;
-    view.error = '';
-    view.acknowledged = '';
-    if (mode === 'form') {
-      view.direction = active() ? view.own.direction : '';
-      view.carriage = active() ? view.own.carriage : 0;
-      view.revision = view.own?.revision || '';
-      submission = null;
+    if (!operation && !unreadCompletion) {
+      view.mode = mode;
+      view.error = '';
+      view.acknowledged = '';
+      view.conflict = false;
+      if (mode === 'form') {
+        view.direction = direction || (active() ? view.own.direction : '');
+        view.carriage = active() && view.direction === view.own.direction ? view.own.carriage : 0;
+        view.revision = view.own?.revision || '';
+      }
     }
+    unreadCompletion = false;
     if (!dialog.open) dialog.showModal();
-    queueMicrotask(() => dialog.querySelector('h2').focus({ preventScroll: true }));
+    focusTitle();
+  }
+  function complete(attempt, message, mode) {
+    if (operation !== attempt) return;
+    operation = null;
+    view.busy = view.uncertain = false;
+    view.operation = '';
+    view.error = '';
+    view.acknowledged = message;
+    view.mode = mode;
+    unreadCompletion = !dialog.open;
+    focusTitle();
+  }
+  function changed(attempt) {
+    if (operation !== attempt) return;
+    operation = null;
+    view.busy = view.uncertain = false;
+    view.operation = '';
+    view.conflict = true;
+    view.error = 'Reģistrēšanās mainīta citā ierīcē. Atver izvēli vēlreiz.';
+  }
+  function reconcile() {
+    if (!view.ready || !operation) return;
+    const attempt = operation, revision = view.own?.revision || '';
+    if (attempt.kind === 'save' && revision === attempt.id) {
+      complete(attempt, active() ? 'Reģistrēšanās saglabāta uz 40 minūtēm.' : 'Reģistrēšanās vairs nav aktīva.', active() ? 'success' : 'summary');
+    } else if (revision !== attempt.revision) changed(attempt);
+    else if (attempt.kind === 'checkout' && !active()) {
+      complete(attempt, view.own?.status === 'checked_out' ? 'Izrakstīšanās saglabāta.' : 'Reģistrēšanās vairs nav aktīva.', 'summary');
+    }
+  }
+  async function send(attempt) {
+    view.busy = true;
+    view.error = '';
+    try {
+      if (attempt.kind === 'save') await getClient().checkIn(attempt.id, attempt.revision, attempt.direction, attempt.carriage);
+      else await getClient().checkOut(attempt.revision);
+      complete(attempt, attempt.kind === 'save' ? 'Reģistrēšanās saglabāta uz 40 minūtēm.' : 'Izrakstīšanās saglabāta.', attempt.kind === 'save' ? 'success' : 'summary');
+    } catch (error) {
+      if (operation !== attempt) return;
+      if (String(error).includes('checkin_changed')) changed(attempt);
+      else {
+        view.uncertain = true;
+        view.error = attempt.kind === 'save' ? 'Neizdevās apstiprināt saglabāšanu. Pārbaudi savienojumu un mēģini vēlreiz.' : 'Neizdevās apstiprināt izrakstīšanos. Pārbaudi savienojumu un mēģini vēlreiz.';
+      }
+    } finally { if (operation === attempt) view.busy = false; }
   }
   async function submit(event) {
     event.preventDefault();
-    if (!view.ready || view.busy || !view.direction || !view.carriage) return;
-    const payload = `${view.direction}:${view.carriage}:${view.revision}`;
-    if (!submission || submission.payload !== payload) submission = { id: `checkin-${crypto.randomUUID()}`, payload };
-    view.busy = true;
-    view.error = '';
-    try {
-      await getClient().checkIn(submission.id, view.revision, view.direction, view.carriage);
-      view.acknowledged = 'Reģistrēšanās saglabāta uz 40 minūtēm.';
-      view.mode = 'success';
-      queueMicrotask(() => dialog.querySelector('h2').focus({ preventScroll: true }));
-    } catch (error) {
-      view.error = String(error).includes('checkin_changed')
-        ? 'Reģistrēšanās mainīta citā ierīcē. Atver izvēli vēlreiz.'
-        : 'Neizdevās apstiprināt saglabāšanu. Pārbaudi savienojumu un mēģini vēlreiz.';
-    } finally { view.busy = false; }
+    if (!view.ready || view.busy || view.conflict || !view.direction || !view.carriage) return;
+    if (!operation) operation = { kind: 'save', id: `checkin-${crypto.randomUUID()}`, revision: view.revision, direction: view.direction, carriage: view.carriage };
+    view.operation = 'save';
+    await send(operation);
   }
   async function checkOut() {
-    if (!view.ready || view.busy || !active()) return;
-    view.busy = true;
-    view.error = '';
-    try {
-      await getClient().checkOut(view.own.revision);
-      view.acknowledged = 'Izrakstīšanās saglabāta.';
-      view.mode = 'summary';
-      queueMicrotask(() => dialog.querySelector('h2').focus({ preventScroll: true }));
-    } catch { view.error = 'Neizdevās apstiprināt izrakstīšanos. Pārbaudi savienojumu un mēģini vēlreiz.'; }
-    finally { view.busy = false; }
+    if (!view.ready || view.busy || (operation ? operation.kind !== 'checkout' : !active())) return;
+    if (!operation) operation = { kind: 'checkout', revision: view.own.revision };
+    view.operation = 'checkout';
+    await send(operation);
   }
-  html`<button type="button" class="checkin-toggle" @click="${event => open('summary', event)}"><span>${() => t('Reģistrēšanās vilcienā')}</span>
+  html`<div class="checkin-bar" data-ready="${() => String(view.ready)}" lang="${() => locale.language}">
+    <button type="button" class="checkin-plus" hidden="${() => view.expanded}" aria-label="${() => `${t('Reģistrēties vilcienā')} · ${label('towards_riga')}`}" disabled="${() => !view.ready}" @click="${event => open('form', event, 'towards_riga')}">+</button>
+    <button type="button" class="checkin-bar-info" aria-expanded="${() => String(view.expanded)}" aria-label="${() => `${t(view.expanded ? 'Rādīt virzienu kopsummas' : 'Rādīt visus vagonus')} · ${directions.flatMap(([direction]) => view.expanded ? [1, 2, 3, 4].map(carriage => countLabel(direction, carriage)) : [countLabel(direction)]).join(' · ')}`}" @click="${() => { view.expanded = !view.expanded; }}">
+      <span class="checkin-bar-totals" hidden="${() => view.expanded}"><span><strong>${() => compactCount(count('towards_riga'))}</strong> ${() => label('towards_riga')}</span><span>${() => label('away_from_riga')} <strong>${() => compactCount(count('away_from_riga'))}</strong></span></span>
+      <span class="checkin-bar-connection" hidden="${() => view.ready || view.expanded}">${() => t('Savienojas')}</span>
+      <span class="checkin-bar-grid" hidden="${() => !view.expanded}"><span class="checkin-bar-grid-heading">${() => view.ready ? '' : t('Savienojas')}</span>${[1, 2, 3, 4].map(carriage => html`<span class="checkin-bar-grid-heading">${carriage}</span>`)}
+        ${directions.map(([direction]) => html`<span class="checkin-bar-direction">${() => label(direction)}</span>${[1, 2, 3, 4].map(carriage => html`<span class="${() => `checkin-bar-count${ownCarriage(direction, carriage) ? ' checkin-bar-own' : ''}`}" aria-label="${() => countLabel(direction, carriage)}"><span aria-hidden="true">${() => ownCarriage(direction, carriage) ? '✓' : ''}</span>${() => compactCount(count(direction, carriage))}</span>`)}`)}</span>
+    </button>
+    <button type="button" class="checkin-plus" hidden="${() => view.expanded}" aria-label="${() => `${t('Reģistrēties vilcienā')} · ${label('away_from_riga')}`}" disabled="${() => !view.ready}" @click="${event => open('form', event, 'away_from_riga')}">+</button>
+    <button type="button" class="checkin-bar-action" hidden="${() => !view.expanded}" disabled="${() => !view.ready}" @click="${event => open(active() ? 'summary' : 'form', event)}">${() => t(active() ? 'Pārvaldīt' : 'Reģistrēties')}</button>
+  </div>
+  <button type="button" class="checkin-toggle" @click="${event => open('summary', event)}"><span>${() => t('Reģistrēšanās vilcienā')}</span>
     <small>${() => ownSummary() || t('Atsevišķi no ViVi biļetes reģistrācijas.')}</small><span class="checkin-chevron" aria-hidden="true">›</span></button>
   <dialog class="checkin-dialog" aria-labelledby="checkinTitle" lang="${() => locale.language}">
     <div class="checkin-heading"><div><h2 id="checkinTitle" tabindex="-1">${() => t('Reģistrēšanās vilcienā')}</h2></div>
@@ -82,26 +127,37 @@ export function mountTrainCheckin(mount, getClient) {
             <div class="checkin-count"><div><strong>${() => t('{n}. vagons', { n: row.carriage })}</strong><small>${() => t('Pēdējā reģistrēšanās')}: <time datetime="${() => new Date(Number(row.latestAtMs)).toISOString()}" title="${() => exactTime(row.latestAtMs)}">${() => age(row.latestAtMs, view.now)}</time></small></div><span class="checkin-count-number" aria-label="${() => t('Aktīvas reģistrēšanās: {n}', { n: row.count })}">${row.count}</span></div>`)}</div></article>`)}</div>
       <p class="checkin-own" hidden="${() => !active()}">${ownSummary}</p>
       <p role="status" hidden="${() => view.mode === 'success' || !view.acknowledged}">${() => t(view.acknowledged)}</p>
-      <div class="checkin-actions"><button type="button" class="primary" disabled="${() => !view.ready || view.busy}" @click="${edit}">${() => t(active() ? 'Mainīt / atjaunot reģistrēšanos' : 'Reģistrēties vilcienā')}</button>
+      <div class="checkin-actions"><button type="button" class="primary" disabled="${() => !view.ready || view.busy || view.uncertain}" @click="${edit}">${() => t(active() ? 'Mainīt / atjaunot reģistrēšanos' : 'Reģistrēties vilcienā')}</button>
         <button type="button" @click="${close}">${() => t('Skatīt biļeti')}</button></div>
-      <button class="checkin-checkout" type="button" hidden="${() => !active()}" disabled="${() => !view.ready || view.busy}" @click="${checkOut}">${() => t('Izrakstīties')}</button>
+      <button class="checkin-checkout" type="button" hidden="${() => !active() && view.operation !== 'checkout'}" disabled="${() => !view.ready || view.busy}" @click="${checkOut}">${() => t(view.busy && view.operation === 'checkout' ? 'Saglabā…' : view.uncertain && view.operation === 'checkout' ? 'Mēģināt vēlreiz' : 'Izrakstīties')}</button>
     </section>
     <form hidden="${() => view.mode !== 'form'}" @submit="${submit}">
-      <fieldset disabled="${() => view.busy}"><legend>${() => t('Izvēlies vagonu no braukšanas priekšgala')}</legend>
+      <fieldset disabled="${() => view.busy || view.uncertain || view.conflict}"><legend>${() => t('Izvēlies vagonu no braukšanas priekšgala')}</legend>
         <div class="checkin-train"><strong class="checkin-destination" hidden="${() => !view.direction}">${() => t(view.direction === 'towards_riga' ? 'Rīga' : 'Prom no Rīgas')}</strong>
           <div class="checkin-carriages"><span class="checkin-arrow" aria-hidden="true">↑</span>
             ${[1, 2, 3, 4].map(position => html`<label class="${() => `checkin-carriage${view.carriage === position ? ' selected' : ''}`}"><input type="radio" name="checkinCarriage" value="${position}" checked="${() => view.carriage === position}" @change="${() => { view.carriage = position; }}" required><span>${() => t('{n}. vagons', { n: position })}</span><small>${() => t(position === 1 ? 'Priekšgals' : position === 4 ? 'Aizmugure' : '{n}. no priekšgala', { n: position })}</small></label>`)}</div>
           <span class="checkin-destination" hidden="${() => !view.direction}">${() => t(view.direction === 'towards_riga' ? 'Sākuma punkts' : 'Rīga')}</span></div>
       </fieldset>
-      <fieldset disabled="${() => view.busy}"><legend>${() => t('Braukšanas virziens')}</legend>
+      <fieldset disabled="${() => view.busy || view.uncertain || view.conflict}"><legend>${() => t('Braukšanas virziens')}</legend>
         <div class="checkin-directions">${directions.map(([value, text]) => html`<label><input type="radio" name="checkinDirection" value="${value}" checked="${() => view.direction === value}" @change="${() => { if (view.direction && view.direction !== value) view.carriage = 0; view.direction = value; }}" required>${() => t(text)}</label>`)}</div>
       </fieldset>
-      <button type="submit" class="primary" disabled="${() => !view.ready || view.busy || !view.direction || !view.carriage}">${() => t(view.busy ? 'Saglabā…' : 'Apstiprināt reģistrēšanos')}</button>
-      <button type="button" class="checkin-back" disabled="${() => view.busy}" @click="${() => open('summary')}">${() => t('Atpakaļ')}</button>
+      <button type="submit" class="primary" disabled="${() => !view.ready || view.busy || view.conflict || !view.direction || !view.carriage}">${() => t(view.busy ? 'Saglabā…' : view.uncertain ? 'Mēģināt vēlreiz' : 'Apstiprināt reģistrēšanos')}</button>
+      <button type="button" class="checkin-back" disabled="${() => view.busy || view.uncertain}" @click="${() => open('summary')}">${() => t('Atpakaļ')}</button>
     </form>
     <p role="alert" hidden="${() => !view.error}">${() => t(view.error)}</p>
   </dialog>`(mount);
   dialog = mount.querySelector('dialog');
+  let outsidePointer = null;
+  const outside = event => {
+    const bounds = dialog.getBoundingClientRect();
+    return event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom;
+  };
+  dialog.addEventListener('pointerdown', event => { outsidePointer = event.button === 0 && outside(event) ? event.pointerId : null; });
+  dialog.addEventListener('pointerup', event => {
+    if (outsidePointer === event.pointerId && outside(event)) close();
+    outsidePointer = null;
+  });
+  dialog.addEventListener('pointercancel', () => { outsidePointer = null; });
   dialog.addEventListener('close', () => { if (opener?.isConnected) opener.focus({ preventScroll: true }); });
   document.documentElement.dataset.ticketCheckinUi = 'arrow';
   return {
@@ -110,15 +166,7 @@ export function mountTrainCheckin(mount, getClient) {
       if (Number.isFinite(clock)) view.now = clock;
       if (state?.checkin !== lastOwn) { lastOwn = state?.checkin; view.own = lastOwn || null; }
       if (state?.checkinGroups !== lastGroups) { lastGroups = state?.checkinGroups; view.groups = lastGroups || []; }
-      // One opening attempt for this document. Later arrivals never reopen it.
-      if (view.ready && !noticeAttempted && !document.hidden) {
-        noticeAttempted = true;
-        getClient().claimCheckinNotice(pageId).catch(() => {});
-      }
-      if (view.ready && !noticeShown && view.own?.noticePageId === pageId && Number(view.own.noticeUntilMs) > view.now) {
-        noticeShown = true;
-        if (!document.hidden && !document.querySelector('dialog[open], .code-dialog:not([hidden])')) open('notice');
-      }
+      reconcile();
     }
   };
 }

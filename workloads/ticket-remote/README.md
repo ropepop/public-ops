@@ -15,9 +15,12 @@ Spacetime stores each account's latest direction and carriage for two hours,
 marks it inactive after forty minutes, and provides anonymous grouped summaries.
 Replacing a report resets its times; early check-out retains only its historical
 status. The existing scheduled policy boundary owns expiry, so pages do not poll.
-An atomic account-wide claim permits an opening notice at most once per two hours
-when another active member has a current report. Reconnects and later arrivals
-never reopen that notice within the same document.
+A passive 48px bar above the mobile menu replaces automatic opening notices in
+the current client. Its mirrored direction totals switch to all four carriage
+counts in each direction; separate plus controls preselect a direction in the
+existing dialog. Loading or disconnected counts show dashes, and writes wait for
+the connection. The existing lower menu entry stays in place. The server notice
+claim remains available for older clients.
 
 Viewer rows and raw stream reports are private. `ticketremote_privileged_viewers`
 is restricted to current owners/admins and registered services; ordinary members
@@ -141,9 +144,13 @@ The visible Statistics page refreshes every 15 seconds with one in-flight
 
 Check-in shows the carriage diagram before direction and confirmation. The first
 direction choice preserves an already selected carriage; changing an established
-direction clears it. Account-scoped revisions fence delayed retries, and the
-opening notice requires another active member's current report. Check-in does
-not activate a ticket or create phone demand.
+direction clears it. Account-scoped revisions fence delayed retries. Closing
+the dialog, including an outside tap, hides an in-flight save or checkout without
+cancelling it. Reopening retains the same operation; uncertain results preserve
+the selected values and retry identity until an explicit retry or current server
+state establishes the outcome. Completion never reopens a closed dialog. A page
+reload reads server state and does not replay an operation. Check-in does not
+activate a ticket or create phone demand.
 
 ## Presentation and stream lifetime
 
