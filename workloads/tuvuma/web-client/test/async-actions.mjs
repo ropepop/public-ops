@@ -5,24 +5,38 @@ import ts from 'typescript';
 
 // Execute the production event callbacks with delayed browser/network boundaries.
 // No source assertions, production exports, browser state, or application data.
-const source = readFileSync(new URL('../src/app.ts', import.meta.url), 'utf8');
+const source = readFileSync(process.argv[2] || new URL('../src/app.ts', import.meta.url), 'utf8');
 const ast = ts.createSourceFile('app.ts', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
-const callbacks = ast.statements.filter(node => ts.isFunctionDeclaration(node) && ['upload', 'saveProfile', 'sendMessage', 'submitPlace'].includes(node.name?.text));
-assert.equal(callbacks.length, 4);
+const callbacks = ast.statements.filter(node => ts.isFunctionDeclaration(node) && ['upload', 'saveProfile', 'sendMessage', 'submitPlace', 'reportPane'].includes(node.name?.text));
+assert.equal(callbacks.length, 5);
 const code = ts.transpileModule(callbacks.map(node => node.getText(ast)).join('\n'), { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
 const deferred = () => { let resolve; const promise = new Promise(done => { resolve = done; }); return { promise, resolve }; };
 const tick = () => new Promise(resolve => setImmediate(resolve));
 function setup() {
   const converted = deferred(), uploaded = deferred(), sent = deferred();
-  const calls = { uploads: [], messages: [], refreshes: 0, errors: [], focus: 0, mapViews: [], panes: [] };
+  const calls = { uploads: [], messages: [], refreshes: 0, errors: [], focus: 0, mapViews: [], panes: [], closes: 0 };
   const input = { files: [{ type: 'image/png' }], value: 'First message', isConnected: true, focus() { calls.focus++; } };
   const form = { isConnected: true, values: { title: 'Test place', description: 'Synthetic fixture' }, elements: { namedItem: () => input }, contains: node => node === input };
   const s = { authenticated: true, pane: 'chat', selected: 'recipient-A', uploading: false, error: '', snap: { me: { id: 'owner-A' }, ownMedia: [] } };
-  const context = vm.createContext({ s, locationSequence: 1, messageAttempt: undefined, own: () => s.snap.me, photoBlob: () => converted.promise, api: (...args) => { calls.uploads.push(args); return uploaded.promise; }, action: (...args) => { calls.messages.push(args); return sent.promise; }, refresh: async () => { calls.refreshes++; }, notify() {}, error: e => calls.errors.push(e), crypto: { randomUUID: () => 'nonce' }, document: { activeElement: input }, FormData: class { constructor(form) { this.values = form.values; } get(key) { return this.values[key] ?? null; } }, map: { setView: (...args) => calls.mapViews.push(args) }, open: pane => calls.panes.push(pane) });
+  const context = vm.createContext({ s, locationSequence: 1, messageAttempt: undefined, own: () => s.snap.me, photoBlob: () => converted.promise, api: (...args) => { calls.uploads.push(args); return uploaded.promise; }, action: (...args) => { calls.messages.push(args); return sent.promise; }, refresh: async () => { calls.refreshes++; }, notify() {}, error: e => calls.errors.push(e), crypto: { randomUUID: () => 'nonce' }, document: { activeElement: input }, FormData: class { constructor(form) { this.values = form.values; } get(key) { return this.values[key] ?? null; } }, map: { setView: (...args) => calls.mapViews.push(args) }, close: () => calls.closes++, t: key => key, icon: () => '', html: (_parts, ...values) => values, open: pane => calls.panes.push(pane) });
   vm.runInContext(code, context);
   return { context, calls, input, form, s, converted, uploaded, sent, change() { context.locationSequence++; s.selected = 'recipient-B'; } };
 }
 const cases = {
+  async 'leaving a report form preserves the newer pane after save'() {
+    const x = setup(); x.s.pane = 'report';
+    const submit = x.context.reportPane()[0];
+    const pending = submit({ target: x.form, preventDefault() {} });
+    x.s.pane = 'settings'; x.context.locationSequence++; x.form.isConnected = false;
+    x.sent.resolve(true); await pending;
+    assert.equal(x.calls.closes, 0);
+  },
+  async 'a report closes its unchanged form after success'() {
+    const x = setup(); x.s.pane = 'report';
+    const pending = x.context.reportPane()[0]({ target: x.form, preventDefault() {} });
+    x.sent.resolve(true); await pending; assert.equal(x.calls.closes, 1);
+  },
+
   async 'a saved profile returns to its profile pane'() {
     const x = setup(); x.s.pane = 'edit';
     const pending = x.context.saveProfile({ target: x.form, preventDefault() {} });

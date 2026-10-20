@@ -77,9 +77,9 @@ export async function callback(app:App,request:IncomingMessage,url:URL,signal:Ab
         claims=parseJSON(Buffer.from(verified.payload));break;
       }catch{}
     }
-    const member=(value:unknown,expected:string)=>typeof value==='string'?value===expected:Array.isArray(value)&&value.every(v=>typeof v==='string')&&value.includes(expected);
+    const audienceMatches=(value:unknown)=>value===app.config.clientId||Array.isArray(value)&&value.length===1&&value[0]===app.config.clientId;
     const now=BigInt(Math.floor(Date.now()/1000)),exp=unsignedField(claims,'exp');
-    if(!claims||!member(claims.iss,app.config.issuer)||!member(claims.aud,app.config.clientId)||claims.nonce!==saved.nonce||exp===undefined||exp<=now)throw Error();
+    if(!claims||claims.iss!==app.config.issuer||!audienceMatches(claims.aud)||claims.nonce!==saved.nonce||exp===undefined||exp<=now)throw Error();
     if(Object.hasOwn(claims,'nbf')) {
       const integer=unsignedField(claims,'nbf'),n=claims.nbf;
       const nbf=integer??(typeof n==='number'&&Number.isFinite(n)&&n>=0&&n<2**64?BigInt(Math.round(n)):undefined);

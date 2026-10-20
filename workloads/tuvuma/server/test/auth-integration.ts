@@ -42,7 +42,7 @@ const base='http://127.0.0.1:9363',audience='tuvuma-security-test';
 let keys:Awaited<ReturnType<typeof generateKeyPair>>,jwk:Awaited<ReturnType<typeof exportJWK>>;
 const codes=new Map<string,{nonce:string,challenge:string,redirect:string}>();
 let issuer='',pkceVerified=false,tokenFault='',slowAuth=false;
-const token=(aud:string,nonce='')=>new SignJWT({nonce}).setProtectedHeader({alg:'RS256',kid:jwk.kid}).setIssuer(issuer).setAudience(aud).setSubject('same-synthetic-account').setIssuedAt().setExpirationTime('10m').sign(keys.privateKey);
+const token=(aud:string|string[],nonce='')=>new SignJWT({nonce}).setProtectedHeader({alg:'RS256',kid:jwk.kid}).setIssuer(issuer).setAudience(aud).setSubject('same-synthetic-account').setIssuedAt().setExpirationTime('10m').sign(keys.privateKey);
 provider=createServer(async(req,res)=>{
   const url=new URL(req.url!,issuer);res.setHeader('Content-Type','application/json');
   if(url.pathname.includes('openid-configuration')){if(slowAuth)await delay(4000);return res.end(JSON.stringify({issuer,jwks_uri:issuer+'/keys',authorization_endpoint:issuer+'/authorize',token_endpoint:issuer+'/token'}));}
@@ -61,7 +61,7 @@ provider=createServer(async(req,res)=>{
     if(tokenFault==='nbf-rounded')signed.nbf=Math.floor(Date.now()/1000)+0.25;
     if(tokenFault==='nbf-negative')signed.nbf=-1;
     if(tokenFault==='nbf-overflow')signed.nbf=2**64;
-    let idToken=await new SignJWT(signed).setProtectedHeader({alg:'RS256',kid:jwk.kid}).setAudience(tokenFault==='audience'?'other-client':audience).setSubject('same-synthetic-account').setIssuedAt().setExpirationTime(tokenFault==='expiry'?'0s':'10m').sign(keys.privateKey);
+    let idToken=await new SignJWT(signed).setProtectedHeader({alg:'RS256',kid:jwk.kid}).setAudience(tokenFault==='audience'?'other-client':tokenFault==='audience-extra'?[audience,'untrusted-client']:tokenFault==='audience-array'?[audience]:audience).setSubject('same-synthetic-account').setIssuedAt().setExpirationTime(tokenFault==='expiry'?'0s':'10m').sign(keys.privateKey);
     if(tokenFault==='signature'){const parts=idToken.split('.');parts[2]=(parts[2][0]==='A'?'B':'A')+parts[2].slice(1);idToken=parts.join('.');}
     return res.end(JSON.stringify({id_token:idToken,token_type:'Bearer'}));
   }
@@ -103,10 +103,11 @@ try{
   await json('/api/action',current,{type:'location',lat:56.961234,lng:24.123456,source:'city'});
   const oldGuest=await connect(current.split('=')[1]);
   const rejected=await login(current,true);assert.equal(rejected.status,400,'State mismatch is rejected');
-  for(const fault of ['signature','nonce','issuer','audience','expiry']){tokenFault=fault;const denied=await login(current);assert.equal(denied.status,400,`Invalid ${fault} must fail before account claim`);assert(!denied.headers.getSetCookie().some(v=>v.startsWith('tuvuma_session=')));}tokenFault='';
+  for(const fault of ['signature','nonce','issuer','audience','audience-extra','expiry']){tokenFault=fault;const denied=await login(current);assert.equal(denied.status,400,`Invalid ${fault} must fail before account claim`);assert(!denied.headers.getSetCookie().some(v=>v.startsWith('tuvuma_session=')));}tokenFault='';
   for(const fault of ['nbf-negative','nbf-overflow','issuer-array-other']){tokenFault=fault;const denied=await login(current);assert.equal(denied.status,400,`Invalid ${fault} denied before claim`);assert(!denied.headers.getSetCookie().some(v=>v.startsWith('tuvuma_session=')));}
   tokenFault='nbf-rounded';const rounded=await login(current);assert.equal(rounded.status,302,'Finite nonnegative nbf rounds as the current signed-claim owner does');current=sessionCookie(rounded);
-  tokenFault='issuer-array';const arrayIssuer=await login(current);assert.equal(arrayIssuer.status,503,'Trusted issuer-array passes the application signature guard and is denied by the database identity format');assert(!arrayIssuer.headers.getSetCookie().some(v=>v.startsWith('tuvuma_session=')));tokenFault='';
+  tokenFault='audience-array';const arrayAudience=await login(current);assert.equal(arrayAudience.status,302,'The configured audience may use the JWT singleton-array form');current=sessionCookie(arrayAudience);
+  tokenFault='issuer-array';const arrayIssuer=await login(current);assert.equal(arrayIssuer.status,400,'Issuer must be a URL string and be rejected before account claim');assert(!arrayIssuer.headers.getSetCookie().some(v=>v.startsWith('tuvuma_session=')));tokenFault='';
   // Each provider step fits its own deadline; request receipt must not impose
   // a shorter overall deadline on a valid callback after its body is complete.
   slowAuth=true;const result=await login(current);slowAuth=false;assert.equal(result.status,302,await result.text());assert(pkceVerified);current=sessionCookie(result);
@@ -120,6 +121,8 @@ try{
   assert.equal((await rows(wrong.conn)).length,0,'Another client audience must not read profile views');
   await assert.rejects(()=>wrong.conn.reducers.enter({adult:true,locale:'lv'}),/account_session_required/);
   const fresh=await connect();await assert.rejects(()=>wrong.conn.reducers.claimAccount({secret:'',session:fresh.conn.identity!}),/invalid_account_provider/);
+  const extraAudience=await connect(await token([audience,'untrusted-client']));
+  await assert.rejects(()=>extraAudience.conn.reducers.claimAccount({secret:'',session:fresh.conn.identity!}),/invalid_account_provider/,'Direct database account claims must reject an untrusted additional audience');
   const copied=await connect(current.split('=')[1]);assert.equal((await rows(copied.conn)).length,1);
   assert.equal((await json('/auth/logout',current,{})).r.status,200);assert.equal((await rows(copied.conn)).length,0,'Logout revokes copied native token at DB boundary');current='';
   const again=await login();assert.equal(again.status,302,await again.text());current=sessionCookie(again);
