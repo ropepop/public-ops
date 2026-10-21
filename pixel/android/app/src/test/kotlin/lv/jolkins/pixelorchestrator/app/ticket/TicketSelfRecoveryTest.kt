@@ -1,6 +1,9 @@
 package lv.jolkins.pixelorchestrator.app.ticket
 
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import org.junit.Assert.*
@@ -68,7 +71,7 @@ class TicketSelfRecoveryTest {
       Harness(next.copy(captureGeneration = 10)), Harness(next.copy(currentAnchor = anchor)),
       Harness(next).apply { admission = { false } },
       Harness(next).apply { reconciliationAdmission = { _, _ -> false } },
-      Harness(next).apply { finalizer = { false } }, Harness(next).apply { persistAllowed = false }
+      Harness(next).apply { finalizer = { null } }, Harness(next).apply { persistAllowed = false }
     )
     for (h in failures) {
       val result = h.run(first, retained)
@@ -76,6 +79,7 @@ class TicketSelfRecoveryTest {
       assertEquals(retained.pending, result.state.pending)
       assertEquals(retained.original, result.state.original)
       assertFalse(result.state.completed)
+      assertNull("Observation-only failure must retain the old journal verbatim", h.stored)
       assertTrue(h.taps.isEmpty())
       assertEquals(0, h.restarts)
     }
@@ -110,7 +114,7 @@ class TicketSelfRecoveryTest {
     var restartResult = true
     var crashOnDispatch = false
     var crashAfterNoProgress = false
-    var finalizer: suspend () -> Boolean = { true }
+    var finalizer: suspend (TicketVisualActionObservation) -> TicketVisualActionObservation? = { it }
 
     suspend fun run(initial: TicketVisualActionObservation, retained: TicketSelfRecoveryState = state(),
       dismissOnly: Boolean = false): TicketSelfRecoveryResult = recoverTicket(initial, retained,
@@ -142,18 +146,18 @@ class TicketSelfRecoveryTest {
       },
       observe = { observations.removeFirstOrNull() },
       reconciliationAllowed = { first, next -> reconciliationAdmission(first, next) },
-      dismissOnly = dismissOnly, finalize = { finalizer() })
+      dismissOnly = dismissOnly, finalize = finalizer)
   }
 
   @Test fun protectedRecoveryCommitsCompletionOnlyAfterSafeFinalization() = runBlocking {
     for (safe in listOf(false, true)) {
       val h = Harness(list(2, card()), detail(3))
       var finalized = false
-      h.finalizer = {
+      h.finalizer = { observation ->
         assertFalse(h.stored?.completed == true)
         assertNotNull(h.stored?.pending)
         finalized = true
-        safe
+        observation.takeIf { safe }
       }
       val result = h.run(home(1))
       assertTrue(finalized)
@@ -162,6 +166,59 @@ class TicketSelfRecoveryTest {
       assertEquals(!safe, h.stored?.attention)
       assertEquals(listOf(tickets, unused), h.taps)
       assertEquals(0, h.restarts)
+    }
+  }
+
+  @OptIn(ExperimentalCoroutinesApi::class)
+  @Test fun slowCleanupUsesFreshFinalConsensusAndPreservesOldNavigationOnFailure() = runTest {
+    val uncertain = Harness().apply { dispatchResult = false }
+    val retained = uncertain.run(list(1, card())).state
+    for (failure in listOf("none", "identity", "day", "touch", "source", "panel", "capture_release")) {
+      val started = testScheduler.currentTime
+      fun now() = testScheduler.currentTime - started + 1_200L
+      val before = detail(2).copy(captureStartUs = 1_000_000L, atMillis = 990)
+      val next = before.copy(probeId = 3, captureStartUs = 1_100_000L, atMillis = 1_090)
+      var probe = 3L
+      var captureHeld = true
+      var panelReleased = false
+      var touchCount = 0L
+      val observer = TicketCaptureOnlyObservation(2L, ::now, { captureHeld }) {
+        detail(++probe).copy(captureStartUs = now() * 1_000L, atMillis = now() - 1L,
+          currentAnchor = if (failure == "identity") "d_" + "b".repeat(28) else anchor,
+          detailValidityDay = before.detailValidityDay!! - if (failure == "day") 1 else 0,
+          captureGeneration = if (failure == "source") 3 else 2)
+      }
+      val h = Harness(next)
+      h.finalizer = { chosen -> finalizeTicketSelfRecoveryObservation(chosen,
+        releasePanel = {
+          delay(4_000L)
+          panelReleased = true
+          failure != "panel"
+        },
+        observeStable = {
+          assertTrue(panelReleased)
+          assertTrue(captureHeld)
+          observer.stable(1_000L).also { if (failure == "touch") touchCount++ }
+        },
+        current = { proof -> proof.captureGeneration == 2L && touchCount == 0L &&
+          ticketVisualObservationIsFreshForDispatch(proof, now(), 3_000L) },
+        releaseCapture = { captureHeld = false; failure != "capture_release" }) }
+      val result = h.run(before, retained)
+      assertFalse(ticketVisualObservationIsFreshForDispatch(before, now(), 3_000L))
+      assertEquals(failure == "none", result.ok)
+      assertTrue(h.taps.isEmpty())
+      assertEquals(0, h.restarts)
+      if (result.ok) {
+        assertTrue(ticketVisualObservationIsFreshForDispatch(result.observation, now(), 3_000L))
+        assertTrue(result.observation.captureStartUs > next.captureStartUs)
+        assertEquals(ticketSelfRecoveryIdentity(result.observation), h.stored?.original)
+        assertTrue(h.stored?.completed == true)
+        assertFalse(captureHeld)
+      } else {
+        assertNull(h.stored)
+        assertEquals(retained.pending, result.state.pending)
+        assertEquals(retained.original, result.state.original)
+      }
     }
   }
 

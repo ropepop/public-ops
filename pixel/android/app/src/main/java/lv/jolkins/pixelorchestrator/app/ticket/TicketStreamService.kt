@@ -3387,6 +3387,8 @@ class TicketStreamService : Service() {
     val preferences = getSharedPreferences("ticket_self_recovery", Context.MODE_PRIVATE)
     val encoded = json.encodeToString(value)
     val prior = loadTicketSelfRecovery()
+    if (prior.pending?.step == TicketSelfRecoveryStep.NAVIGATION &&
+      value.copy(attention = prior.attention, reason = prior.reason) == prior) return true
     val superseded = if (value.completed && value.reason == "ticket_action_current_adopted" &&
       prior.pending?.step == TicketSelfRecoveryStep.NAVIGATION) {
       TicketSupersededRecovery("valid-current-${java.util.UUID.randomUUID()}", episode = prior)
@@ -3726,7 +3728,6 @@ class TicketStreamService : Service() {
     val generation = rootHardwareH264CaptureEngine.currentCaptureGeneration
     val physicalTouch = PhoneAutomationServiceBridge.currentRootPhysicalTouchState()
     var inputFence: PhoneAutomationTicketInputFence? = null
-    var finalObservation = initial
     suspend fun current(before: TicketVisualActionObservation): Boolean {
       val fence = inputFence ?: return false
       val touch = PhoneAutomationServiceBridge.currentRootPhysicalTouchState()
@@ -3779,14 +3780,19 @@ class TicketStreamService : Service() {
             allowed = { ticketSelfRecoveryAvailable(actionId.ifBlank { "ticket_self_recovery" }) }) { remaining ->
             awaitStableTicketVisualActionObservation("ticket_self_recovery_transition",
               remaining.coerceAtMost(TICKET_ACTION_V3_VISUAL_TIMEOUT_MILLIS), allowUnknown = true)
-          }?.also { finalObservation = it }
+          }
         },
         reconciliationAllowed = { first, next ->
           current(first) && current(next) && lease.beforeMutationAllowed() && current(first) && current(next)
         },
         dismissOnly = dismissOnly,
-        finalize = { actionId.isNotBlank() ||
-          lease.releaseAfterFinalConvergence("ticket_self_recovery_complete").safe && current(finalObservation) }
+        finalize = { before ->
+          if (actionId.isNotBlank()) before else finalizeTicketSelfRecoveryObservation(before,
+            releasePanel = { lease.releaseAfterFinalConvergence("ticket_self_recovery_complete").safe },
+            observeStable = { awaitStableTicketVisualActionObservation(
+              "ticket_self_recovery_final_proof", TICKET_ACTION_V3_VISUAL_TIMEOUT_MILLIS) },
+            current = 2001:db8::1urrent)
+        }
       )
     } } finally { selfRecoveryExecuting = false }
     if (result == null) {
@@ -4424,7 +4430,6 @@ class TicketStreamService : Service() {
           if (it.ownerId.isBlank()) it.copy(ownerId = "ticket_monitor_recovery") else it
         }
         var fence: PhoneAutomationTicketInputFence? = null
-        var finalObservation = first
         suspend fun current(before: TicketVisualActionObservation): Boolean {
           val capturedFence = fence ?: return false
           val touch = PhoneAutomationServiceBridge.currentRootPhysicalTouchState()
@@ -4464,10 +4469,14 @@ class TicketStreamService : Service() {
           observe = {
             awaitTicketSelfRecoveryTransition(loadTicketSelfRecovery(),
               TICKET_ACTION_V3_VISUAL_TIMEOUT_MILLIS + TICKET_ACTION_V3_FINAL_CONVERGENCE_MILLIS,
-              SystemClock::elapsedRealtime, 2001:db8::1vailable, observer::stable)?.also { finalObservation = it }
+              SystemClock::elapsedRealtime, 2001:db8::1vailable, observer::stable)
           },
           reconciliationAllowed = { firstProof, next -> current(firstProof) && current(next) && lease.beforeMutationAllowed() },
-          finalize = { finish() && current(finalObservation) })
+          finalize = { before -> finalizeTicketSelfRecoveryObservation(before,
+            releasePanel = { lease.releaseAfterFinalConvergence("ticket_monitor_recovery_complete").safe },
+            observeStable = { observer.stable(TICKET_ACTION_V3_VISUAL_TIMEOUT_MILLIS) },
+            current = 2001:db8::1urrent,
+            releaseCapture = 2001:db8::1inish) })
       }
     } catch (cancelled: CancellationException) {
       failure = "interrupted"

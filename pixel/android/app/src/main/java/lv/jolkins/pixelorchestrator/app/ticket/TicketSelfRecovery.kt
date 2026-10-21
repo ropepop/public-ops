@@ -107,6 +107,22 @@ internal data class TicketSelfRecoveryResult(
   val ok: Boolean
 )
 
+internal suspend fun finalizeTicketSelfRecoveryObservation(
+  before: TicketVisualActionObservation,
+  releasePanel: suspend () -> Boolean,
+  observeStable: suspend () -> TicketVisualActionObservation?,
+  current: suspend (TicketVisualActionObservation) -> Boolean,
+  releaseCapture: suspend () -> Boolean = { true }
+): TicketVisualActionObservation? {
+  val identity = ticketSelfRecoveryIdentity(before) ?: return null
+  if (!releasePanel()) return null
+  val after = observeStable() ?: return null
+  if (!ticketSelfRecoveryIdentityMatches(identity, after) || !ticketSelfRecoveryCurrentReady(after) ||
+    !current(after)) return null
+  if (!releaseCapture() || !current(after) || !ticketSelfRecoveryCurrentReady(after)) return null
+  return after
+}
+
 @Serializable
 data class TicketCurrentAdoptionReceipt(
   val runId: String = "",
@@ -182,7 +198,7 @@ internal suspend fun recoverTicket(
   observe: suspend () -> TicketVisualActionObservation?,
   reconciliationAllowed: suspend (TicketVisualActionObservation, TicketVisualActionObservation) -> Boolean,
   dismissOnly: Boolean = false,
-  finalize: suspend () -> Boolean = { true }
+  finalize: suspend (TicketVisualActionObservation) -> TicketVisualActionObservation? = { it }
 ): TicketSelfRecoveryResult {
   var state = retained
   var observation = initial
@@ -193,8 +209,9 @@ internal suspend fun recoverTicket(
     return true
   }
   suspend fun failed(reason: String): TicketSelfRecoveryResult {
+    val observationOnly = state == retained && retained.pending?.step == TicketSelfRecoveryStep.NAVIGATION
     state = state.copy(attention = true, completed = false, reason = reason)
-    persist(state)
+    if (!observationOnly) persist(state)
     return TicketSelfRecoveryResult(reason, observation, state, false)
   }
   fun restored(): Boolean = if (dismissOnly) state.original?.let {
@@ -206,7 +223,7 @@ internal suspend fun recoverTicket(
       superseded -> "ticket_action_current_adopted"
       else -> "ticket_action_self_recovered"
     }
-    if (!finalize()) return failed("ticket_action_recovery_finalization_unproved")
+    observation = finalize(observation) ?: return failed("ticket_action_recovery_finalization_unproved")
     if (!noticeOnly && !restored()) return failed("ticket_action_visual_unproved")
     if (!save(state.copy(pending = null, interruptedNavigation = null, restartNeeded = false,
         original = if (noticeOnly) state.original else ticketSelfRecoveryIdentity(observation),
