@@ -41,6 +41,8 @@ public final class TicketRootVisualFixtureMain {
   }
   public static void main(String[] args) {
     int[] detail=detail(),dates=dates();
+    TicketVisualActionClassifier.Result dateProof=TicketVisualActionClassifier.classifyCurrent(null);
+    java.time.Instant dateAt=java.time.Instant.parse("2031-04-15T12:00:00Z");
     long coldStart=System.nanoTime();
     TicketVisualActionClassifier.Result first=TicketVisualActionClassifier.classify(detail);
     require(first.state.equals("activated_detail"),"detail state");
@@ -50,7 +52,8 @@ public final class TicketRootVisualFixtureMain {
     require(range.size()==1,"date range count");
     require(range.get(0).from.toString().equals("2031-04-01")&&range.get(0).until.toString().equals("2031-04-30"),"date values");
     String anchor=range.get(0).anchor;
-    require(anchor.matches("[0-9a-f]{24}")&&anchor.equals(TicketVisualActionClassifier.detailCardAnchor(dates)),"date anchor");
+    TicketVisualActionClassifier.applyDetailValidity(dateProof,dates,dateAt);
+    require(anchor.matches("[0-9a-f]{24}")&&anchor.equals(dateProof.detailCardAnchor),"date anchor");
     long coldUs=(System.nanoTime()-coldStart)/1000;
     int[] compact=new int[48*72];for(int y=0;y<72;y++)for(int x=0;x<48;x++)compact[y*48+x]=detail[y*4*192+x*4];
     require(TicketControlCodeVisualClassifier.classify(compact)==TicketControlCodeVisualClassifier.RAW_TICKET,"control state identity");
@@ -65,7 +68,8 @@ public final class TicketRootVisualFixtureMain {
       require(TicketVisualActionClassifier.classify(detail).wire().equals(first.wire()),"stable action");
       require(TicketVisualActionClassifier.classifyCurrent(detail).wire().equals(first.wire()),"detail-only parity");
       require(TicketVisualActionClassifier.selectedBottomNavigationTab(detail).isEmpty(),"no navigation authority");
-      require(TicketVisualActionClassifier.detailCardAnchor(dates).equals(anchor),"stable date");
+      TicketVisualActionClassifier.applyDetailValidity(dateProof,dates,dateAt);
+      require(dateProof.detailCardAnchor.equals(anchor),"stable date");
       samples[i]=(System.nanoTime()-start)/1000;
     }
     cpu=(Debug.threadCpuTimeNanos()-cpu)/1000;Arrays.sort(samples);

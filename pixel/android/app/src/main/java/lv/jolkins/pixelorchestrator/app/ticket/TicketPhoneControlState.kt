@@ -11,6 +11,8 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 
 internal const val TICKET_CONTROL_OBSERVATION_TTL_MILLIS = 3_000L
 internal const val TICKET_PENDING_RECOVERY_REASON = "ticket_action_navigation_dispatch_uncertain"
@@ -179,6 +181,24 @@ internal class TicketPhoneControlState(
     nowMillis: Long
   ): Boolean = evidence.contextRevision == updates.value.contextRevision &&
     evidence.fence == registrationFence && evidence.fence == fence && evidence.isFresh(nowMillis)
+
+  suspend fun awaitRegistrationEvidence(
+    revision: String,
+    fence: () -> TicketRegistrationEvidenceFence?,
+    nowMillis: () -> Long,
+    timeoutMillis: Long,
+    requestCapture: () -> Unit
+  ): TicketRegistrationVisualEvidence? {
+    registrationEvidence(revision, fence(), nowMillis())?.let { return it }
+    if (!registrationCandidateIsCurrent(revision, fence(), nowMillis())) return null
+    requestCapture()
+    return withTimeoutOrNull(timeoutMillis) {
+      updates.first {
+        it.contextRevision != revision || registrationEvidence(revision, fence(), nowMillis()) != null
+      }
+      registrationEvidence(revision, fence(), nowMillis())
+    }
+  }
 }
 
 /** Action ownership makes public readiness busy; retain its already-admitted identity, while fresh input proof still gates the stroke. */
@@ -206,6 +226,17 @@ internal fun ticketPhoneControlRegistrationIdentity(
     ticketAnchor = it.currentAnchor, detailAnchor = it.currentAnchor
   )
 }
+
+internal fun ticketRegistrationDateProofIsCurrent(
+  observation: TicketVisualActionObservation,
+  expectedAnchor: String,
+  fence: TicketRegistrationEvidenceFence?,
+  nowMillis: Long
+): Boolean = fence != null && observation.state == TicketVisualPhoneState.UNACTIVATED_DETAIL &&
+  observation.currentAnchor == expectedAnchor && observation.captureGeneration == fence.captureGeneration &&
+  observation.captureStartUs / 1_000L >= fence.validAfterMillis &&
+  ticketSelfRecoveryCurrentReady(observation) &&
+  ticketVisualObservationIsFreshForDispatch(observation, nowMillis, TICKET_CONTROL_OBSERVATION_TTL_MILLIS - 1L)
 
 internal data class TicketPhoneControlClock(val serverMillis: Long, val receivedMonotonicMillis: Long) {
   fun observedAtMillis(captureStartUs: Long, nowMillis: Long): Long? {

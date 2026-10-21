@@ -286,13 +286,21 @@ no catch-up burst. Ready transitions publish immediately. Every recheck needs
 new evidence; old or missing observations cannot become current input authority.
 An idle check captures/classifies once without an encoder or wake. When a
 recognized interruption is found while Android is already interactive in panel
-sleep, the existing persisted recovery owner may restore the exact known ticket
-(or the latest unused ticket only when no reliable prior identity exists).
+sleep, the existing persisted recovery owner accepts the open unused or activated
+ticket when a full private proof recognizes its displayed date range as covering
+today in Europe/Riga, including both endpoints. It leaves that ticket open even
+when an older episode remembers a different ticket. A proved expired or future
+detail may return to the list and open an eligible unused ticket; unreadable or
+ambiguous dates remain unproved and cannot authorize navigation or registration.
 Requested private capture-only pairs supply full typed proof; this does not
 start public video, publish control readiness or extend page warmth. Physical
 touch, a returning viewer, explicit cold mode, competing work and unresolved
-action journals stop admission. Pending recovery steps can settle only through
-their existing exact successor proof and are never replayed. Cleanup must prove
+action journals stop admission. Two fresh agreeing valid-current proofs may
+supersede retained uncertain recovery navigation without replaying it: one atomic
+private save preserves the exact old episode as `SUPERSEDED` and installs the
+healthy current baseline after safe cleanup. Other pending effects retain their
+typed settlement rules. Explicit action targets and exact registration/idle
+refresh fences remain separate. Cleanup must prove
 both panel protection and secure-capture release before recovery reports ready.
 Unknown/protected screens, exhausted budgets and uncertain effects retain the
 normal attention notification; monitor rechecks never reset recovery budgets.

@@ -1020,7 +1020,8 @@ public final class TicketRootHardwareH264CaptureMain {
             ), new Rect(0, 0, width, height), paint);
             int[] validityPixels = new int[width * height];
             validity.getPixels(validityPixels, 0, width, 0, 0, width, height);
-            result.detailCardAnchor = TicketVisualActionClassifier.detailCardAnchor(validityPixels);
+            TicketVisualActionClassifier.applyDetailValidity(result, validityPixels,
+              java.time.Instant.now());
           } finally {
             validity.recycle();
           }

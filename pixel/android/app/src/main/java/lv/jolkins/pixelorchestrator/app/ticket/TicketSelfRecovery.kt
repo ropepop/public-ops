@@ -21,7 +21,7 @@ internal suspend fun awaitTicketSelfRecoveryTransition(
       if (observed != null) {
         latest = observed
         if (pending?.step == TicketSelfRecoveryStep.NAVIGATION) {
-          if (ticketSelfRecoveryNavigationTransition(state, pending, observed, currentConsensus = true) ==
+          if (ticketSelfRecoveryNavigationTransition(pending, observed, currentConsensus = true) ==
             TicketViviReauthRestoreTransitionStatus.PROVED) break
         } else if (observed.state != TicketVisualPhoneState.UNKNOWN &&
           (before == null || !ticketVisualObservationsAgree(before, observed))) break
@@ -57,6 +57,11 @@ internal fun ticketSelfRecoveryRecognized(observation: TicketVisualActionObserva
     TicketVisualPhoneState.TICKETS_TIME_EMPTY, TicketVisualPhoneState.UNACTIVATED_DETAIL,
     TicketVisualPhoneState.ACTIVATED_DETAIL)
 
+internal fun ticketSelfRecoveryCurrentReady(observation: TicketVisualActionObservation): Boolean =
+  observation.detailValidityCurrent == true &&
+    observation.detailValidityDay == java.time.LocalDate.now(java.time.ZoneId.of("Europe/Riga")).toEpochDay() &&
+    ticketViviReauthTerminalReadyObservation(observation)
+
 @Serializable
 internal enum class TicketSelfRecoveryStep { NOTICE, NAVIGATION, RESTART }
 
@@ -85,7 +90,7 @@ internal data class TicketSelfRecoveryState(
   val selectedAnchor: String = ""
 )
 
-// New observations cannot change the target of an unfinished recovery.
+// Preserve an unfinished episode until its pending effect is settled or superseded.
 internal fun ticketSelfRecoveryEpisode(
   saved: TicketSelfRecoveryState,
   remembered: TicketSelfRecoveryIdentity?
@@ -150,33 +155,20 @@ internal fun ticketCurrentAdoptionTransition(
   )
 }
 
-private fun ticketSelfRecoveryRestored(
-  state: TicketSelfRecoveryState,
-  observation: TicketVisualActionObservation
-): Boolean = state.original?.let { ticketSelfRecoveryIdentityMatches(it, observation) }
-  ?: (state.selectedAnchor.isNotBlank() &&
-    observation.state == TicketVisualPhoneState.UNACTIVATED_DETAIL &&
-    ticketViviReauthTerminalReadyObservation(observation) &&
-    observation.detailCardAnchor == state.selectedAnchor)
-
 internal fun ticketSelfRecoveryNavigationTransition(
-  state: TicketSelfRecoveryState,
   pending: TicketSelfRecoveryPending,
   observation: TicketVisualActionObservation,
   currentConsensus: Boolean = false
 ): TicketViviReauthRestoreTransitionStatus {
   val kind = pending.navigationKind ?: return TicketViviReauthRestoreTransitionStatus.REJECTED
   if (kind == TicketViviNavigationKind.UNUSED_DETAIL || kind == TicketViviNavigationKind.ACTIVATED_DETAIL) {
-    return if (ticketSelfRecoveryRestored(state, observation)) TicketViviReauthRestoreTransitionStatus.PROVED
+    return if (ticketSelfRecoveryCurrentReady(observation)) TicketViviReauthRestoreTransitionStatus.PROVED
     else if (observation.state == pending.before.state)
       TicketViviReauthRestoreTransitionStatus.WAITING else TicketViviReauthRestoreTransitionStatus.REJECTED
   }
-  // ORIGINAL validates intermediate route edges; exact identity is enforced separately at list and detail.
-  val mode = if (state.original == null) TicketViviNavigationMode.LATEST else TicketViviNavigationMode.ORIGINAL
-  val original = state.original?.let { TicketViviReauthReturnTarget(it.state, it.detailAnchor) }
   val target = TicketViviNavigationTarget(kind, requireNotNull(pending.bounds), pending.selectedAnchor)
-  return if (currentConsensus) ticketViviNavigationPostcondition(mode, original, target, pending.before, observation)
-    else ticketViviNavigationTransition(mode, original, target, pending.before, observation)
+  return if (currentConsensus) ticketViviNavigationPostcondition(TicketViviNavigationMode.LATEST, null, target, pending.before, observation)
+    else ticketViviNavigationTransition(TicketViviNavigationMode.LATEST, null, target, pending.before, observation)
 }
 
 /** The caller owns fresh consensus, physical-touch admission and durable write/readback. */
@@ -205,10 +197,17 @@ internal suspend fun recoverTicket(
     persist(state)
     return TicketSelfRecoveryResult(reason, observation, state, false)
   }
-  fun restored(): Boolean = ticketSelfRecoveryRestored(state, observation)
-  suspend fun finished(noticeOnly: Boolean = false): TicketSelfRecoveryResult {
-    val reason = if (noticeOnly) "ticket_action_notice_cleared" else "ticket_action_self_recovered"
+  fun restored(): Boolean = if (dismissOnly) state.original?.let {
+    ticketSelfRecoveryIdentityMatches(it, observation)
+  } == true else ticketSelfRecoveryCurrentReady(observation)
+  suspend fun finished(noticeOnly: Boolean = false, superseded: Boolean = false): TicketSelfRecoveryResult {
+    val reason = when {
+      noticeOnly -> "ticket_action_notice_cleared"
+      superseded -> "ticket_action_current_adopted"
+      else -> "ticket_action_self_recovered"
+    }
     if (!finalize()) return failed("ticket_action_recovery_finalization_unproved")
+    if (!noticeOnly && !restored()) return failed("ticket_action_visual_unproved")
     if (!save(state.copy(pending = null, interruptedNavigation = null, restartNeeded = false,
         original = if (noticeOnly) state.original else ticketSelfRecoveryIdentity(observation),
         completed = !noticeOnly, attention = false, reason = reason))) {
@@ -220,10 +219,28 @@ internal suspend fun recoverTicket(
     after.probeId > before.probeId && after.captureGeneration == before.captureGeneration
 
   fun transition(pending: TicketSelfRecoveryPending, currentConsensus: Boolean = false): TicketViviReauthRestoreTransitionStatus =
-    ticketSelfRecoveryNavigationTransition(state, pending, observation, currentConsensus)
+    ticketSelfRecoveryNavigationTransition(pending, observation, currentConsensus)
+
+  suspend fun adoptCurrent(): TicketSelfRecoveryResult {
+    val first = observation
+    if (!allowed(first)) return failed("ticket_action_self_recovery_interrupted")
+    val next = observe() ?: return failed("ticket_action_navigation_dispatch_uncertain")
+    if (!fresh(next, first) || first.captureStartUs <= 0L || next.captureStartUs <= first.captureStartUs ||
+      !ticketVisualObservationsAgree(first, next) || !ticketSelfRecoveryCurrentReady(next) ||
+      !reconciliationAllowed(first, next)) return failed("ticket_action_navigation_dispatch_uncertain")
+    observation = next
+    return finished(superseded = true)
+  }
 
   if (state.dismissedNotices.size > 2 || state.dismissedNotices.distinct().size != state.dismissedNotices.size ||
     state.navigationCount !in 0..4) return failed("ticket_action_self_recovery_budget_exhausted")
+  if (!dismissOnly && restored()) {
+    if (!allowed(observation)) return failed("ticket_action_self_recovery_interrupted")
+    if (state.pending?.step == TicketSelfRecoveryStep.NAVIGATION) {
+      return adoptCurrent()
+    }
+    if (state.pending == null) return finished()
+  }
   state.pending?.let { pending ->
     // Retained coordinates can settle a fresh successor, but can never authorize another physical effect.
     if (fresh(observation, pending.before) && restored()) return finished()
@@ -256,24 +273,23 @@ internal suspend fun recoverTicket(
       if (currentConsensus && !reconciliationAllowed(first, observation)) {
         return failed("ticket_action_navigation_dispatch_uncertain")
       }
+      if (!dismissOnly && restored()) return adoptCurrent()
       if (!save(state.copy(pending = null, attention = false))) {
         return failed("ticket_action_self_recovery_journal_failed")
       }
     } else return failed("ticket_action_navigation_dispatch_uncertain")
   }
   if (state.attention) return TicketSelfRecoveryResult(state.reason, observation, state, false)
-  if (state.completed) return if (restored()) finished()
-    else failed("ticket_action_detail_identity_conflict")
+  if (state.completed) state = state.copy(completed = false)
 
   // Two notices, four navigation taps and one restart; the durable counters survive reconnects.
   repeat(8) {
     if (!ticketSelfRecoveryRecognized(observation)) return failed("ticket_action_self_recovery_screen_protected")
     if (dismissOnly && observation.state != TicketVisualPhoneState.VIVI_NOTICE) return finished(noticeOnly = true)
     if (!dismissOnly && restored()) return finished()
-    if ((state.original != null || state.selectedAnchor.isNotBlank()) && observation.state in setOf(
-        TicketVisualPhoneState.UNACTIVATED_DETAIL, TicketVisualPhoneState.ACTIVATED_DETAIL)) {
-      return failed("ticket_action_detail_identity_conflict")
-    }
+    if (observation.state in setOf(TicketVisualPhoneState.UNACTIVATED_DETAIL, TicketVisualPhoneState.ACTIVATED_DETAIL) &&
+      (observation.detailValidityCurrent == null ||
+        observation.detailValidityDay != java.time.LocalDate.now(java.time.ZoneId.of("Europe/Riga")).toEpochDay())) return failed("ticket_action_visual_unproved")
     if (!allowed(observation)) return failed("ticket_action_self_recovery_interrupted")
 
     val pending: TicketSelfRecoveryPending
@@ -293,20 +309,8 @@ internal suspend fun recoverTicket(
       pending = TicketSelfRecoveryPending(TicketSelfRecoveryStep.NOTICE, observation, bounds)
       next = state.copy(dismissedNotices = state.dismissedNotices + observation.currentAnchor)
     } else {
-      val original = state.original
-      val target = if (original != null && observation.state == TicketVisualPhoneState.TICKET_LIST) {
-        val card = ticketIdleRefreshCard(TicketVisualActionObservation(0, original.state,
-          detailCardAnchor = original.cardAnchor), observation)
-          ?: return failed("ticket_action_visual_target_ambiguous")
-        if (original.state == TicketVisualPhoneState.ACTIVATED_DETAIL) {
-          TicketViviNavigationTarget(TicketViviNavigationKind.ACTIVATED_DETAIL,
-            requireNotNull(card.activatedDetailBounds), card.anchor)
-        } else TicketViviNavigationTarget(TicketViviNavigationKind.UNUSED_DETAIL,
-          requireNotNull(card.registrationBounds), card.anchor)
-      } else ticketViviNavigationTarget(
-        if (original == null) TicketViviNavigationMode.LATEST else TicketViviNavigationMode.EXACT,
-        original?.let { TicketViviReauthReturnTarget(it.state, it.detailAnchor) }, observation
-      ) ?: return failed("ticket_action_visual_target_ambiguous")
+      val target = ticketViviNavigationTarget(TicketViviNavigationMode.LATEST, null, observation)
+        ?: return failed("ticket_action_visual_target_ambiguous")
       if (state.navigationCount >= 4) return failed("ticket_action_self_recovery_budget_exhausted")
       pending = TicketSelfRecoveryPending(TicketSelfRecoveryStep.NAVIGATION, observation,
         target.bounds, target.kind, target.selectedAnchor)

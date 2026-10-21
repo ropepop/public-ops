@@ -12,7 +12,10 @@ class TicketMonitoringTest {
   @Test fun failedOrUnfinalizedRecoveryCannotPublishReadyEvenOnAnotherTicketDetail() {
     val initial = TicketMonitoringObservation("not_ready", "unknown", 10_000L)
     val detail = TicketVisualActionObservation(2L, TicketVisualPhoneState.UNACTIVATED_DETAIL,
-      captureStartUs = 11_000_000L)
+      currentAnchor = "d_" + "a".repeat(28), sliderBounds = TicketVisualProbeBounds(20, 168, 180, 196),
+      backBounds = TicketVisualProbeBounds(170, 4, 187, 20),
+      captureStartUs = 11_000_000L, detailValidityCurrent = true,
+      detailValidityDay = java.time.LocalDate.now(java.time.ZoneId.of("Europe/Riga")).toEpochDay())
     for (safe in listOf(false, true)) for (ok in listOf(false, true)) {
       val result = TicketSelfRecoveryResult("ticket_action_detail_identity_conflict", detail,
         TicketSelfRecoveryState(attention = !ok, completed = ok), ok)
@@ -54,7 +57,7 @@ class TicketMonitoringTest {
     schedule.configure(TicketMonitoringConfig(true, "enabled"), 1_000L)
     schedule.reported(ticketMonitoringObservation(null, true, 1_000L), 1_000L)
     schedule.checked(16_000L)
-    val ready = ticketMonitoringObservation(TicketVisualPhoneState.ACTIVATED_DETAIL, false, 15_999L)
+    val ready = ticketMonitoringObservation(TicketVisualPhoneState.ACTIVATED_DETAIL, false, 15_999L, true)
     assertFalse(schedule.shouldReport(ready, 16_000L))
     assertNull(ticketMonitoringProbeDispatch(1L, 16_001L))
     assertFalse(schedule.checkDue(17_000L))
@@ -94,7 +97,7 @@ class TicketMonitoringTest {
     val schedule = TicketMonitoringSchedule()
     schedule.configure(TicketMonitoringConfig(true, "enabled"), 100L)
     var now = 100L
-    schedule.reported(ticketMonitoringObservation(TicketVisualPhoneState.ACTIVATED_DETAIL, false, now), now)
+    schedule.reported(ticketMonitoringObservation(TicketVisualPhoneState.ACTIVATED_DETAIL, false, now, true), now)
     repeat(4) { interval ->
       now += TICKET_MONITOR_INTERVAL_MILLIS
       assertTrue(schedule.checkDue(now))
@@ -105,7 +108,7 @@ class TicketMonitoringTest {
       now += 20L
       assertNull(ticketMonitoringProbeDispatch(interval + 1L, now))
       assertFalse(schedule.checkDue(now + 1L))
-      val ready = ticketMonitoringObservation(TicketVisualPhoneState.ACTIVATED_DETAIL, false, capturedAt)
+      val ready = ticketMonitoringObservation(TicketVisualPhoneState.ACTIVATED_DETAIL, false, capturedAt, true)
       assertTrue(schedule.shouldReport(ready, now + 1_000L))
       now += 1_000L
       schedule.reported(ready, now)
@@ -116,15 +119,17 @@ class TicketMonitoringTest {
     assertTrue(schedule.shouldReport(failedDispatch, now))
     schedule.reported(failedDispatch, now)
     assertFalse(schedule.shouldReport(
-      ticketMonitoringObservation(TicketVisualPhoneState.ACTIVATED_DETAIL, false, now - 1L), now))
+      ticketMonitoringObservation(TicketVisualPhoneState.ACTIVATED_DETAIL, false, now - 1L, true), now))
   }
 
   @Test fun healthClassifiesBothDetailsAndNeverConfusesMissingCaptureWithUnknownScreen() {
     for (state in TicketVisualPhoneState.entries) {
-      val result = ticketMonitoringObservation(state, false, 100L)
+      val result = ticketMonitoringObservation(state, false, 100L, true)
       assertEquals(if (state in setOf(TicketVisualPhoneState.ACTIVATED_DETAIL,
         TicketVisualPhoneState.UNACTIVATED_DETAIL)) "ready" else "not_ready", result.status)
       assertEquals("not_ready", ticketMonitoringObservation(state, true, 100L).status)
+      assertEquals("not_ready", ticketMonitoringObservation(state, false, 100L).status)
+      assertEquals("not_ready", ticketMonitoringObservation(state, false, 100L, false).status)
     }
     assertEquals("unavailable", ticketMonitoringObservation(null, false, 100L).status)
     assertEquals("unknown", ticketMonitoringObservation(TicketVisualPhoneState.UNKNOWN, false, 100L).reason)
@@ -135,7 +140,7 @@ class TicketMonitoringTest {
     assertFalse(schedule.configure(null, 0L))
     assertTrue(schedule.configure(TicketMonitoringConfig(true, "first"), 100L))
     assertTrue(schedule.checkDue(100L))
-    val ready = ticketMonitoringObservation(TicketVisualPhoneState.ACTIVATED_DETAIL, false, 100L)
+    val ready = ticketMonitoringObservation(TicketVisualPhoneState.ACTIVATED_DETAIL, false, 100L, true)
     assertTrue(schedule.shouldReport(ready, 100L))
     schedule.reported(ready, 100L)
     assertFalse(schedule.shouldReport(ready, 101L))

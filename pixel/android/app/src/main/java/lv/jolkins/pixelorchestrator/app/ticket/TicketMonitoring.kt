@@ -19,11 +19,14 @@ internal data class TicketMonitoringObservation(
 }
 
 internal fun ticketMonitoringObservation(
-  state: TicketVisualPhoneState?, busy: Boolean, capturedAtMillis: Long
+  state: TicketVisualPhoneState?, busy: Boolean, capturedAtMillis: Long,
+  detailValidityCurrent: Boolean? = null
 ): TicketMonitoringObservation {
   val reason = when {
     busy -> "busy"
     state == null -> "capture_unavailable"
+    state in setOf(TicketVisualPhoneState.ACTIVATED_DETAIL, TicketVisualPhoneState.UNACTIVATED_DETAIL) &&
+      detailValidityCurrent != true -> "unknown"
     state == TicketVisualPhoneState.ACTIVATED_DETAIL -> "ticket_detail_activated"
     state == TicketVisualPhoneState.UNACTIVATED_DETAIL -> "ticket_detail_unused"
     state == TicketVisualPhoneState.LOGIN_REQUIRED -> "login"
@@ -49,7 +52,7 @@ internal fun ticketMonitoringAfterRecovery(initial: TicketMonitoringObservation,
   if (!finalized) return ticketMonitoringObservation(null, false, now)
   if (result == null) return initial.takeIf { it.fresh(now) } ?: ticketMonitoringObservation(null, false, now)
   return if (result.ok) ticketMonitoringObservation(result.observation.state, false,
-    result.observation.captureStartUs / 1_000L)
+    result.observation.captureStartUs / 1_000L, ticketSelfRecoveryCurrentReady(result.observation))
   else TicketMonitoringObservation("not_ready", "unknown", result.observation.captureStartUs / 1_000L)
 }
 

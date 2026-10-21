@@ -3,6 +3,7 @@ package lv.jolkins.pixelorchestrator.app.ticket
 import java.time.Instant
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
@@ -89,7 +90,7 @@ class TicketPhoneControlStateTest {
     assertFalse(transport.published.last().third)
     assertNull(state.exactContext(unavailable.contextRevision, now))
     assertNull(state.registrationEvidence(unavailable.contextRevision, evidenceFence, now))
-    assertEquals("ready", ticketMonitoringObservation(unavailable.observation!!.state,
+    assertEquals("not_ready", ticketMonitoringObservation(unavailable.observation!!.state,
       unavailable.busy, unavailable.observation.captureStartUs / 1_000L).status)
 
     state.invalidate("input_service_connected", capturedThroughUs = 250_000)
@@ -172,6 +173,70 @@ class TicketPhoneControlStateTest {
 
   private val evidenceFence = TicketRegistrationEvidenceFence(1, 7, 3, 17, 0, 0)
   private fun liveObservation(capture: Long) = observation(capture).copy(probeId = 0, captureGeneration = 7)
+
+  @Test fun freshFastInputEvidenceCannotReplaceCurrentDatedProofBeforeAStroke() {
+    val state = TicketPhoneControlState("pc-test")
+    val anchor = "d_" + "a".repeat(28)
+    state.observe(liveObservation(1_000).copy(currentAnchor = anchor), false, evidenceFence)
+    state.observe(liveObservation(2_000).copy(currentAnchor = anchor), false, evidenceFence)
+    val revision = state.updates.value.contextRevision
+    assertNotNull(state.registrationEvidence(revision, evidenceFence, 2_100))
+    val day = java.time.LocalDate.now(java.time.ZoneId.of("Europe/Riga")).toEpochDay()
+    val proof = observation(2_000).copy(captureGeneration = 7, currentAnchor = anchor, atMillis = 1_990,
+      backBounds = TicketVisualProbeBounds(170, 4, 187, 20), detailValidityCurrent = true, detailValidityDay = day)
+    assertTrue(ticketRegistrationDateProofIsCurrent(proof, proof.currentAnchor, evidenceFence, 2_100))
+    for (invalid in listOf(proof.copy(detailValidityCurrent = false), proof.copy(detailValidityCurrent = null),
+        proof.copy(detailValidityDay = day - 1), proof.copy(captureGeneration = 8),
+        proof.copy(currentAnchor = "private-other"), proof.copy(state = TicketVisualPhoneState.ACTIVATED_DETAIL))) {
+      assertFalse(ticketRegistrationDateProofIsCurrent(invalid, proof.currentAnchor, evidenceFence, 2_100))
+    }
+    assertFalse(ticketRegistrationDateProofIsCurrent(proof, proof.currentAnchor, evidenceFence, 5_000))
+    assertFalse(ticketRegistrationDateProofIsCurrent(proof, proof.currentAnchor,
+      evidenceFence.copy(validAfterMillis = 2_001), 2_100))
+    assertFalse(ticketRegistrationDateProofIsCurrent(proof, proof.currentAnchor, null, 2_100))
+    state.observe(proof.copy(captureStartUs = 2_200_000L, atMillis = 2_190), true, evidenceFence)
+    assertNull(state.exactContext(revision, 2_300))
+    assertTrue(ticketRegistrationDateProofIsCurrent(proof, proof.currentAnchor, evidenceFence, 2_100))
+  }
+
+  @Test fun slowDateProofReacquiresANewLivePairInsteadOfReusingExpiredInputEvidence() = runTest {
+    val state = TicketPhoneControlState("pc-test")
+    val anchor = "d_" + "a".repeat(28)
+    state.observe(liveObservation(1_000).copy(currentAnchor = anchor), false, evidenceFence)
+    state.observe(liveObservation(2_000).copy(currentAnchor = anchor), false, evidenceFence)
+    val revision = state.updates.value.contextRevision
+    val early = state.registrationEvidence(revision, evidenceFence, 2_100)!!
+    advanceTimeBy(4_000)
+    val day = java.time.LocalDate.now(java.time.ZoneId.of("Europe/Riga")).toEpochDay()
+    val dated = observation(6_000).copy(currentAnchor = anchor, captureGeneration = 7, atMillis = 5_990,
+      backBounds = TicketVisualProbeBounds(170, 4, 187, 20), detailCardAnchor = "dated",
+      detailValidityCurrent = true, detailValidityDay = day)
+    state.observe(dated.copy(atMillis = 6_020), true, evidenceFence)
+    var requests = 0
+    val waiting = async {
+      state.awaitRegistrationEvidence(revision, { evidenceFence }, { testScheduler.currentTime + 2_100L }, 1_000L) {
+        requests++
+      }
+    }
+    runCurrent()
+    assertEquals(1, requests)
+    assertFalse(waiting.isCompleted)
+    advanceTimeBy(150)
+    state.observe(liveObservation(6_200).copy(currentAnchor = anchor), true, evidenceFence)
+    runCurrent()
+    assertFalse(waiting.isCompleted)
+    advanceTimeBy(100)
+    state.observe(liveObservation(6_300).copy(currentAnchor = anchor), true, evidenceFence)
+    runCurrent()
+    val prepared = waiting.await()!!
+    val now = testScheduler.currentTime + 2_100L
+    assertFalse(early.isFresh(now))
+    assertEquals(6_200_000L, prepared.first.captureStartUs)
+    assertEquals(6_300_000L, prepared.second.captureStartUs)
+    assertTrue(state.registrationEvidenceIsCurrent(prepared, evidenceFence, now))
+    assertTrue(ticketRegistrationDateProofIsCurrent(dated, anchor, evidenceFence, now))
+    assertNull(state.exactContext(revision, now))
+  }
 
   @Test fun registrationReusesTwoDistinctLivePicturesWithoutTurningThemIntoRequestedProbes() {
     val state = TicketPhoneControlState("pc-test")

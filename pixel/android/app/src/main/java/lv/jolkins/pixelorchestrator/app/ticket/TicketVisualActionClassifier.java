@@ -1,6 +1,7 @@
 package lv.jolkins.pixelorchestrator.app.ticket;
 
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
@@ -80,6 +81,8 @@ public final class TicketVisualActionClassifier {
     /** Private visual identity; only backBounds grants dismissal of a proved notice. */
     public final String currentAnchor;
     public String detailCardAnchor = "";
+    public Boolean detailValidityCurrent = null;
+    public Long detailValidityDay = null;
     public final Bounds sliderBounds;
     public final Bounds controlCodeBounds;
     public final Bounds backBounds;
@@ -111,6 +114,8 @@ public final class TicketVisualActionClassifier {
       value.append("state=").append(state);
       if (!currentAnchor.isEmpty()) value.append(" anchor=").append(currentAnchor);
       if (!detailCardAnchor.isEmpty()) value.append(" detail_card=").append(detailCardAnchor);
+      if (detailValidityDay != null) value.append(" detail_valid_day=").append(detailValidityDay).append(" detail_valid_current=")
+        .append(detailValidityCurrent == null ? "unknown" : detailValidityCurrent);
       if (sliderBounds != null) value.append(" slider=").append(sliderBounds.wire());
       if (controlCodeBounds != null) value.append(" control=").append(controlCodeBounds.wire());
       if (backBounds != null) value.append(" back=").append(backBounds.wire());
@@ -156,12 +161,12 @@ public final class TicketVisualActionClassifier {
   private TicketVisualActionClassifier() {}
 
   public static Result classify(int[] pixels) {
-    return classify(pixels, true, LocalDate.now());
+    return classify(pixels, true, LocalDate.now(ZoneId.of("Europe/Riga")));
   }
 
   /** Detail-only proof path: deliberately skips ticket-list glyph/date recognition. */
   public static Result classifyCurrent(int[] pixels) {
-    return classify(pixels, false, LocalDate.now());
+    return classify(pixels, false, LocalDate.now(ZoneId.of("Europe/Riga")));
   }
 
   /**
@@ -507,10 +512,15 @@ public final class TicketVisualActionClassifier {
   }
 
   /** One complete validity pair, sampled directly from the same picture at twice probe scale. */
-  static String detailCardAnchor(int[] validityBand) {
+  static void applyDetailValidity(Result result, int[] validityBand, java.time.Instant capturedAt) {
+    LocalDate today = capturedAt.atZone(ZoneId.of("Europe/Riga")).toLocalDate();
+    result.detailValidityDay = today.toEpochDay();
     List<TicketVisualDateGlyphRecognizer.DateRange> ranges =
       TicketVisualDateGlyphRecognizer.recognize(validityBand, DETAIL_VALIDITY_WIDTH, DETAIL_VALIDITY_HEIGHT);
-    return ranges.size() == 1 ? ranges.get(0).anchor : "";
+    if (ranges.size() != 1) return;
+    TicketVisualDateGlyphRecognizer.DateRange range = ranges.get(0);
+    result.detailCardAnchor = range.anchor;
+    result.detailValidityCurrent = !today.isBefore(range.from) && !today.isAfter(range.until);
   }
 
   /**
@@ -703,7 +713,7 @@ public final class TicketVisualActionClassifier {
     for (int index = 0; index < cards.size(); index++) {
       Card card = cards.get(index);
       TicketVisualDateGlyphRecognizer.DateRange date = dates.get(index);
-      if (card.registrationBounds == null || date.until.isBefore(today)) continue;
+      if (card.registrationBounds == null || date.from.isAfter(today) || date.until.isBefore(today)) continue;
       int comparison = latestEligibleDate == null ? 1 : date.from.compareTo(latestEligibleDate);
       if (comparison > 0) {
         latestEligibleDate = date.from;

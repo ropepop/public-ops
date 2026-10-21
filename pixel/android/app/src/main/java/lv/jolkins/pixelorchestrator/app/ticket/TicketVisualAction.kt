@@ -590,7 +590,10 @@ internal data class TicketVisualActionObservation(
   /** Local helper generation; never supplied by a browser or persisted in a result. */
   val captureGeneration: Long = 0L,
   /** Exact validity-pair card identity from a full action probe, never an input freshness proof. */
-  val detailCardAnchor: String = ""
+  val detailCardAnchor: String = "",
+  /** Private full-probe verdict only; missing or ambiguous date pairs remain unknown. */
+  val detailValidityCurrent: Boolean? = null,
+  val detailValidityDay: Long? = null
 ) {
   fun timeTicketsNavigationBoundsFor(target: TicketVisualActionTarget): TicketVisualProbeBounds? =
     timeTicketsTabBounds.takeIf {
@@ -655,6 +658,8 @@ internal fun ticketVisualObservationsAgree(
   val anchorsAgree = first.currentAnchor == second.currentAnchor
   if (!anchorsAgree) return false
   if (first.detailCardAnchor != second.detailCardAnchor) return false
+  if (first.detailValidityCurrent != second.detailValidityCurrent) return false
+  if (first.detailValidityDay != second.detailValidityDay) return false
   if (!boundsAgree(first.sliderBounds, second.sliderBounds, geometryTolerance) ||
     !boundsAgree(first.controlCodeBounds, second.controlCodeBounds, geometryTolerance) ||
     !boundsAgree(first.backBounds, second.backBounds, geometryTolerance) ||

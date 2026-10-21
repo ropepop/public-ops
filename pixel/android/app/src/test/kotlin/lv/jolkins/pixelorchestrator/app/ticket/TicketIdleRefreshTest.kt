@@ -242,6 +242,31 @@ class TicketIdleRefreshTest {
     assertEquals(recognized.single().anchor, detailCardAnchor(pixels))
   }
 
+  @Test fun privateValidityUsesInclusiveRigaDaysAndNeverExportsTicketDates() {
+    val band = detailValidityBand(dateFixture())
+    for ((instant, current) in listOf(
+      "2031-03-31T20:59:59Z" to false, "2031-03-31T21:00:00Z" to true,
+      "2031-04-30T20:59:59Z" to true, "2031-04-30T21:00:00Z" to false
+    )) {
+      val result = TicketVisualActionClassifier.classifyCurrent(intArrayOf())
+      val at = java.time.Instant.parse(instant)
+      TicketVisualActionClassifier.applyDetailValidity(result, band, at)
+      assertEquals(current, result.detailValidityCurrent)
+      assertEquals(at.atZone(java.time.ZoneId.of("Europe/Riga")).toLocalDate().toEpochDay(), result.detailValidityDay)
+      assertFalse(result.wire().contains("01.04.2031"))
+      assertFalse(result.wire().contains("2031-04-01"))
+      assertTrue(result.wire().contains("detail_valid_current=$current"))
+    }
+    for (pixels in listOf(dateFixture(text = "01.04.2031"),
+        dateFixture(text = "31.04.2031-30.04.2031"), dateFixture(top = 240))) {
+      val result = TicketVisualActionClassifier.classifyCurrent(intArrayOf())
+      TicketVisualActionClassifier.applyDetailValidity(result, detailValidityBand(pixels), java.time.Instant.parse("2031-04-15T12:00:00Z"))
+      assertNull(result.detailValidityCurrent)
+      assertEquals("", result.detailCardAnchor)
+      assertTrue(result.wire().contains("detail_valid_current=unknown"))
+    }
+  }
+
   @Test fun homeNoticeMayResembleTicketGraphicsButRequiresAllFourNavigationGlyphs() {
     val pixels = homePixels()
     paint(pixels, 4, 32, 188, 56, 0xffbf4020.toInt())
@@ -326,7 +351,7 @@ class TicketIdleRefreshTest {
       TicketVisualActionClassifier.classify(ambiguousTabs).cards.isEmpty())
   }
 
-  @Test fun mutedThinThreeStillIdentifiesTheOnlyNewRegistrationCard() {
+  @Test fun mutedThinThreeRecognizesFutureCardWithoutMakingItEligible() {
     val pixels = oldTimeListPixels()
     paintProbe(pixels, 8, 54, 184, 155, -1)
     paintProbe(pixels, 12, 125, 180, 144, 0xffffa000.toInt())
@@ -344,7 +369,7 @@ class TicketIdleRefreshTest {
     val result = TicketVisualActionClassifier.classify(pixels)
     assertEquals("ticket_list", result.state)
     assertEquals(1, result.cards.size)
-    assertEquals(1, result.cards.count { it.latest && it.registrationBounds != null })
+    assertEquals(0, result.cards.count { it.latest && it.registrationBounds != null })
     assertEquals("2099-09-23", TicketVisualDateGlyphRecognizer.recognize(pixels, 384, 576)
       .first { it.centerY < 300 }.from.toString())
 
@@ -415,6 +440,12 @@ class TicketIdleRefreshTest {
   }
 
   private fun detailCardAnchor(pixels: IntArray): String {
+    val result = TicketVisualActionClassifier.classifyCurrent(intArrayOf())
+    TicketVisualActionClassifier.applyDetailValidity(result, detailValidityBand(pixels), java.time.Instant.now())
+    return result.detailCardAnchor
+  }
+
+  private fun detailValidityBand(pixels: IntArray): IntArray {
     val bounds = TicketVisualActionClassifier.detailValidityBounds(384, 576)
     val width = TicketVisualActionClassifier.DETAIL_VALIDITY_WIDTH
     val height = TicketVisualActionClassifier.DETAIL_VALIDITY_HEIGHT
@@ -423,7 +454,7 @@ class TicketIdleRefreshTest {
       val y = bounds.top + index / width * (bounds.bottom - bounds.top) / height
       pixels[y * 384 + x]
     }
-    return TicketVisualActionClassifier.detailCardAnchor(band)
+    return band
   }
 
   private fun dateFixture(text: String = "01.04.2031-30.04.2031", top: Int = 308): IntArray =
