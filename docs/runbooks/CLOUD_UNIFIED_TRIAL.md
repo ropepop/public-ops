@@ -6,6 +6,32 @@ This table preserves measured outcomes, including failures. Passing a source che
 
 ## Current proof and targets
 
+### Dzimumakts automatic map location — October 21
+
+App-only release `tuvuma-auto-location-20261021`, clean source `288b3c0d…`,
+reuses the first rounded position after adult entry and refreshes data/location
+on foreground return and each visible minute. Repeated GPS uses only an existing
+browser grant; hidden/restricted sessions, stale work and city/map choices are
+protected. Exact private-location confirmation is unchanged. The
+[release report](../../workloads/tuvuma/QA_2026-10-21.md#automatic-map-location-follow-up)
+records regression, gate and proof boundaries.
+
+Cap proof at 12:29:41 UTC was 40,000 TeV enabled. App-only validation passed at
+12:34:53 UTC; no database publication occurred. Public/mounted index `ec9f6816…`
+and `app-46VWJKLF.js` / `ac671425…` match the tested build; server `b55e01d3…`
+and module `56871836…` are unchanged. Ticket, the dedicated tunnel and VPN kept
+identical container identities. Private mirror audit/guarded pull/exact release
+metadata diff/clean re-audit passed; the canonical edited token was preserved.
+Rollback retains `tuvuma-public-preview-20261021`. Final `46VW` local Brave
+passed adult entry, map rendering, reload without the adult gate and zero
+console errors. Location stayed unset; no native prompt appeared, and a harness
+permission read failed, leaving its state unknown. Positive browser GPS and
+live minute/foreground GPS updates remain unproved; the owner tests cover these
+branches. No real GPS was granted. Owned browser tab, local processes, database
+and private artifact/evidence roots were cleaned; original tabs/cookies/storage,
+pre-existing credentials/caches and current/rollback builds were preserved. An
+unusable task-origin cookie may remain after the local database was removed.
+
 ### Dzimumakts inclusive public preview — October 21
 
 Release `tuvuma-public-preview-20261021` delivered clean source

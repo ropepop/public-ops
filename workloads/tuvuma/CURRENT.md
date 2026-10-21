@@ -13,8 +13,8 @@ public origin and provider cap before reporting current availability.
   NIC.lv retains registration; Cloudflare Free owns authoritative DNS and
   traffic protection. HTTPS, the path/query-preserving `www` redirect and
   DNSSEC validation passed. Public NIC WHOIS hides both natural-person contacts.
-- Active public-preview release: `tuvuma-public-preview-20261021`, clean source
-  `49bccd8eb7b044d4df62f78dbf49ef81ff8389c6`. The
+- Active application release: `tuvuma-auto-location-20261021`, clean source
+  `288b3c0d0a1ec94e3c76a15c3f20ab1b645cab28`. The
   [public-preview contract](PUBLIC_PREVIEW.md) defines inclusive individual adult
   profiles, optional public labels, discovery-only filters, selected report
   evidence, reasoned decisions, one appeal per original decision and restricted
@@ -24,9 +24,11 @@ public origin and provider cap before reporting current availability.
   Server SHA256:
   `b55e01d32b207cc5626c12ef9b99f799bfd8e8cdff09cfc505ea4bff4ddb5472`.
   Web index SHA256:
-  `7bf376353e517e9ab53130da0fd3a60f03760ed412f9cfb686bdc6b39e126980`;
-  script `app-S7TLW6X2.js` SHA256:
-  `ffb812a1d1ac9ec8cd4a43d89de7f9a81e1f727883c88d3b9eff3d2ef4bd2a6a`.
+  `ec9f681679c3e40d490acb446f004e0de94368d17c3bf4a12ff5c76b77a37dfa`;
+  script `app-46VWJKLF.js` SHA256:
+  `ac671425d0645fd18603b82bb441382bb6a5b2ba068b13a27b7a1d59c3c1e96f`.
+  This location update changed only the client; server and database artifacts
+  remain from the earlier public-preview release.
   Additive publication preserved all sixteen original table counts and the exact
   authentication/role configuration. The app-only deployment preserved the named
   tunnel, Ticket and VPN processes. Public anonymous health and exact served
@@ -68,8 +70,19 @@ The interface is dark-only, map-first and complete in Latvian, English and
 Russian; [design reference](design/README.md) owns the visual requirements.
 Public coordinates are rounded to 0.01 degrees. No fabricated own pin or public
 profile location appears before a location has been acquired or selected.
-Opening the page requests location; before adult entry, a successful reading
-centers only the map. Existing sessions use the validated save action.
+The first visible anonymous page may request browser location once. Before
+adult entry it only centers the map and keeps a rounded in-memory candidate;
+successful adult entry publishes that candidate without a second request, even
+if its result arrives after entry. Sign-in handoff waits at most fifteen seconds.
+Existing saved pins appear immediately. Authenticated boot, foreground return
+and each visible minute refresh device location only with an existing browser
+grant; prompt/denied/unsupported permission states never trigger automatic GPS.
+Hidden/restricted sessions and overlapping requests are skipped. Chosen city/map
+pins stay until deliberately changed; exact private sharing still needs its
+separate confirmation. The existing foreground/minute refresh also updates data.
+The location owner and scoped checks passed. Final-client local Brave proved
+adult entry, map rendering and retained entry after reload; GPS remained unset
+with unknown browser permission state, so positive browser GPS is not claimed.
 
 Location requests cancel when superseded or the relevant screen/chat changes.
 Profile edits cannot move location. Exact sharing remains bound to its intended
