@@ -64,7 +64,13 @@ report-count bans or automatic moderation decisions.
 The original eligible decision can be appealed once; appeal outcomes do not
 generate another appeal. Deleted content cannot be recreated by reversal.
 A restriction records its current originating case. Reversing an older
-decision cannot lift a newer restriction; duplicate active suspension is denied.
+decision cannot lift a newer restriction or override a newer photo verdict; duplicate active suspension is denied.
+Identical completed legacy photo verdicts keep the same original decision.
+Only public submissions offer approval/rejection; ordinary photo complaints
+offer dismissal, removal or suspension, including complaints about private photos.
+Deleting a pending public original ends only its open submission without an
+adverse decision or appeal. Ordinary complaints and existing adverse history
+remain reviewable; photo deletion does not start the account-deletion clock.
 
 ## Restricted sessions and deletion
 

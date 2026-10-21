@@ -99,6 +99,11 @@ setImmediate(async () => {
     context.fetch=async path=>path==='/api/session'?{status:200,ok:true,json:async()=>({authenticated:true,restricted:true})}:path.startsWith('/api/account')?{status:200,ok:true,json:async()=>({items:[],nextBefore:''})}:{status:401,ok:false,json:async()=>({error:'not_authenticated'})};
     assert.equal(await vm.runInContext("api('/api/snapshot').catch(error=>error.message)",context),'account_suspended');
     assert.equal(vm.runInContext('s.authenticated && s.restricted && s.pane === "activity"',context),true,'Ordinary access denial opens restricted activity while preserving identity');
+    let photoCase={id:'synthetic-case',number:'synthetic-case',category:'photo',status:'open',outcome:'pending',submission:false,ended:false,evidence:[],decisions:[],expiresAt:0};
+    const photoUi=localModules.get('./cases').caseInterface({language:()=> 'en',api:async()=>({items:[photoCase],nextBefore:''}),error:error=>{throw error;},changed:async()=>{},restricted:()=>false,deleteAccount:async()=>{},restores:()=>[]});
+    const options=()=>Array.from(render(photoUi.pane(true)).matchAll(/<option value="([^"]+)"/g),match=>match[1]);
+    await photoUi.load('reports');assert.deepEqual(options(),['dismiss','remove','suspend'],'Ordinary photo reports offer content/report decisions, never publication controls');
+    photoCase={...photoCase,submission:true};await photoUi.load('photos');assert.deepEqual(options(),['approve','reject'],'Only public photo submissions offer approval/rejection');
     console.log('PASS: actual app refresh/receiveSnapshot retain 151 messages across 51 sliding windows, deduplicate/order, revoke historical photo access and reset on chat transition.');
   } catch (error) { console.error(error.message); process.exitCode = 1; }
 });
