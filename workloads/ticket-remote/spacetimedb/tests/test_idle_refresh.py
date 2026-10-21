@@ -35,7 +35,7 @@ import {purgeExpiredCommands,cleanupExpired,fixturePurgeTicketHistory} from './c
 import {updateCommandStatus} from './reconciliation';
 import {insertStreamCommand} from './stream';
 import {upsertViewerFocus} from './phone_reports';
-import {insertPublicRequest,deleteControlRequest} from './control_code';
+import {admitControlRequest,insertPublicRequest,deleteControlRequest} from './control_code';
 import {insertReauthAttempt,reauthAttemptId} from './reauth';
 import {queueIntent} from './queue';
 
@@ -121,6 +121,27 @@ export const fixture_idle_case=db.reducer({case:t.string()},(ctx,{case:which})=>
     const ticket=`idle-${which}`,clock=now(ctx),ms=parseMillis(clock);
     if(!which.endsWith('-assert'))idle_fixture_seed(ctx,ticket);
     switch(which){
+        case 'pending-recovery':{
+            const table=ctx.db.ticketremote_phone_control_state,row=must(table.id.find(phoneId(ticket,'pixel')));
+            table.id.update({...row,reason:'ticket_action_navigation_dispatch_uncertain'});
+            const commands=()=>Array.from(ctx.db.ticketremote_stream_command.iter()).filter(row=>row.ticketId===ticket);
+            const limits=()=>Array.from(ctx.db.ticketremote_member_limit_event.iter()).filter(row=>row.ticketId===ticket);
+            const beforeCommands=commands(),beforeLimits=limits();
+            for(const target of ['open_latest_unactivated','open_latest_and_register','redetect_latest']){
+                const request=`blocked-${target}`;
+                requestAction(ctx,3,ticket,'pixel',request,target,'browser_button','user_request',target==='open_latest_and_register'?request:'','','','user@example.invalid',clock);
+                const action=must(ctx.db.ticketremote_ticket_action_v3.id.find(actionId(ticket,'pixel',request)));
+                eq([action.status,action.reason],['failed','ticket_action_navigation_dispatch_uncertain'],'pending_navigation_rejected');
+            }
+            eq(failure(()=>admitControlRequest(ctx,ticket,'pixel','fixture-session','42','pc-fixture:1','user@example.invalid','blocked-code',clock)),
+                'ticket_action_navigation_dispatch_uncertain','pending_code_rejected');
+            eq(commands(),beforeCommands,'pending_recovery_no_commands');
+            eq(limits(),beforeLimits,'pending_recovery_no_quota_charge');
+            ok(ctx.db.ticketremote_control_code_owner.id.find('blocked-code')===null,'pending_recovery_no_code_owner');
+            requestAction(ctx,3,ticket,'pixel','current-registration','register_current','browser_slider','user_request','current-registration','pc-fixture:1','','user@example.invalid',clock);
+            ok(ctx.db.ticketremote_stream_command.id.find(actionCommandId(ticket,'pixel','current-registration'))!==null,'pending_recovery_current_registration_admitted');
+            break;
+        }
         case 'ordinary-late':case 'registration-late':case 'open-registration-late':case 'scheduled-late':
         case 'ordinary-purged':case 'ordinary-batch':case 'ordinary-action-purged':case 'ordinary-reused':{
             const action=`action-${which}`,activation=['registration-late','open-registration-late'].includes(which),scheduled=which==='scheduled-late';
@@ -510,7 +531,7 @@ def main():
             try:
                 server = start()
                 run([*cli, "publish", *args, "--js-path", str(bundle), "--delete-data=never", "idle-fixture"], cwd=directory)
-                for name in ("ordinary-late", "registration-late", "open-registration-late", "scheduled-late",
+                for name in ("pending-recovery", "ordinary-late", "registration-late", "open-registration-late", "scheduled-late",
                              "ordinary-purged", "ordinary-batch", "ordinary-action-purged", "ordinary-reused",
                              "cadence", "presence", "cancel", "cancel-purged", "expired", "late-success", "history-purged", "claim",
                              "conflict-code", "conflict-reauth", "blocked", "blocked-asleep", "blocked-busy", "blocked-queued", "callback"):

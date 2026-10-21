@@ -4,7 +4,7 @@ import type {TicketremoteTicketActionV3} from './types';
 import {requireService} from './auth';
 import {ensureTicket} from './ticket';
 import {canonicalBackend,mutationLaneConflict} from './admission';
-import {phoneControlRegistrationReady} from './phone_control';
+import {phoneControlRegistrationReady,phoneControlRecoveryPending} from './phone_control';
 import {settleInvitationAction} from './invitations';
 import {activationAdmission} from './activation_history';
 import {admitLimitEvent} from './limits';
@@ -55,6 +55,9 @@ export function requestAction(ctx:Context,version:number,ticketId:string,backend
   expectedContext=boundedText(expectedContext,160);if(target==='register_current'&&!expectedContext)throw new SenderError('ticket_action_interaction_revision_required');
   const existing=ctx.db.ticketremote_ticket_action_v3.id.find(actionId(ticket.id,backend,request));if(existing){if(existing.target===target)return;throw new SenderError('ticket_action_id_reused');}
   if(['show_recent_activated','return_to_latest_unactivated'].includes(target))throw new SenderError('invalid_ticket_action_target');
+  if(target!=='register_current'&&phoneControlRecoveryPending(ctx.db.ticketremote_phone_control_state.id.find(phoneId(ticket.id,backend)))){
+    finishActionWithoutCommand(ctx,pendingAction(ctx,ticket.id,backend,request,target,reason,clock),'ticket_action_navigation_dispatch_uncertain',clock);return;
+  }
   if(mutationLaneConflict(ctx,ticket.id,backend,clock))return queueIntent(ctx,ticket.id,backend,request,email,clock,{kind:'ticket_action_v3',target,source,reason,attempt,expectedContext,schedule:trim(schedule)});
   let revision=request;const row=pendingAction(ctx,ticket.id,backend,request,target,reason,clock),anchor=liveSwitchAnchor(ctx,ticket.id,backend,clock);
   if(target==='register_current'){

@@ -239,7 +239,8 @@ class TicketStreamService : Service() {
         observation,
         otherWork || ticketVisualActionJobOwnershipActive || activeTicketActionPanelDarkLease != null,
         registrationEvidenceFence().takeIf { mayPrepare },
-        inputAvailable = PhoneAutomationServiceBridge.isAccessibilityServiceConnected()
+        inputAvailable = PhoneAutomationServiceBridge.isAccessibilityServiceConnected(),
+        recoveryPending = loadTicketSelfRecovery().pending != null
       )
       if (ticketVisualActionJobOwnershipActive && observation.probeId > 0L &&
         ticketSelfRecoveryIdentity(observation) != null) {
@@ -4441,6 +4442,7 @@ class TicketStreamService : Service() {
               recordTicketEvent("recovery_background_$reason")
             }
           }
+          if (finalized == true && result?.ok == true) selfRecoveryRemembered = ticketSelfRecoveryIdentity(result?.observation)
         } finally {
           selfRecoveryExecuting = false
           monitoringRecoveryActive = false
@@ -6891,6 +6893,10 @@ class TicketStreamService : Service() {
       refreshRequested = rootHardwareH264CaptureEngine.requestImmediateRefresh("control_code_browser_dispatch")
       controlCodePhoneMutationLane.withOwnership {
         if (controlCodeRequestDuplicateActiveOrCompleted(cleanRequestId)) return@withOwnership
+        if (loadTicketSelfRecovery().pending != null) {
+          sendControlCodeFailure(cleanRequestId, TICKET_PENDING_RECOVERY_REASON, startedAtMillis, cleanupPending = false)
+          return@withOwnership
+        }
 
         var panelDarkLeaseAcquired = false
         var resultSent = false

@@ -8,7 +8,7 @@ import {settleInvitationAction,conclusiveCodeFailure} from './invitations';
 import {insertStreamCommand} from './stream';
 import {updateCommandStatus} from './reconciliation';
 import {promoteQueue} from './queue';
-import {phoneControlReady} from './phone_control';
+import {phoneControlReady,phoneControlRecoveryPending} from './phone_control';
 import {admitLimitEvent} from './limits';
 import {cleanTicket,cleanBackend,cleanEmail,phoneId,publicId,jsonObject,trim,boundedText,nonEmpty,allowlisted,safeToken,frameOrdinal,frameOrdinalNumber,parseMillis,saturatingI64,iso,addMillis,now,nowOr} from './primitives';
 
@@ -19,6 +19,7 @@ const resultProof=(proof:string)=>allowlisted(proof,['phone_root','phone_visual'
 export function deleteControlRequest(ctx:Context,id:string){ctx.db.ticketremote_control_code_request.id.delete(id);ctx.db.ticketremote_control_code_owner.id.delete(id);}
 export function admitControlRequest(ctx:Context,ticket:string,backend:string,session:string,digits:string,expectedContext:string,email:string,request:string|undefined,clock:string){
   backend=cleanBackend(backend);const observation=ctx.db.ticketremote_phone_control_state.id.find(phoneId(ticket,backend));
+  if(phoneControlRecoveryPending(observation))throw new SenderError('ticket_action_navigation_dispatch_uncertain');
   if(!expectedContext.startsWith('pc-')||!observation||!phoneControlReady(observation,expectedContext,clock))throw new SenderError('phone_control_context_changed');
   request=request??`${cleanTicket(ticket)}:${trim(session)}:${clock.replace(/[^A-Za-z0-9]/g,'')||'time'}:control_code`;
   const admission=admitLimitEvent(ctx,ticket,email,'control_code',request,clock);if(!admission.allowed)throw new SenderError(admission.reason);

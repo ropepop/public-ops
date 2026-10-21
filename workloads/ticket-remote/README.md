@@ -163,13 +163,13 @@ unavailable. Original receipts/timestamps remain the authority for counts.
 The visible Statistics page refreshes every 15 seconds with one in-flight
 10-second request, retains the last values on failure and stops on access denial.
 
-Check-in shows the carriage diagram before direction and confirmation. The first
-direction choice preserves an already selected carriage; changing an established
-direction clears it. Account-scoped revisions fence delayed retries. Closing
-the dialog, including an outside tap, hides an in-flight save or checkout without
+Check-in opens the compact panel for immediate direction and carriage edits,
+explicit renewal and checkout. Choosing or clearing a direction clears carriage
+in the same write. Account-scoped revisions fence delayed retries. Closing
+the panel, including an outside tap, hides an in-flight save or checkout without
 cancelling it. Reopening retains the same operation; uncertain results preserve
 the selected values and retry identity until an explicit retry or current server
-state establishes the outcome. Completion never reopens a closed dialog. A page
+state establishes the outcome. Completion never reopens a closed panel. A page
 reload reads server state and does not replay an operation. Check-in does not
 activate a ticket or create phone demand.
 
@@ -177,6 +177,9 @@ activate a ticket or create phone demand.
 
 The first mobile viewport contains the stream; status and controls sit below it.
 Command readiness uses current `phone_control_state` independently of media.
+A retained uncertain recovery navigation disables navigation and control-code
+requests before quota admission. A fresh current-ticket slider can still register
+that ticket without replaying or clearing the pending navigation.
 The page owns one media socket, decoder, newest waiting picture and presentation
 path. A picture loses freshness at three seconds. The unavailable panel waits
 for 30 visible seconds without a valid frame receipt, excluding hidden or

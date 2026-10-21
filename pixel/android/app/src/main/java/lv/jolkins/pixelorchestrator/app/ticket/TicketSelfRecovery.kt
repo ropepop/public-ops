@@ -210,6 +210,7 @@ internal suspend fun recoverTicket(
     val reason = if (noticeOnly) "ticket_action_notice_cleared" else "ticket_action_self_recovered"
     if (!finalize()) return failed("ticket_action_recovery_finalization_unproved")
     if (!save(state.copy(pending = null, interruptedNavigation = null, restartNeeded = false,
+        original = if (noticeOnly) state.original else ticketSelfRecoveryIdentity(observation),
         completed = !noticeOnly, attention = false, reason = reason))) {
       return failed("ticket_action_self_recovery_journal_failed")
     }

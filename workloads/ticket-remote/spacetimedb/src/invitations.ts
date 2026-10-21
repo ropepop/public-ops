@@ -90,4 +90,4 @@ export function settleInvitationAction(ctx:Context,ticket:string,command:string,
   }
 }
 export const conclusiveActivationFailure=(_status:string,phase:string,_reason:string)=>['not_dispatched','no_transition','retry_not_dispatched'].includes(phase);
-export const conclusiveCodeFailure=(status:string,reason:string)=>status==='failed'&&['missing_request_id','invalid_code','phone_control_context_changed','control_code_cleanup_pending','control_code_keyboard_cleanup_pending','control_code_panel_dark_unavailable','control_code_keyboard_clamp_unavailable'].includes(reason);
+export const conclusiveCodeFailure=(status:string,reason:string)=>status==='failed'&&['missing_request_id','invalid_code','phone_control_context_changed','ticket_action_navigation_dispatch_uncertain','control_code_cleanup_pending','control_code_keyboard_cleanup_pending','control_code_panel_dark_unavailable','control_code_keyboard_clamp_unavailable'].includes(reason);

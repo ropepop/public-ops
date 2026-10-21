@@ -112,6 +112,40 @@ class TicketPhoneControlStateTest {
     assertFalse(transport.published.last().third)
   }
 
+  @Test fun pendingRecoveryPublishesRestrictionWithoutRemovingCurrentRegistrationProof() = runTest {
+    val state = TicketPhoneControlState("pc-test")
+    val transport = Transport()
+    var now = 200L
+    backgroundScope.launch { TicketPhoneControlPublisher(state, { now }).run(transport) }
+    runCurrent()
+    state.observe(liveObservation(150), false, evidenceFence)
+    val before = state.updates.value.contextRevision
+    now = 400L
+    state.observe(liveObservation(300), false, evidenceFence, recoveryPending = true)
+    runCurrent()
+    val restricted = transport.published.last()
+    assertTrue(restricted.third)
+    assertEquals("ticket_action_navigation_dispatch_uncertain", restricted.first.reason)
+    assertNotEquals(before, restricted.first.contextRevision)
+    assertNull(state.exactContext(before, now))
+    assertNotNull(state.exactContext(restricted.first.contextRevision, now))
+    now = 600L
+    state.observe(liveObservation(500), false, evidenceFence, recoveryPending = true)
+    runCurrent()
+    assertNotNull(state.registrationEvidence(restricted.first.contextRevision, evidenceFence, now))
+    now = 800L
+    state.observe(liveObservation(700), false, evidenceFence, inputAvailable = false, recoveryPending = true)
+    runCurrent()
+    assertFalse(transport.published.last().third)
+    assertEquals("ticket_action_navigation_dispatch_uncertain", transport.published.last().first.reason)
+    now = 1_000L
+    state.observe(liveObservation(900), false, evidenceFence)
+    runCurrent()
+    assertTrue(transport.published.last().third)
+    assertEquals("", transport.published.last().first.reason)
+    assertNotEquals(restricted.first.contextRevision, state.updates.value.contextRevision)
+  }
+
   @Test fun receivedIdentityDoesNotNeedAnEncodedFrameAndRejectsChangedDetail() {
     val state = TicketPhoneControlState("pc-test")
     state.observe(observation(100), false)

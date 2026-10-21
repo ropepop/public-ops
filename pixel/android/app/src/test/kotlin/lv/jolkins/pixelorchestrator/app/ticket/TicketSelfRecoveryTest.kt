@@ -161,6 +161,23 @@ class TicketSelfRecoveryTest {
     assertEquals(anchor, result.observation.currentAnchor)
   }
 
+  @Test fun recoveredFallbackBecomesExactTargetAfterReloadWhenANewerTicketAppears() = runBlocking {
+    val first = Harness(list(2, card("selected_a", true)), detail(3, card = "selected_a"))
+    assertTrue(first.run(home(1), TicketSelfRecoveryState()).ok)
+    val saved = Json.decodeFromString<TicketSelfRecoveryState>(Json.encodeToString(requireNotNull(first.stored)))
+    val newerBounds = TicketVisualProbeBounds(10, 150, 180, 180)
+    val newer = card("newer_b", true).copy(registrationBounds = newerBounds)
+    val next = Harness(list(5, card("selected_a"), newer), detail(6, card = "selected_a"))
+
+    val result = next.run(home(4), ticketSelfRecoveryEpisode(saved, null))
+
+    assertTrue(result.reason, result.ok)
+    assertEquals("selected_a", result.observation.detailCardAnchor)
+    assertEquals(listOf(tickets, unused), next.taps)
+    assertEquals(ticketSelfRecoveryIdentity(result.observation), next.stored?.original)
+    assertEquals(0, next.restarts)
+  }
+
   @Test fun newerMemoryCannotReplaceUnfinishedFallbackSelectionEvenAfterLostAcknowledgement() = runBlocking {
     val uncertain = Harness()
     uncertain.dispatchResult = false

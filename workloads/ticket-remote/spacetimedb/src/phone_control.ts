@@ -49,4 +49,5 @@ export const ticketremote_publish_phone_control_state=db.reducer({ticketId:t.str
 export function phoneControlReady(row:TicketremotePhoneControlState,expectedContext:string,clock:string){
   return row.ready&&!row.busy&&['unactivated_detail','activated_detail'].includes(row.view)&&row.contextRevision===expectedContext&&parseMillis(row.observedAt)>0n&&parseMillis(row.observedAt)<=parseMillis(clock)&&parseMillis(row.expiresAt)>parseMillis(clock);
 }
+export const phoneControlRecoveryPending=(row:TicketremotePhoneControlState|undefined|null)=>row?.reason==='ticket_action_navigation_dispatch_uncertain';
 export function phoneControlRegistrationReady(row:TicketremotePhoneControlState,expectedContext:string,clock:string){return phoneControlReady(row,expectedContext,clock)&&row.view==='unactivated_detail'&&validBounds(row.leftBasisPoints,row.topBasisPoints,row.rightBasisPoints,row.bottomBasisPoints);}

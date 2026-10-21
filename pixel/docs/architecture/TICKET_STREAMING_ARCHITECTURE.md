@@ -30,6 +30,10 @@ Missing input service cannot retain prepared registration evidence or advertise 
 ready slider. The five-minute monitoring observation still reports the recognized
 ticket screen independently; it never grants input authority.
 
+A retained uncertain recovery navigation is published in the existing control
+reason. It blocks navigation and control-code admission before quota or protected
+input preparation, while a fresh current-ticket slider retains its registration exception.
+
 Ticket APK deployment restores its existing input-service permission over both
 SSH and ADB and verifies the component is enabled and bound before succeeding.
 It preserves other Accessibility entries and does not change notification-listener

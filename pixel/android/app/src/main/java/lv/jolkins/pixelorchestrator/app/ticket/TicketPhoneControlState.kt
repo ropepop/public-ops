@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collect
 
 internal const val TICKET_CONTROL_OBSERVATION_TTL_MILLIS = 3_000L
+internal const val TICKET_PENDING_RECOVERY_REASON = "ticket_action_navigation_dispatch_uncertain"
 private const val CLOCK_ANCHOR_MAX_AGE_MILLIS = 30_000L
 
 // The classifier downsamples its input probe before reporting slider geometry.
@@ -88,12 +89,13 @@ internal class TicketPhoneControlState(
     observation: TicketVisualActionObservation,
     busy: Boolean,
     evidenceFence: TicketRegistrationEvidenceFence? = null,
-    inputAvailable: Boolean = true
+    inputAvailable: Boolean = true,
+    recoveryPending: Boolean = false
   ) {
     // The stderr reader may repeat or deliver an old probe after a newer capture.
     if (observation.captureStartUs <= capturedThroughUs) return
     capturedThroughUs = observation.captureStartUs
-    val nextKey = listOf(observation.state, observation.currentAnchor, observation.sliderBounds, inputAvailable)
+    val nextKey = listOf(observation.state, observation.currentAnchor, observation.sliderBounds, inputAvailable, recoveryPending)
     val prior = updates.value.observation
     registrationFirst = prior?.takeIf {
       nextKey == contextKey && evidenceFence != null && evidenceFence == registrationFence &&
@@ -111,6 +113,7 @@ internal class TicketPhoneControlState(
     updates.value = TicketPhoneControlObservation(
       "$sessionId:$contextCounter", ++sequence, observation, busy,
       when {
+        recoveryPending -> TICKET_PENDING_RECOVERY_REASON
         !inputAvailable -> "ticket_action_accessibility_unavailable"
         busy -> "phone_busy"
         observation.currentAnchor.isBlank() -> "ticket_not_identified"
