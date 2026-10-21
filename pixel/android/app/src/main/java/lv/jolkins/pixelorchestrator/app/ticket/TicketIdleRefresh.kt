@@ -1,5 +1,8 @@
 package lv.jolkins.pixelorchestrator.app.ticket
 
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeoutOrNull
+
 internal fun ticketIdleRefreshCard(
   original: TicketVisualActionObservation,
   list: TicketVisualActionObservation
@@ -47,37 +50,55 @@ internal suspend fun refreshCurrentTicket(
     return failed("ticket_action_navigation_dispatch_uncertain")
   }
   var before = initial
+  fun nowMillis() = System.nanoTime() / 1_000_000L
+  var pendingTarget: TicketViviNavigationTarget? = null
   val dispatched = mutableSetOf<TicketViviNavigationKind>()
   // Home -> Tickets -> Time tickets -> exact detail: at most three navigation taps.
   repeat(4) { step ->
-    val observation = observe()?.takeIf { it.probeId > before.probeId &&
-      it.captureGeneration == initial.captureGeneration }
-      ?: return failed("ticket_action_visual_transition_unproved")
-    if (ticketViviReauthRestoredTarget(original, observation) &&
-      observation.detailCardAnchor == initial.detailCardAnchor
-    ) return TicketIdleRefreshResult("ticket_action_current_ticket_refreshed", observation, true)
-    if (observation.state in setOf(TicketVisualPhoneState.ACTIVATED_DETAIL,
+    val deadline = nowMillis() + 15_000L
+    var observation: TicketVisualActionObservation? = null
+    while (nowMillis() < deadline) {
+      val next = withTimeoutOrNull((deadline - nowMillis()).coerceAtLeast(1L)) { observe() }
+        ?.takeIf { it.probeId > before.probeId &&
+        it.captureGeneration == initial.captureGeneration }
+        ?: return failed("ticket_action_visual_transition_unproved")
+      val target = pendingTarget
+      if (target == null || ticketViviNavigationPostcondition(
+          TicketViviNavigationMode.EXACT, original, target, before, next
+        ) == TicketViviReauthRestoreTransitionStatus.PROVED ||
+        next.state != TicketVisualPhoneState.UNKNOWN && next.state != before.state) {
+        observation = next
+        break
+      }
+      delay(90L)
+    }
+    val current = observation ?: return failed("ticket_action_visual_transition_unproved")
+    if (ticketViviReauthRestoredTarget(original, current) &&
+      current.detailCardAnchor == initial.detailCardAnchor
+    ) return TicketIdleRefreshResult("ticket_action_current_ticket_refreshed", current, true)
+    if (current.state in setOf(TicketVisualPhoneState.ACTIVATED_DETAIL,
         TicketVisualPhoneState.UNACTIVATED_DETAIL)) {
       return failed("ticket_action_detail_identity_conflict")
     }
-    val target = if (observation.state == TicketVisualPhoneState.TICKET_LIST) {
-      val card = ticketIdleRefreshCard(initial, observation)
+    val target = if (current.state == TicketVisualPhoneState.TICKET_LIST) {
+      val card = ticketIdleRefreshCard(initial, current)
         ?: return failed("ticket_action_visual_target_ambiguous")
       if (original.state == TicketVisualPhoneState.ACTIVATED_DETAIL) {
         TicketViviNavigationTarget(TicketViviNavigationKind.ACTIVATED_DETAIL,
           requireNotNull(card.activatedDetailBounds), card.anchor)
       } else TicketViviNavigationTarget(TicketViviNavigationKind.UNUSED_DETAIL,
         requireNotNull(card.registrationBounds), card.anchor)
-    } else ticketViviNavigationTarget(TicketViviNavigationMode.EXACT, original, observation)
+    } else ticketViviNavigationTarget(TicketViviNavigationMode.EXACT, original, current)
       ?: return failed("ticket_action_visual_target_ambiguous")
     if (step == 3 || !dispatched.add(target.kind)) {
       return failed("ticket_action_visual_transition_unproved")
     }
     // Admission owns restoration after a viewer returns; every new input still rechecks touch.
-    if (!prepare(observation, target.bounds, target.selectedAnchor) ||
-      !dispatch(observation, target.bounds, target.selectedAnchor)
+    if (!prepare(current, target.bounds, target.selectedAnchor) ||
+      !dispatch(current, target.bounds, target.selectedAnchor)
     ) return failed("ticket_action_navigation_dispatch_uncertain")
-    before = observation
+    before = current
+    pendingTarget = target
   }
   return failed("ticket_action_visual_transition_unproved")
 }

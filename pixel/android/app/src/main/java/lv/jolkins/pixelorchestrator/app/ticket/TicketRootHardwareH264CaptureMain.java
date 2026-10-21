@@ -101,18 +101,20 @@ public final class TicketRootHardwareH264CaptureMain {
     // Construction only reflects hidden APIs and builds immutable capture parameters. It does
     // not acquire pixels; the first capture() remains below the exact activation-token gate.
     SurfaceCapture capture = new SecureScreenCapture(sourceWidth, sourceHeight);
-    // Monitoring uses the same pixels and classifier, but never constructs an encoder or
-    // publishes control geometry. One bounded invocation leaves no capture loop behind.
+    // Monitoring and private action proofs share this one-shot capture before encoder construction.
+    // Full geometry stays with its requesting owner; no media or capture loop is created.
     if (hasFlag(args, "--monitor-once")) {
       Rect crop = sourceCropRect(cropLeftSource, cropTopSource, cropRightSource,
         cropBottomSource, sourceWidth, sourceHeight);
       long capturedAtUs = monotonicTimeUs();
       try (CapturedFrame source = capture.capture()) {
         if (source == null || !frameLooksVisible(source.bitmap, crop)) return;
+        boolean action = hasFlag(args, "--ticket-action-once");
         VisualProbeClassification current = classifyControlCodeVisualState(
-          source.bitmap, crop, false, false, true, true);
+          source.bitmap, crop, false, false, true, !action);
         System.out.println("MONITOR_OBSERVATION capture_start_us=" + capturedAtUs +
-          " result=" + current.state);
+          " result=" + current.state + (action
+            ? " method=ticket_action_visual_probe " + current.extraDiagnostic : ""));
       }
       return;
     }

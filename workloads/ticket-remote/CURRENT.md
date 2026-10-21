@@ -93,9 +93,13 @@ it is not part of ordinary development checks.
   and action owner when clearing notices. The persisted episode shares the phone
   mutation lane, yields to physical touch and cannot replay uncertain input or
   interfere with control-code, registration or account work. Unknown surfaces
-  require attention; background idle does not wake the phone or add polling.
+  require attention. Enabled readiness monitoring can repair the same recognized
+  interruptions while Android is already interactive behind the verified panel
+  clamp. It uses bounded private capture-only probes, never starts public video,
+  wakes the phone or extends page warmth, and preserves unresolved journals.
 - Invitations, train check-in, statistics and readiness notifications are separate
-  product state. Check-in and monitoring never grant phone-input authority.
+  product state. Check-in and coarse monitoring observations never grant phone
+  input authority; recovery requires its own full private visual proof.
 
 ## Verification boundaries and open limits
 

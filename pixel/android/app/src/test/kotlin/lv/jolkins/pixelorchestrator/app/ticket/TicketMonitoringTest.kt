@@ -9,6 +9,19 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class TicketMonitoringTest {
+  @Test fun failedOrUnfinalizedRecoveryCannotPublishReadyEvenOnAnotherTicketDetail() {
+    val initial = TicketMonitoringObservation("not_ready", "unknown", 10_000L)
+    val detail = TicketVisualActionObservation(2L, TicketVisualPhoneState.UNACTIVATED_DETAIL,
+      captureStartUs = 11_000_000L)
+    for (safe in listOf(false, true)) for (ok in listOf(false, true)) {
+      val result = TicketSelfRecoveryResult("ticket_action_detail_identity_conflict", detail,
+        TicketSelfRecoveryState(attention = !ok, completed = ok), ok)
+      val reported = ticketMonitoringAfterRecovery(initial, result, safe, 12_000L)
+      assertEquals(if (!safe) "unavailable" else if (ok) "ready" else "not_ready", reported.status)
+      assertEquals(if (!safe) "capture_unavailable" else if (ok) "ticket_detail_unused" else "unknown", reported.reason)
+    }
+    assertEquals("unavailable", ticketMonitoringAfterRecovery(initial, null, true, 50_000L).status)
+  }
   @Test fun problemRechecksAreBoundedAndKeepTheFiveMinuteReportDeadline() {
     for (problem in listOf(
       ticketMonitoringObservation(null, true, 1_000L),

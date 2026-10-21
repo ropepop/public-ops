@@ -281,8 +281,19 @@ Monitoring uses a separate status-only observation: a five-minute baseline plus
 up to twelve 15-second rechecks after a problem, bounded to three minutes with
 no catch-up burst. Ready transitions publish immediately. Every recheck needs
 new evidence; old or missing observations cannot become current input authority.
-An idle check captures/classifies once without an encoder, wake or navigation,
-under the existing phone ownership guards. Database freshness and overdue
+An idle check captures/classifies once without an encoder or wake. When a
+recognized interruption is found while Android is already interactive in panel
+sleep, the existing persisted recovery owner may restore the exact known ticket
+(or the latest unused ticket only when no reliable prior identity exists).
+Requested private capture-only pairs supply full typed proof; this does not
+start public video, publish control readiness or extend page warmth. Physical
+touch, a returning viewer, explicit cold mode, competing work and unresolved
+action journals stop admission. Pending recovery steps can settle only through
+their existing exact successor proof and are never replayed. Cleanup must prove
+both panel protection and secure-capture release before recovery reports ready.
+Unknown/protected screens, exhausted budgets and uncertain effects retain the
+normal attention notification; monitor rechecks never reset recovery budgets.
+Database freshness and overdue
 status remain distinct from a positively classified non-ticket screen. Keep
 monitoring off during an incompatible rollout; preserve the additive schema
 and stable signing key on rollback. See the [runbook](../../docs/runbooks/MODULE_TICKET_REMOTE.md).

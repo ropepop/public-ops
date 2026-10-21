@@ -23,6 +23,24 @@ class TicketIdleRefreshTest {
     2, TicketVisualPhoneState.TICKET_LIST, cards = cards.toList(), captureGeneration = 2
   )
 
+  @Test fun unchangedHomeAndListWaitForTheirSuccessorsWithoutRepeatingInput() = runBlocking {
+    val tickets = TicketVisualProbeBounds(30, 260, 70, 280)
+    val home = TicketVisualActionObservation(2L, TicketVisualPhoneState.VIVI_HOME,
+      ticketsTabBounds = tickets, bottomTab = TicketViviBottomTab.HOME, captureGeneration = 2L)
+    val ticketList = list(card()).copy(probeId = 5L, bottomTab = TicketViviBottomTab.TICKETS)
+    val observations = ArrayDeque(listOf(home, home.copy(probeId = 3L),
+      home.copy(probeId = 4L, state = TicketVisualPhoneState.UNKNOWN),
+      ticketList, ticketList.copy(probeId = 6L), detail(id = 7L)))
+    val taps = mutableListOf<TicketVisualProbeBounds>()
+    var restarts = 0
+    val result = refreshCurrentTicket(detail(), false, { true }, { restarts++; true },
+      { _, bounds, _ -> taps.add(bounds); true }, { observations.removeFirstOrNull() })
+    assertTrue(result.reason, result.ok)
+    assertEquals(listOf(tickets, unused), taps)
+    assertEquals(1, restarts)
+    assertTrue(observations.isEmpty())
+  }
+
   @Test fun sameUnusedAndActivatedTicketEachRestartOnceAndReopenExactCard() = runBlocking {
     for (active in listOf(false, true)) {
       val before = detail(active)

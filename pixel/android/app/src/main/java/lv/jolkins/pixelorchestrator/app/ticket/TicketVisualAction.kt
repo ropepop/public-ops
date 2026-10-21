@@ -400,6 +400,31 @@ internal fun ticketVisualJournalReconciled(
   return observation.state == expectedState && observation.currentAnchor == journal.intendedAnchor
 }
 
+internal class TicketVisualObservationDeadline(
+  private val startedAt: Long,
+  private val initialTimeout: Long,
+  private val convergence: Long,
+  private val recoveryTimeout: Long
+) {
+  var until = startedAt + initialTimeout
+    private set
+  private var convergenceExtended = convergence == 0L
+
+  fun extend(recover: () -> Boolean): Boolean {
+    if (!convergenceExtended) {
+      convergenceExtended = true
+      until += convergence
+      if (recover()) until = maxOf(until, startedAt + recoveryTimeout)
+      return true
+    }
+    if (!recover()) return false
+    val replacement = startedAt + maxOf(initialTimeout + convergence, recoveryTimeout)
+    if (replacement <= until) return false
+    until = replacement
+    return true
+  }
+}
+
 internal class TicketVisualCaptureRecoveryBudget {
   var consumed: Boolean = false
     private set

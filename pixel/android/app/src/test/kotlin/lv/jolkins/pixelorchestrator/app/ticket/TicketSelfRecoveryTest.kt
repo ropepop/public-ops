@@ -48,6 +48,7 @@ class TicketSelfRecoveryTest {
     var restartResult = true
     var crashOnDispatch = false
     var crashAfterNoProgress = false
+    var finalizer: suspend () -> Boolean = { true }
 
     suspend fun run(initial: TicketVisualActionObservation, retained: TicketSelfRecoveryState = state(),
       dismissOnly: Boolean = false): TicketSelfRecoveryResult = recoverTicket(initial, retained,
@@ -78,7 +79,64 @@ class TicketSelfRecoveryTest {
         restartResult
       },
       observe = { observations.removeFirstOrNull() },
-      reconciliationAllowed = { first, next -> reconciliationAdmission(first, next) }, dismissOnly = dismissOnly)
+      reconciliationAllowed = { first, next -> reconciliationAdmission(first, next) },
+      dismissOnly = dismissOnly, finalize = { finalizer() })
+  }
+
+  @Test fun protectedRecoveryCommitsCompletionOnlyAfterSafeFinalization() = runBlocking {
+    for (safe in listOf(false, true)) {
+      val h = Harness(list(2, card()), detail(3))
+      var finalized = false
+      h.finalizer = {
+        assertFalse(h.stored?.completed == true)
+        assertNotNull(h.stored?.pending)
+        finalized = true
+        safe
+      }
+      val result = h.run(home(1))
+      assertTrue(finalized)
+      assertEquals(safe, result.ok)
+      assertEquals(safe, h.stored?.completed)
+      assertEquals(!safe, h.stored?.attention)
+      assertEquals(listOf(tickets, unused), h.taps)
+      assertEquals(0, h.restarts)
+    }
+  }
+
+  @Test fun successorWaitKeepsItsDeadlineAcrossMissingAndUnchangedSamples() = runBlocking {
+    var now = 10_000L
+    var calls = 0
+    val before = home(1)
+    val saved = state().copy(pending = TicketSelfRecoveryPending(TicketSelfRecoveryStep.NAVIGATION,
+      before, tickets, TicketViviNavigationKind.TICKETS_TAB))
+    val result = awaitTicketSelfRecoveryTransition(saved, 13_000L, { now }) { remaining ->
+      calls++
+      if (calls == 1) {
+        assertEquals(13_000L, remaining)
+        now += 5_000L
+        null
+      } else {
+        now += 100L
+        (if (calls == 2) home(calls.toLong()) else list(calls.toLong(), card()))
+          .copy(atMillis = now - 1L, captureStartUs = now * 1_000L)
+      }
+    }
+    assertEquals(3, calls)
+    assertEquals(TicketVisualPhoneState.TICKET_LIST, result?.state)
+    var allowed = true
+    calls = 0
+    assertNull(awaitTicketSelfRecoveryTransition(saved, 13_000L, { now }, { allowed }) {
+      calls++
+      allowed = false
+      null
+    })
+    assertEquals(1, calls)
+    var cancelled = false
+    assertNull(awaitTicketSelfRecoveryTransition(saved, 20L, { now }) {
+      try { kotlinx.coroutines.CompletableDeferred<TicketVisualActionObservation>().await() }
+      finally { cancelled = true }
+    })
+    assertTrue("The absolute window cancels a blocked probe", cancelled)
   }
 
   @Test fun noticeRestoresExactUnusedAndActivatedTicketInsteadOfLatest() = runBlocking {

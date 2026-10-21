@@ -1,6 +1,36 @@
 package lv.jolkins.pixelorchestrator.app.ticket
 
 import kotlinx.serialization.Serializable
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeoutOrNull
+
+internal suspend fun awaitTicketSelfRecoveryTransition(
+  state: TicketSelfRecoveryState,
+  timeoutMillis: Long,
+  nowMillis: () -> Long,
+  allowed: () -> Boolean = { true },
+  observe: suspend (Long) -> TicketVisualActionObservation?
+): TicketVisualActionObservation? {
+  val pending = state.pending
+  val before = pending?.before
+  val deadline = nowMillis() + timeoutMillis
+  var latest: TicketVisualActionObservation? = null
+  withTimeoutOrNull(timeoutMillis) {
+    while (nowMillis() < deadline && allowed()) {
+      val observed = observe(deadline - nowMillis())
+      if (observed != null) {
+        latest = observed
+        if (pending?.step == TicketSelfRecoveryStep.NAVIGATION) {
+          if (ticketSelfRecoveryNavigationTransition(state, pending, observed, currentConsensus = true) ==
+            TicketViviReauthRestoreTransitionStatus.PROVED) break
+        } else if (observed.state != TicketVisualPhoneState.UNKNOWN &&
+          (before == null || !ticketVisualObservationsAgree(before, observed))) break
+      }
+      if (nowMillis() < deadline && allowed()) delay(100L)
+    }
+  }
+  return latest?.takeIf { allowed() && ticketVisualObservationIsFreshForDispatch(it, nowMillis(), 3_000L) }
+}
 
 @Serializable
 internal data class TicketSelfRecoveryIdentity(
@@ -159,7 +189,8 @@ internal suspend fun recoverTicket(
   restart: suspend (TicketVisualActionObservation) -> Boolean,
   observe: suspend () -> TicketVisualActionObservation?,
   reconciliationAllowed: suspend (TicketVisualActionObservation, TicketVisualActionObservation) -> Boolean,
-  dismissOnly: Boolean = false
+  dismissOnly: Boolean = false,
+  finalize: suspend () -> Boolean = { true }
 ): TicketSelfRecoveryResult {
   var state = retained
   var observation = initial
@@ -177,6 +208,7 @@ internal suspend fun recoverTicket(
   fun restored(): Boolean = ticketSelfRecoveryRestored(state, observation)
   suspend fun finished(noticeOnly: Boolean = false): TicketSelfRecoveryResult {
     val reason = if (noticeOnly) "ticket_action_notice_cleared" else "ticket_action_self_recovered"
+    if (!finalize()) return failed("ticket_action_recovery_finalization_unproved")
     if (!save(state.copy(pending = null, interruptedNavigation = null, restartNeeded = false,
         completed = !noticeOnly, attention = false, reason = reason))) {
       return failed("ticket_action_self_recovery_journal_failed")

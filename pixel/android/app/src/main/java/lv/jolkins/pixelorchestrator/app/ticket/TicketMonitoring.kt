@@ -44,6 +44,15 @@ internal fun ticketMonitoringObservation(
 internal fun ticketMonitoringProbeDispatch(probeId: Long?, now: Long): TicketMonitoringObservation? =
   if (probeId == null) ticketMonitoringObservation(null, false, now) else null
 
+internal fun ticketMonitoringAfterRecovery(initial: TicketMonitoringObservation,
+  result: TicketSelfRecoveryResult?, finalized: Boolean, now: Long): TicketMonitoringObservation {
+  if (!finalized) return ticketMonitoringObservation(null, false, now)
+  if (result == null) return initial.takeIf { it.fresh(now) } ?: ticketMonitoringObservation(null, false, now)
+  return if (result.ok) ticketMonitoringObservation(result.observation.state, false,
+    result.observation.captureStartUs / 1_000L)
+  else TicketMonitoringObservation("not_ready", "unknown", result.observation.captureStartUs / 1_000L)
+}
+
 /** Health cadence only; this state cannot authorize an input or renew a control observation. */
 internal class TicketMonitoringSchedule {
   private var config: TicketMonitoringConfig? = null
