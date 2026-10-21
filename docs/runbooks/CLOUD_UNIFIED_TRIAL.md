@@ -1,10 +1,46 @@
-# Cloud acceptance and timings - October 15–20, 2026
+# Cloud acceptance and timings - October 15–21, 2026
 
 All durations are seconds. The current migration targets **the fastest practical development and deployment from Mac, Codex Cloud and Cursor Cloud**, with network time reported separately. The requested Mac/cloud comparison remains **parity within ±10% for equivalent work**; out-of-range or unproved comparisons remain open. Comparisons require the same operation and consumed public inputs, comparable cache conditions, and equivalent whole-command clock boundaries. Existing single observations remain single observations; retained medians remain historical medians. No new five-run requirement or 0.90 multiplier applies.
 
 This table preserves measured outcomes, including failures. Passing a source check, generating an artifact, delivering it, verifying the running service, and observing the phone are separate results. Nested phases overlap whole-command clocks and must not be added into a fabricated journey total. Model scheduling/thinking is excluded except where explicitly stated. The active machine now generates artifacts; the server receives and runs them.
 
 ## Current proof and targets
+
+### Dzimumakts inclusive public preview — October 21
+
+Release `tuvuma-public-preview-20261021` delivered clean source
+`49bccd8eb7b044d4df62f78dbf49ef81ff8389c6`, implementing the
+[public-preview contract](../../workloads/tuvuma/PUBLIC_PREVIEW.md).
+The [release report](../../workloads/tuvuma/QA_2026-10-21.md) records inclusive
+labels and discovery, selected-original reporting, reasoned decisions, appeals,
+restricted sessions and the new minimized deletion policy, with proof boundaries.
+
+The reviewed module `56871836…` was published additively with
+`--delete-data=never`. Preflight reports/pending photos/messages/timestamp
+collisions were zero; all sixteen original table counts and exact authentication
+configuration matched afterward. Fresh provider proof at 07:36:05 UTC showed the
+40,000-TeV saved cap enabled. Only `tuvuma` was recreated at 08:00:27 UTC;
+standard deployment validation completed at 08:00:31 UTC. Existing tunnel,
+Ticket, VPN and all other container IDs stayed unchanged.
+
+Mounted server `b55e01d3…`, web index `7bf37635…` and script
+`app-S7TLW6X2.js` / `ffb812a1…` match the reviewed artifacts and public responses.
+The component producer-input hash is
+`2a601b840c89a0e51005ee15c0e9c8d9caa7fbea724485cec1cb9dc98a69b16a`;
+this is distinct from the Git source commit. Deployment validation and direct
+database checks established database readiness; anonymous public health returned
+200 with `{ok:true}`. Private mirror audit found only expected release metadata drift;
+guarded pull, exact diff review and clean re-audit passed. The pre-existing
+ignored token's bytes, permissions and ownership stayed unchanged.
+
+Final scoped source/history checks and independent owner-boundary proofs passed;
+the report identifies earlier frozen versions used for expiry/session checks.
+Local Brave photo review/appeal and single restricted-panel checks passed.
+Live acceptance and fixture cleanup remain pending. Fresh email sign-in needs
+the human mailbox step; native upload and restricted delete confirmation remain
+browser gaps. No physical iPhone or real GPS proof is claimed. Rollback retains
+the prior application `tuvuma-keyboard-focus-20261020`; do not destructively remove
+new case records to undo the additive database publication.
 
 ### Dzimumakts four-hour QA closeout — October 20
 

@@ -13,36 +13,35 @@ public origin and provider cap before reporting current availability.
   NIC.lv retains registration; Cloudflare Free owns authoritative DNS and
   traffic protection. HTTPS, the path/query-preserving `www` redirect and
   DNSSEC validation passed. Public NIC WHOIS hides both natural-person contacts.
-- Active application release: `tuvuma-keyboard-focus-20261020`, clean source
-  `092fb689e996efe46e530aed4c68c5496caca0ca`. Authentication requires an exact
-  string issuer and only the configured audience, in either string or
-  singleton-array form, at the callback and database account-claim boundaries.
-  All October 20 database updates preserved tables and retained data.
-  Blocked consent cannot restore private-photo
-  access; moderators cannot suspend themselves and can restore suspended
-  profiles after resolving reports. The review queue and approval action both
-  require a viewable owner. Profile ages match the advertised 18–99 range.
-  Delayed profile/report saves preserve newer navigation; exhausted history
-  stops offering earlier pages. Confirmed unsent private uploads are removed
-  only before a send attempt and while the original account remains active;
-  uncertain sends are never deleted. Error notices follow the selected language
-  and distinguish public/private photo limits and the UTC daily reset.
-  Nested panes preserve their original keyboard opener; closing restores that
-  live control or a navigation fallback without taking focus from an outside control.
-- Database module source: `9141abf9442cb1dc6f9eb09f9ac0d4f17b1ea2ef`, artifact
-  SHA256 `b1c15229f8861d46ddf60749e0cc82d45332468562a0e31100a40d474b6c1d21`.
-  Supplied `enabled` and `approved` flags must be booleans; malformed values
-  cannot grant consent, suspend profiles, join gatherings or change photo review.
-  Existing omitted-field defaults and literal true/false behavior remain valid.
-  This database-only update preserved the unchanged keyboard-focus application;
-  its producer inputs and server bytes match the deployed release.
-- The [October 20 four-hour QA report](QA_2026-10-20.md) records fourteen fixed
-  groups, source/independent checks, live saved-state and Brave proof, and verified
-  cleanup of all four test accounts. The final API check establishes at least
-  4h00m02s after the 12:43:39 UTC start; its completion was bounded by the
-  16:43:41 and 16:43:52 clock reads. Fresh email sign-in still needs the account
-  owner's human step. Public-origin guest upload/interruption and multi-page
-  history remain separate UI gaps; local counterparts are not public proof.
+- Active public-preview release: `tuvuma-public-preview-20261021`, clean source
+  `49bccd8eb7b044d4df62f78dbf49ef81ff8389c6`. The
+  [public-preview contract](PUBLIC_PREVIEW.md) defines inclusive individual adult
+  profiles, optional public labels, discovery-only filters, selected report
+  evidence, reasoned decisions, one appeal per original decision and restricted
+  own-account access. All user-facing flows have Latvian, English and Russian copy.
+- Database module SHA256:
+  `568718362a4798625d1a06f5cf29094c111e64de30dd5ff1835744a4bb992003`.
+  Server SHA256:
+  `b55e01d32b207cc5626c12ef9b99f799bfd8e8cdff09cfc505ea4bff4ddb5472`.
+  Web index SHA256:
+  `7bf376353e517e9ab53130da0fd3a60f03760ed412f9cfb686bdc6b39e126980`;
+  script `app-S7TLW6X2.js` SHA256:
+  `ffb812a1d1ac9ec8cd4a43d89de7f9a81e1f727883c88d3b9eff3d2ef4bd2a6a`.
+  Additive publication preserved all sixteen original table counts and the exact
+  authentication/role configuration. The app-only deployment preserved the named
+  tunnel, Ticket and VPN processes. Public anonymous health and exact served bytes passed; deployment validation
+  and direct configuration/count checks established database readiness.
+- The [October 21 release report](QA_2026-10-21.md) separates source, disposable
+  database, local Brave and public acceptance evidence. Live acceptance and its
+  fixture cleanup are pending. Fresh provider sign-in needs the mailbox owner's
+  human step; native browser file selection and restricted delete confirmation
+  remain unproved. Physical iPhone and real GPS are outside this proof.
+- The [October 20 four-hour report](QA_2026-10-20.md) remains historical evidence
+  for that earlier release. Its immediate case-deletion results do not describe
+  the new policy: an involved account deletion now leaves only minimized case
+  metadata for thirty days, while another surviving account's current self-only
+  restriction review is its own ongoing state. No deleted person's identity,
+  narrative or evidence is retained in that review.
 - The build-only ArrowJS 1.0.6 queued-watcher guard and its lifecycle regression
   remain in place. Dated deployment, rollback and acceptance details belong in
   the [ledger](../../docs/runbooks/CLOUD_UNIFIED_TRIAL.md).
