@@ -29,12 +29,18 @@ public origin and provider cap before reporting current availability.
   `ffb812a1d1ac9ec8cd4a43d89de7f9a81e1f727883c88d3b9eff3d2ef4bd2a6a`.
   Additive publication preserved all sixteen original table counts and the exact
   authentication/role configuration. The app-only deployment preserved the named
-  tunnel, Ticket and VPN processes. Public anonymous health and exact served bytes passed; deployment validation
-  and direct configuration/count checks established database readiness.
+  tunnel, Ticket and VPN processes. Public anonymous health and exact served
+  bytes passed; deployment validation and direct configuration/count checks
+  established database readiness.
 - The [October 21 release report](QA_2026-10-21.md) separates source, disposable
-  database, local Brave and public acceptance evidence. Live acceptance and its
-  fixture cleanup are pending. Fresh provider sign-in needs the mailbox owner's
-  human step; native browser file selection and restricted delete confirmation
+  database, local Brave and public acceptance evidence. Live API and moderator
+  Brave journeys passed, and all three synthetic accounts/content were cleaned.
+  Three anonymous ended case receipts remain intentionally for fixed thirty-day
+  retention; later deletion did not extend the selected case expiry. A fresh
+  magic-link confirmation reached the
+  callback, which correctly required an adult guest for an unmapped provider
+  identity; the existing moderator session was preserved. Fresh linked recovery
+  is not proved. Native browser file selection and restricted delete confirmation
   remain unproved. Physical iPhone and real GPS are outside this proof.
 - The [October 20 four-hour report](QA_2026-10-20.md) remains historical evidence
   for that earlier release. Its immediate case-deletion results do not describe
@@ -78,6 +84,11 @@ denied. Local guest file selection/upload and pending-photo display passed, but
 do not close the public-origin guest upload gap. Keep these boundaries explicit.
 
 ## Operations
+
+The fresh private server mirror was audited clean after the Ticket handoff.
+The canonical local mirror retains a pre-existing edited ignored tunnel token
+and older release metadata; do not push that token or bypass the guarded pull.
+The report records this known local drift separately from the running release.
 
 Follow [README](README.md) for setup, checks, database safeguards and deployment,
 and [service guidance](AGENTS.md) for privacy and product requirements.

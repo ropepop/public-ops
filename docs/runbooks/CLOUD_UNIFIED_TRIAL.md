@@ -23,22 +23,39 @@ configuration matched afterward. Fresh provider proof at 07:36:05 UTC showed the
 standard deployment validation completed at 08:00:31 UTC. Existing tunnel,
 Ticket, VPN and all other container IDs stayed unchanged.
 
-Mounted server `b55e01d3…`, web index `7bf37635…` and script
-`app-S7TLW6X2.js` / `ffb812a1…` match the reviewed artifacts and public responses.
+Host checks established mounted server `b55e01d3…`; public HTTP reads established
+web index `7bf37635…` and script `app-S7TLW6X2.js` / `ffb812a1…`.
+These match the reviewed artifacts.
 The component producer-input hash is
 `2a601b840c89a0e51005ee15c0e9c8d9caa7fbea724485cec1cb9dc98a69b16a`;
 this is distinct from the Git source commit. Deployment validation and direct
 database checks established database readiness; anonymous public health returned
 200 with `{ok:true}`. Private mirror audit found only expected release metadata drift;
 guarded pull, exact diff review and clean re-audit passed. The pre-existing
-ignored token's bytes, permissions and ownership stayed unchanged.
+ignored token's bytes, permissions and ownership stayed unchanged. After the
+Ticket handoff, a new private mirror of `ticket-hardening-20261021-1f5c7024`
+audited clean. Canonical mirror metadata remains older beside its pre-existing
+edited ignored token; no available per-path pull could reconcile metadata
+without touching that edit. This known local drift is preserved, not pushed.
 
 Final scoped source/history checks and independent owner-boundary proofs passed;
 the report identifies earlier frozen versions used for expiry/session checks.
 Local Brave photo review/appeal and single restricted-panel checks passed.
-Live acceptance and fixture cleanup remain pending. Fresh email sign-in needs
-the human mailbox step; native upload and restricted delete confirmation remain
-browser gaps. No physical iPhone or real GPS proof is claimed. Rollback retains
+Live API/moderator Brave acceptance passed: labels/discovery with open contact,
+public-photo rejection/appeal/reversal, explicitly selected private evidence
+after block/revocation, restricted own appeal/restore, and scoped listing removal.
+All three synthetic accounts were deleted through their own sessions; content
+and capabilities were removed. Three anonymous ended cases remain for fixed
+thirty-day retention; the selected expiry did not extend on the second deletion.
+No live expiry wait or purge was performed. Task-owned local/runtime artifacts,
+new history cache and private evidence roots were removed after extraction;
+current/rollback artifacts were retained. Owned browser tabs were closed without
+clearing cookies/storage or changing original tabs. A fresh magic-link
+flow reached the callback, which returned `adult_guest_required` for an unmapped
+provider identity without a linked adult guest; the existing moderator
+session survived. This is not successful fresh recovery. Native upload and
+restricted delete confirmation remain browser gaps. No physical iPhone or real
+GPS proof is claimed. Rollback retains
 the prior application `tuvuma-keyboard-focus-20261020`; do not destructively remove
 new case records to undo the additive database publication.
 
