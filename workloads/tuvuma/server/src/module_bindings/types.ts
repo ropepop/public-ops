@@ -23,6 +23,15 @@ export const AccountLink = __t.object("AccountLink", {
 });
 export type AccountLink = __Infer<typeof AccountLink>;
 
+export const AccountStatus = __t.object("AccountStatus", {
+  id: __t.string(),
+  json: __t.string(),
+});
+export type AccountStatus = __Infer<typeof AccountStatus>;
+
+export const AccountStatusView = __t.object("AccountStatusView", {});
+export type AccountStatusView = __Infer<typeof AccountStatusView>;
+
 export const Attendance = __t.object("Attendance", {
   id: __t.string(),
   listing: __t.string(),
@@ -44,6 +53,44 @@ export const Binding = __t.object("Binding", {
   profile: __t.string(),
 });
 export type Binding = __Infer<typeof Binding>;
+
+export const CaseAccess = __t.object("CaseAccess", {
+  id: __t.string(),
+  profile: __t.string(),
+  caseId: __t.u64(),
+  readable: __t.bool(),
+  order: __t.i64(),
+});
+export type CaseAccess = __Infer<typeof CaseAccess>;
+
+export const CaseCounter = __t.object("CaseCounter", {
+  id: __t.u8(),
+  tail: __t.u64(),
+  legacyDone: __t.bool(),
+});
+export type CaseCounter = __Infer<typeof CaseCounter>;
+
+export const CaseDecision = __t.object("CaseDecision", {
+  id: __t.string(),
+  person: __t.string(),
+  role: __t.string(),
+  action: __t.string(),
+  reason: __t.string(),
+  createdAt: __t.i64(),
+  appealText: __t.string(),
+  appealAt: __t.i64(),
+  appealOutcome: __t.string(),
+  appealReason: __t.string(),
+  appealDecidedAt: __t.i64(),
+});
+export type CaseDecision = __Infer<typeof CaseDecision>;
+
+export const CaseExpiration = __t.object("CaseExpiration", {
+  id: __t.u64(),
+  caseId: __t.u64(),
+  scheduledAt: __t.scheduleAt(),
+});
+export type CaseExpiration = __Infer<typeof CaseExpiration>;
 
 export const CleanupSchedule = __t.object("CleanupSchedule", {
   id: __t.u64(),
@@ -80,6 +127,20 @@ export const Edge = __t.object("Edge", {
   kind: __t.string(),
 });
 export type Edge = __Infer<typeof Edge>;
+
+export const EvidenceRef = __t.object("EvidenceRef", {
+  kind: __t.string(),
+  id: __t.string(),
+  message: __t.string(),
+});
+export type EvidenceRef = __Infer<typeof EvidenceRef>;
+
+export const EvidenceResult = __t.object("EvidenceResult", {
+  available: __t.bool(),
+  text: __t.string(),
+  bytes: __t.byteArray(),
+});
+export type EvidenceResult = __Infer<typeof EvidenceResult>;
 
 export const Listing = __t.object("Listing", {
   id: __t.string(),
@@ -132,6 +193,39 @@ export const Message = __t.object("Message", {
 });
 export type Message = __Infer<typeof Message>;
 
+export const ModerationCase = __t.object("ModerationCase", {
+  id: __t.u64(),
+  number: __t.string(),
+  category: __t.string(),
+  reporter: __t.string(),
+  target: __t.string(),
+  resourceId: __t.string(),
+  reason: __t.string(),
+  get evidence() {
+    return __t.array(EvidenceRef);
+  },
+  status: __t.string(),
+  outcome: __t.string(),
+  createdAt: __t.i64(),
+  updatedAt: __t.i64(),
+  deletedAt: __t.i64(),
+  expiresAt: __t.i64(),
+  legacyId: __t.string(),
+  get decisions() {
+    return __t.array(CaseDecision);
+  },
+  decisionReason: __t.string(),
+  decidedAt: __t.i64(),
+  originalUnavailable: __t.bool(),
+});
+export type ModerationCase = __Infer<typeof ModerationCase>;
+
+export const OwnCaseCounter = __t.object("OwnCaseCounter", {
+  id: __t.string(),
+  tail: __t.i64(),
+});
+export type OwnCaseCounter = __Infer<typeof OwnCaseCounter>;
+
 export const Profile = __t.object("Profile", {
   id: __t.string(),
   name: __t.string(),
@@ -152,12 +246,28 @@ export const Profile = __t.object("Profile", {
 });
 export type Profile = __Infer<typeof Profile>;
 
+export const ProfileLabels = __t.object("ProfileLabels", {
+  id: __t.string(),
+  genders: __t.array(__t.string()),
+  orientations: __t.array(__t.string()),
+  lookingFor: __t.array(__t.string()),
+  genderText: __t.string(),
+  orientationText: __t.string(),
+});
+export type ProfileLabels = __Infer<typeof ProfileLabels>;
+
 export const ProfileLocation = __t.object("ProfileLocation", {
   id: __t.string(),
   source: __t.string(),
   updatedAt: __t.i64(),
 });
 export type ProfileLocation = __Infer<typeof ProfileLocation>;
+
+export const ProfileRestriction = __t.object("ProfileRestriction", {
+  id: __t.string(),
+  caseNumber: __t.string(),
+});
+export type ProfileRestriction = __Infer<typeof ProfileRestriction>;
 
 export const Report = __t.object("Report", {
   id: __t.string(),

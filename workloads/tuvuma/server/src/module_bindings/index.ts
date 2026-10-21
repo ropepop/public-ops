@@ -46,8 +46,11 @@ import SelectMediaReducer from "./select_media_reducer";
 import UploadReducer from "./upload_reducer";
 
 // Import all procedure arg schemas
+import * as AccountReadProcedure from "./account_read_procedure";
+import * as CaseEvidenceProcedure from "./case_evidence_procedure";
 
 // Import all table schema definitions
+import AccountStatusViewRow from "./account_status_view_table";
 import AuthorizedMediaViewRow from "./authorized_media_view_table";
 import SnapshotViewRow from "./snapshot_view_table";
 
@@ -55,6 +58,13 @@ import SnapshotViewRow from "./snapshot_view_table";
 
 /** The schema information for all tables in this module. This is defined the same was as the tables would have been defined in the server. */
 const tablesSchema = __schema({
+  account_status_view: __table({
+    name: 'account_status',
+    indexes: [
+    ],
+    constraints: [
+    ],
+  }, AccountStatusViewRow),
   authorized_media_view: __table({
     name: 'authorized_media',
     indexes: [
@@ -87,6 +97,8 @@ const reducersSchema = __reducers(
 
 /** The schema information for all procedures in this module. This is defined the same way as the procedures would have been defined in the server. */
 const proceduresSchema = __procedures(
+  __procedureSchema("account_read", AccountReadProcedure.params, AccountReadProcedure.returnType),
+  __procedureSchema("case_evidence", CaseEvidenceProcedure.params, CaseEvidenceProcedure.returnType),
 );
 
 /** The remote SpacetimeDB module schema, both runtime and type information. */

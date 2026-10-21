@@ -21,9 +21,10 @@ export type Subscription=ReturnType<ReturnType<DbConnection['subscriptionBuilder
 type PendingSubscription={promise:Promise<Subscription>,controller:AbortController,waiters:number,complete:boolean};
 export class Session {
   last=Date.now();serial:Promise<unknown>=Promise.resolve();clients=new Set<Client>();
-  private ready?:PendingSubscription;private closed=false;
+  private ready?:PendingSubscription;private statusReady?:Promise<Subscription>;private closed=false;
   constructor(readonly conn:DbConnection,readonly token:string) {
     conn.db.snapshot_view.onInsert(ctx=>this.changed(ctx));conn.db.snapshot_view.onUpdate(ctx=>this.changed(ctx));conn.db.snapshot_view.onDelete(ctx=>this.changed(ctx));
+    conn.db.account_status_view.onInsert(ctx=>this.changed(ctx));conn.db.account_status_view.onUpdate(ctx=>this.changed(ctx));conn.db.account_status_view.onDelete(ctx=>this.changed(ctx));
   }
   get active(){return !this.closed&&this.conn.isActive&&!this.conn.isDisconnectRequested;}
   touch(){this.last=Date.now();}
@@ -36,7 +37,9 @@ export class Session {
     if(!this.active)return;
     const event=ctx.event;
     if(event.tag==='SubscribeApplied'||event.tag==='Reducer'&&['select','select_media'].includes(event.value.reducer.name))return;
-    const message=JSON.stringify({type:this.conn.db.snapshot_view.count()?'changed':'sessionEnded'});
+    // Cached views may arrive in different updates during suspension/restoration.
+    // Only the caller's authoritative status read can decide that a binding ended.
+    const message=JSON.stringify({type:'changed'});
     for(const client of this.clients){if(client.queue.length>=64)client.lagged=true;else client.queue.push(message);void this.send(client);}
   }
   private async send(client:Client) {
@@ -53,6 +56,14 @@ export class Session {
     const client:Client={socket,queue:[],sending:false,lagged:false};this.clients.add(client);
     socket.once('close',()=>this.clients.delete(client));socket.once('error',()=>this.clients.delete(client));
   }
+  async status(signal?:AbortSignal){
+    if(!this.active)throw Error('database_unavailable');
+    if(!this.statusReady){this.statusReady=subscribe(this,'SELECT * FROM account_status');this.statusReady.catch(()=>{this.statusReady=undefined;});}
+    await wait(this.statusReady,10000,signal);
+    try{const data=await this.account({statusOnly:true},signal);return {...data.profile,restricted:data.restricted,admin:data.admin};}
+    catch(error){if(/not_authenticated/.test(error instanceof Error?error.message:String(error)))throw Error('not_authenticated');throw error;}
+  }
+  async account(payload:object,signal?:AbortSignal){return parseJSON(await wait(this.conn.procedures.accountRead({payload:JSON.stringify(payload)}),10000,signal));}
   async snapshot(signal?:AbortSignal) {
     if(!this.active)throw Error('database_unavailable');
     let pending=this.ready;
@@ -64,7 +75,9 @@ export class Session {
       if(!pending.complete&&!pending.waiters){pending.controller.abort();if(this.ready===pending)this.ready=undefined;}
     }
     if(!this.active)throw Error('database_unavailable');
-    const row=[...this.conn.db.snapshot_view.iter()][0];if(!row)throw Error('not_authenticated');return parseJSON(row.json);
+    const row=[...this.conn.db.snapshot_view.iter()][0];
+    if(!row){const status=await this.status(signal);throw Error(status.restricted?'account_suspended':'database_unavailable');}
+    return parseJSON(row.json);
   }
 }
 export async function connect(uri:string,database:string,token?:string,signal?:AbortSignal,seconds=10,compression:'brotli'|'none'='brotli'):Promise<Session> {

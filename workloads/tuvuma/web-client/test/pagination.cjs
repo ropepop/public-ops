@@ -12,21 +12,24 @@ const mounts = new Map();
 const html = (parts, ...values) => { const template = target => mounts.set(target, template); return Object.assign(template, { parts, values }); };
 const render = value => Array.isArray(value) ? value.map(render).join('') : value?.parts ? value.parts.map((part, i) => part + (i < value.values.length && !/@\w+="$/.test(part) ? render(value.values[i]) : '')).join('') : typeof value === 'function' ? render(value()) : String(value ?? '');
 const chain = new Proxy({}, { get: (_object, key) => key === 'getBounds' ? () => ({ getWest: () => 23, getEast: () => 25, getSouth: () => 56, getNorth: () => 58 }) : () => chain });
+const localModules = new Map();
 const context = vm.createContext({
   console, URLSearchParams, Map, Set, Date, Intl, Promise, Math, Array, Number, String, JSON,
-  exports: {}, require: id => id === '@arrow-js/core' ? { html, reactive: value => value } : id === 'leaflet' ? { map: () => chain, tileLayer: () => chain, layerGroup: () => chain, marker: () => chain, circleMarker: () => chain } : id === './i18n' ? i18n.exports : {},
+  exports: {}, require: id => id === '@arrow-js/core' ? { html, reactive: value => value } : id === 'leaflet' ? { map: () => chain, tileLayer: () => chain, layerGroup: () => chain, marker: () => chain, circleMarker: () => chain } : id === './i18n' ? i18n.exports : localModules.get(id) || {},
   localStorage: { getItem: () => 'lv', setItem: () => {} },
   document: { hidden: false, documentElement: { dataset: {} }, querySelector: selector => selector, getElementById: () => null, addEventListener: () => {} },
   window: { addEventListener: () => {} }, queueMicrotask: () => {}, setTimeout: () => 1, clearTimeout: () => {}, setInterval: () => 1,
   location: { protocol: 'http:', host: 'localhost' }, navigator: {}, WebSocket: class { static OPEN = 1 },
   fetch: async () => ({ status: 200, ok: true, json: async () => ({ authenticated: false, authEnabled: false }) }),
 });
+for(const name of ['labels','cases']){const output=ts.transpileModule(fs.readFileSync(new URL(`../src/${name}.ts`,pathToFileURL(`${__dirname}/`)),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;const exports={};vm.runInContext(`(function(exports,require){${output}\n})`,context)(exports,context.require);localModules.set('./'+name,exports);}
 vm.runInContext(ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true } }).outputText, context);
 setImmediate(async () => {
   const rows = Array.from({ length: 100 }, (_, index) => ({ id: `m${index + 1}`, sender: 'peer', recipient: 'me', text: `Message ${index + 1}`, createdAt: index + 1, mediaId: index === 0 ? 'private-photo' : '' }));
   const snapshot = messages => ({ me: { id: 'me', locationSet: false }, profiles: [], conversations: [], messages, conversationProfile: { id: 'peer', photos: [], lastSeen: 0 }, myPhotoConsent: true });
   context.fetch = async path => {
     const url = new URL(path, 'http://localhost');
+    if(url.pathname==='/api/session')return {status:200,ok:true,json:async()=>({authenticated:true,restricted:false})};
     const before = Number(url.searchParams.get('before') || 0);
     const messages = rows.filter(row => !before || row.createdAt < before).slice(-50);
     return { status: 200, ok: true, json: async () => structuredClone(snapshot(messages)) };
@@ -80,6 +83,22 @@ setImmediate(async () => {
     context.document.activeElement = opener; vm.runInContext("open('settings')", context);
     opener.isConnected = false; context.document.activeElement = body; vm.runInContext('close()', context);
     assert.equal(context.document.activeElement, fallback, 'A removed opener falls back to a live navigation control');
+    context.labelProfiles=[{id:'undisclosed',age:25,interests:[],photos:[]},{id:'woman',age:25,interests:[],photos:[],genders:['woman'],orientations:['bisexual']},{id:'man',age:25,interests:[],photos:[],genders:['man'],orientations:['gay']}];
+    vm.runInContext('s.snap.profiles=labelProfiles;s.genderFilters=[];s.orientationFilters=[]',context);
+    assert.equal(vm.runInContext('filteredProfiles().length',context),3,'Everyone includes legacy undisclosed profiles');
+    vm.runInContext("s.genderFilters=['woman']",context);
+    assert.deepEqual(Array.from(vm.runInContext('filteredProfiles().map(p=>p.id)',context)),['woman'],'A specific public label excludes undisclosed by default');
+    vm.runInContext('s.genderUndisclosed=true',context);
+    assert.deepEqual(Array.from(vm.runInContext('filteredProfiles().map(p=>p.id)',context)),['undisclosed','woman'],'Undisclosed inclusion is explicit');
+    vm.runInContext("s.genderFilters=[];s.genderUndisclosed=false;s.orientationFilters=['gay']",context);
+    assert.deepEqual(Array.from(vm.runInContext('filteredProfiles().map(p=>p.id)',context)),['man'],'Orientation filters use disclosed labels only');
+    assert.doesNotThrow(()=>render(vm.runInContext("avatar({id:'restricted',name:'Synthetic',account:true})",context)),'A restricted identity has no ordinary photo/profile projection');
+    context.fetch=async path=>({status:path==='/api/session'?503:401,ok:false,json:async()=>({error:'database_unavailable'})});
+    assert.equal(await vm.runInContext("api('/api/snapshot').catch(error=>error.message)",context),'database_unavailable');
+    assert.equal(vm.runInContext('s.authenticated',context),true,'An uncertain status probe must not log out a valid guest');
+    context.fetch=async path=>path==='/api/session'?{status:200,ok:true,json:async()=>({authenticated:true,restricted:true})}:path.startsWith('/api/account')?{status:200,ok:true,json:async()=>({items:[],nextBefore:''})}:{status:401,ok:false,json:async()=>({error:'not_authenticated'})};
+    assert.equal(await vm.runInContext("api('/api/snapshot').catch(error=>error.message)",context),'account_suspended');
+    assert.equal(vm.runInContext('s.authenticated && s.restricted && s.pane === "activity"',context),true,'Ordinary access denial opens restricted activity while preserving identity');
     console.log('PASS: actual app refresh/receiveSnapshot retain 151 messages across 51 sliding windows, deduplicate/order, revoke historical photo access and reset on chat transition.');
   } catch (error) { console.error(error.message); process.exitCode = 1; }
 });

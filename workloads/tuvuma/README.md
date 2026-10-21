@@ -6,6 +6,11 @@ the TypeScript application. A dedicated TypeScript SpacetimeDB module owns appli
 including image bytes. No application database or photo directory belongs on
 the VPS.
 
+The inclusive labels, selected-original evidence, reasoned moderation, appeals,
+restricted sessions and deletion/retention rules are specified in the
+[public preview contract](PUBLIC_PREVIEW.md). That contract is the owner for the
+new companion records and API behavior; runtime acceptance remains a separate gate.
+
 The permanent public origin is `https://dzimumakts.lv`. Internal workload,
 database and cookie names retain `tuvuma`; this rebrand does not migrate or
 delete application data. Confirm DNS, HTTPS and sign-in during cutover before

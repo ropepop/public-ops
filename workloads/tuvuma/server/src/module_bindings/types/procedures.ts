@@ -6,3 +6,10 @@
 import { type Infer as __Infer } from "spacetimedb";
 
 // Import all procedure arg schemas
+import * as AccountReadProcedure from "../account_read_procedure";
+import * as CaseEvidenceProcedure from "../case_evidence_procedure";
+
+export type AccountReadArgs = __Infer<typeof AccountReadProcedure.params>;
+export type AccountReadResult = __Infer<typeof AccountReadProcedure.returnType>;
+export type CaseEvidenceArgs = __Infer<typeof CaseEvidenceProcedure.params>;
+export type CaseEvidenceResult = __Infer<typeof CaseEvidenceProcedure.returnType>;

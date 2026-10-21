@@ -37,8 +37,8 @@ export async function login(app:App,request:IncomingMessage,signal:AbortSignal):
   if(!app.config.clientId)throw Error('authentication_not_configured');
   const state=random(),verifier=random(),nonce=random();let link='',clear=false;
   if(cookie(request,'tuvuma_session')) {
-    try {const s=await app.getSession(request,signal),data=await s.snapshot(signal);
-      if(data?.me?.account!==true){link=random();await reducer(s,()=>s.conn.reducers.beginLink({secretHash:hash(link).toString('hex')}),signal);}
+    try {const s=await app.getSession(request,signal),data=await s.status(signal);
+      if(data?.account!==true&&!data?.restricted){link=random();await reducer(s,()=>s.conn.reducers.beginLink({secretHash:hash(link).toString('hex')}),signal);}
     }catch(error){if(error instanceof Error&&error.message==='not_authenticated')clear=true;else throw error;}
   }
   const saved=seal(app.config.secret,{state,verifier,nonce,link,expires:Date.now()+600000});
@@ -89,7 +89,7 @@ export async function callback(app:App,request:IncomingMessage,url:URL,signal:Ab
   const oidc=await connect(app.config.dbUrl,app.config.database,token,signal);let s;
   try {s=await connect(app.config.dbUrl,app.config.database,undefined,signal);
     await reducer(oidc,()=>oidc.conn.reducers.claimAccount({secret:typeof saved.link==='string'?saved.link:'',session:s!.conn.identity!}),signal);
-    await s.snapshot(signal);const response=redirect('/');app.setCookie(request,response,'tuvuma_session',s.token,30*86400);
+    await s.status(signal);const response=redirect('/');app.setCookie(request,response,'tuvuma_session',s.token,30*86400);
     app.setCookie(request,response,'tuvuma_auth','',0);app.retain(s);return response;
   }catch(error){s?.disconnect();throw error;}finally{oidc.disconnect();}
 }
