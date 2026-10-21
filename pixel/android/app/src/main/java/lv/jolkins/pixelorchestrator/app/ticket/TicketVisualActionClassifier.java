@@ -525,8 +525,8 @@ public final class TicketVisualActionClassifier {
 
   /**
    * Keeps detail identity phone-local and content-free. The salted signature is stable only for
-   * this rooted capture-helper process, so a helper restart or a visually different open ticket
-   * invalidates an idle registration proof instead of silently rebinding it.
+   * this rooted capture-helper process (one protected episode for capture-only samples), so a
+   * new source or a visually different open ticket invalidates proof instead of rebinding it.
    */
   private static String detailVisualAnchor(int[] geometryPixels) {
     String signature = TicketControlCodeVisualClassifier.ticketDetailStaticVisualSignature(
@@ -534,7 +534,7 @@ public final class TicketVisualActionClassifier {
       SAMPLE_WIDTH,
       SAMPLE_HEIGHT
     );
-    String epoch = TicketControlCodeVisualClassifier.ticketCodeVisualSignatureEpoch();
+    String epoch = TicketControlCodeVisualClassifier.ticketDetailVisualSignatureEpoch();
     return signature.length() < 16 || epoch.length() < 12
       ? ""
       : "d_" + signature.substring(0, 16) + epoch.substring(0, 12);

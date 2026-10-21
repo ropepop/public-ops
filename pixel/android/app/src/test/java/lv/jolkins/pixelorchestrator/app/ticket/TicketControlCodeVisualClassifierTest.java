@@ -1,10 +1,93 @@
 package lv.jolkins.pixelorchestrator.app.ticket;
 
 import java.util.Arrays;
+import java.net.URLClassLoader;
 import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class TicketControlCodeVisualClassifierTest {
+  @Test public void independentCaptureOnlySamplesKeepOneDetailIdentity() throws Exception {
+    int[] coarse = detail(), pixels = new int[192 * 288];
+    for (int y = 0; y < 288; y++) for (int x = 0; x < 192; x++) {
+      pixels[y * 192 + x] = coarse[y / 4 * 48 + x / 4];
+    }
+    String episode = "12".repeat(32), nextEpisode = "34".repeat(32);
+    try (URLClassLoader first = classifierContext(); URLClassLoader second = classifierContext();
+        URLClassLoader rotated = classifierContext()) {
+      assertNotEquals(detailIdentity(first, pixels), detailIdentity(second, pixels));
+      String firstCodeEpoch = codeEpoch(first);
+      assertNotEquals(firstCodeEpoch, codeEpoch(second));
+      useDetailSalt(first, episode);
+      useDetailSalt(second, episode);
+      useDetailSalt(rotated, nextEpisode);
+      String identity = detailIdentity(first, pixels);
+      assertEquals(identity, detailIdentity(second, pixels));
+      assertNotEquals(identity, detailIdentity(rotated, pixels));
+      assertEquals(firstCodeEpoch, codeEpoch(first));
+      assertNotEquals(codeEpoch(first), codeEpoch(second));
+      for (int y = 56; y < 136; y++) for (int x = 32; x < 160; x++) {
+        pixels[y * 192 + x] = pixels[y * 192 + x] == -1 ? 0xff202020 : -1;
+      }
+      assertEquals(identity, detailIdentity(second, pixels));
+      paint(pixels, 192, 32, 144, 64, 152, 0xff000000);
+      assertNotEquals(identity, detailIdentity(second, pixels));
+    }
+  }
+
+  @Test public void captureOnlyIdentityRequiresBothModesAndRejectsMalformedInputWithoutEcho() {
+    String salt = "56".repeat(32);
+    String codeBefore = TicketControlCodeVisualClassifier.ticketCodeVisualSignature(detail());
+    String epochBefore = TicketControlCodeVisualClassifier.ticketCodeVisualSignatureEpoch();
+    TicketRootHardwareH264CaptureMain.configureCaptureOnlyDetailIdentity(new String[] {
+      "--monitor-once", "--ticket-action-once", "--capture-only-detail-salt", salt
+    });
+    assertEquals(codeBefore, TicketControlCodeVisualClassifier.ticketCodeVisualSignature(detail()));
+    assertEquals(epochBefore, TicketControlCodeVisualClassifier.ticketCodeVisualSignatureEpoch());
+    for (String[] args : new String[][] {
+      {"--capture-only-detail-salt", salt},
+      {"--monitor-once", "--capture-only-detail-salt", salt},
+      {"--ticket-action-once", "--capture-only-detail-salt", salt},
+      {"--monitor-once", "--ticket-action-once", "--capture-only-detail-salt"},
+      {"--monitor-once", "--ticket-action-once", "--capture-only-detail-salt", "secret"},
+      {"--monitor-once", "--ticket-action-once", "--capture-only-detail-salt", "ab".repeat(31)},
+      {"--monitor-once", "--ticket-action-once", "--capture-only-detail-salt", "GH".repeat(32)},
+      {"--monitor-once", "--ticket-action-once", "--capture-only-detail-salt", salt,
+        "--capture-only-detail-salt", salt}
+    }) {
+      try {
+        TicketRootHardwareH264CaptureMain.configureCaptureOnlyDetailIdentity(args);
+        fail("invalid capture-only identity accepted");
+      } catch (IllegalArgumentException rejected) {
+        assertEquals("invalid capture-only detail identity", rejected.getMessage());
+      }
+    }
+  }
+
+  private static URLClassLoader classifierContext() {
+    return new URLClassLoader(new java.net.URL[] {
+      TicketControlCodeVisualClassifier.class.getProtectionDomain().getCodeSource().getLocation()
+    }, null);
+  }
+
+  private static String detailIdentity(ClassLoader loader, int[] pixels) throws Exception {
+    Class<?> classifier = loader.loadClass(TicketVisualActionClassifier.class.getName());
+    Object result = classifier.getMethod("classifyCurrent", int[].class).invoke(null, (Object) pixels);
+    assertEquals("activated_detail", result.getClass().getField("state").get(result));
+    return (String) result.getClass().getField("currentAnchor").get(result);
+  }
+
+  private static void useDetailSalt(ClassLoader loader, String salt) throws Exception {
+    java.lang.reflect.Method method = loader.loadClass(TicketControlCodeVisualClassifier.class.getName())
+      .getDeclaredMethod("useCaptureOnlyDetailSalt", String.class);
+    method.setAccessible(true);
+    method.invoke(null, salt);
+  }
+
+  private static String codeEpoch(ClassLoader loader) throws Exception {
+    return (String) loader.loadClass(TicketControlCodeVisualClassifier.class.getName())
+      .getMethod("ticketCodeVisualSignatureEpoch").invoke(null);
+  }
+
   private static void paint(int[] pixels, int width, int left, int top, int right, int bottom, int color) {
     for (int y = top; y < bottom; y++) for (int x = left; x < right; x++) pixels[y * width + x] = color;
   }

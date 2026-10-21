@@ -4402,8 +4402,10 @@ class TicketStreamService : Service() {
         (panelSafe && captureSafe).also { finalized = it }
       }
     }
+    val detailSalt = ByteArray(32).also { java.security.SecureRandom().nextBytes(it) }
+      .joinToString("") { "%02x".format(it.toInt() and 0xff) }
     val observer = TicketCaptureOnlyObservation(generation, SystemClock::elapsedRealtime, 2001:db8::1vailable) {
-      rootHardwareH264CaptureEngine.ticketActionOnce(source.first, source.second, generation)
+      rootHardwareH264CaptureEngine.ticketActionOnce(source.first, source.second, generation, detailSalt)
     }
     var result: TicketSelfRecoveryResult? = null
     var failure = "capture_unproved"

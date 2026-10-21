@@ -59,6 +59,7 @@ public final class TicketRootHardwareH264CaptureMain {
   }
 
   public static void main(String[] args) throws Exception {
+    configureCaptureOnlyDetailIdentity(args);
     int width = intArg(args, "--width", 0);
     int height = intArg(args, "--height", 0);
     int sourceWidth = intArg(args, "--source-width", width);
@@ -351,6 +352,22 @@ public final class TicketRootHardwareH264CaptureMain {
       pendingFrames.close();
       encoding.interrupt();
     }
+  }
+
+  static void configureCaptureOnlyDetailIdentity(String[] args) {
+    String salt = null;
+    for (int i = 0; i < args.length; i++) {
+      if (!"--capture-only-detail-salt".equals(args[i])) continue;
+      if (salt != null || i + 1 >= args.length) {
+        throw new IllegalArgumentException("invalid capture-only detail identity");
+      }
+      salt = args[++i];
+    }
+    if (salt == null) return;
+    if (!hasFlag(args, "--monitor-once") || !hasFlag(args, "--ticket-action-once")) {
+      throw new IllegalArgumentException("invalid capture-only detail identity");
+    }
+    TicketControlCodeVisualClassifier.useCaptureOnlyDetailSalt(salt);
   }
 
 

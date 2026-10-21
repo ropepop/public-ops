@@ -49,6 +49,25 @@ public final class TicketControlCodeVisualClassifier {
     new SecureRandom().nextBytes(VISUAL_SIGNATURE_SALT);
     VISUAL_SIGNATURE_EPOCH = hexPrefix(sha256(VISUAL_SIGNATURE_SALT), 6);
   }
+  private static byte[] detailSignatureSalt = VISUAL_SIGNATURE_SALT;
+  private static String detailSignatureEpoch = VISUAL_SIGNATURE_EPOCH;
+
+  /** One protected capture-only recovery uses separate JVMs for its agreeing samples. */
+  static void useCaptureOnlyDetailSalt(String encoded) {
+    if (encoded == null || !encoded.matches("[0-9a-f]{64}")) {
+      throw new IllegalArgumentException("invalid capture-only detail identity");
+    }
+    byte[] salt = new byte[32];
+    for (int i = 0; i < salt.length; i++) {
+      salt[i] = (byte) Integer.parseInt(encoded.substring(i * 2, i * 2 + 2), 16);
+    }
+    detailSignatureSalt = salt;
+    detailSignatureEpoch = hexPrefix(sha256(salt), 6);
+  }
+
+  static String ticketDetailVisualSignatureEpoch() {
+    return detailSignatureEpoch;
+  }
 
   private static final class Bounds {
     final int left;
@@ -133,8 +152,8 @@ public final class TicketControlCodeVisualClassifier {
    * open. Registration identity therefore samples only the bounded lower route/date metadata
    * band. The upper band is deliberately excluded because the current cropped layout lets the
    * rotating graphic reach that boundary. The slider and control-code result area are excluded as
-   * well. The digest is salted for this helper process and contains no OCR output or reversible
-   * pixels.</p>
+   * well. The digest is salted for this helper process, or one protected capture-only episode,
+   * and contains no OCR output or reversible pixels.</p>
    */
   public static String ticketDetailStaticVisualSignature(int[] pixels, int width, int height) {
     if (pixels == null || width < 48 || height < 72 || pixels.length != (long) width * height) {
@@ -142,7 +161,7 @@ public final class TicketControlCodeVisualClassifier {
     }
     MessageDigest digest = sha256Digest();
     if (digest == null) return "";
-    digest.update(VISUAL_SIGNATURE_SALT);
+    digest.update(detailSignatureSalt);
     digest.update((byte) 0x54);
     digest.update((byte) 0x44);
     updateStaticDetailSignatureRegion(

@@ -128,8 +128,13 @@ notice dismissal. The current entered-value geometry distinguishes a wider
 digit pattern from the Latvian placeholder without recognizing its text.
 
 Date anchors retain their existing private salt path, atomic file adapter and
-epoch-day encoding. Detail/control signatures retain the process-only salt,
-SHA-256, quantization domains and restart epoch. Standard Java implementations
+epoch-day encoding. Live detail/control signatures retain the process-only salt,
+SHA-256, quantization domains and restart epoch. Protected capture-only recovery
+shares one fresh in-memory 256-bit detail salt across its one-shot helper processes,
+then discards it. Only the combined monitoring/action-once mode accepts that bounded
+argument; it never enters diagnostics, retained state or control-code signatures.
+The recovery source generation and physical/input fences still bound every sample.
+Standard Java implementations
 own those primitives; no internal JNI or second cryptographic protocol remains.
 Malformed arrays/dimensions return empty or unknown and cannot grant an action.
 Installed root-process, capture/HDR/calibration and physical acceptance remain
