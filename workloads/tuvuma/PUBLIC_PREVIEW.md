@@ -123,8 +123,11 @@ privacy checks and the explicit history upgrade owner in [README](README.md).
 Browser acceptance must use the exact copied candidate before public rollout,
 then the deployed bytes. Live synthetic deletion intentionally leaves minimized
 anonymous case receipts until their fixed expiry; do not claim zero case rows.
-Fresh email sign-in needs the account owner's human step. Physical iPhone and
-real-GPS behavior remain separate proof.
+The October 21 fresh magic-link flow reached the callback and returned
+`adult_guest_required` for an unmapped provider identity without a linked adult
+guest. The existing moderator session remained authenticated; fresh linked
+recovery is not proved, and no retry is implied. Physical iPhone and real-GPS
+behavior remain separate proof.
 
 For the restricted-screen lifecycle regression, compare the real same-origin API
 with the rendered page: one eligible case/decision must produce one restriction
