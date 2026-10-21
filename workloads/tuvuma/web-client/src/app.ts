@@ -24,6 +24,8 @@ const cases=caseInterface({language:()=>s.lang,api,error,changed:refresh,restric
 async function deleteOwnAccount(){if(confirm(t('deleteConfirm'))&&await action('deleteAccount')){s.snap=empty;s.authenticated=false;s.restricted=false;cases.reset();close();}}
 let requestSequence = 0;
 let locationSequence = 0;
+let entryLocation: Promise<{lat:number;lng:number}|undefined> | undefined;
+let lastVisibleRefresh=Date.now(),refreshingLocation=false;
 let refreshTimer: ReturnType<typeof setTimeout> | undefined;
 let noticeTimer: ReturnType<typeof setTimeout> | undefined;
 let reportContext={kind:'profile',resourceId:'',target:''},reportMessages:Message[]=[],reportPhotos:string[]=[];
@@ -150,15 +152,39 @@ async function boot() {
     const session = await api<{ authenticated: boolean; profile: Profile | null; authEnabled: boolean; admin: boolean;restricted:boolean }>('/api/session');
     s.authenticated = session.authenticated; s.restricted=session.restricted; s.authEnabled = session.authEnabled;
     if (session.profile) { s.snap = { ...empty, me: session.profile, admin: session.admin }; if(session.profile.language)setLanguage(session.profile.language, false); if (session.profile.locationSet) map.setView([session.profile.lat, session.profile.lng], 13); }
-    s.connected = true; if(!s.restricted)void locate(); await refresh(); connectEvents(); syncFocus();
+    s.connected = true; if(!s.restricted&&!document.hidden){if(session.authenticated)void refreshLocation();else entryLocation??=locate();} await refresh(); connectEvents(); syncFocus();
   } catch (e) { s.connected = false; error(e); }
   finally { s.ready = true; }
 }
 async function enter(event: Event) {
   event.preventDefault(); if (s.busy) return;
   s.busy = true; s.error = '';
-  try { await api('/api/session', { adult: true, language: s.lang }); if ((event as SubmitEvent).submitter?.getAttribute('value') === 'signin' && s.authEnabled) { location.assign('/auth/login'); return; } s.authenticated = true; s.connected = true; await refresh(); connectEvents(); open('edit'); }
+  try { await api('/api/session', { adult: true, language: s.lang }); s.authenticated = true; s.connected = true; await refresh();
+    if ((event as SubmitEvent).submitter?.getAttribute('value') === 'signin' && s.authEnabled) { s.busy=false;await publishEntryLocation();location.assign('/auth/login');return; }
+    connectEvents(); open('edit'); }
   catch (e) { error(e); } finally { s.busy = false; }
+  if(s.authenticated&&!s.restricted)void publishEntryLocation();
+}
+async function publishEntryLocation() {
+  const pending=entryLocation,profileId=own()?.id;entryLocation=undefined;
+  if(!pending||!profileId)return;
+  let timer:ReturnType<typeof setTimeout>|undefined;
+  const position=await Promise.race([pending,new Promise<undefined>(resolve=>{timer=setTimeout(resolve,15000);})]);clearTimeout(timer);
+  if(position&&s.authenticated&&!s.restricted&&own()?.id===profileId&&!own()?.locationSet)await saveLocation(position.lat,position.lng,'device');
+}
+async function refreshVisible() {
+  if(document.hidden)return;
+  lastVisibleRefresh=Date.now();void refresh();connectEvents();
+  if(!s.authenticated){if(s.connected)entryLocation??=locate();return;}
+  void refreshLocation();
+}
+async function refreshLocation() {
+  if(document.hidden||!s.authenticated||s.restricted||s.busy||s.locating||refreshingLocation||!navigator.permissions||own()?.locationSet&&own()?.locationSource!=='device')return;
+  const profileId=own()?.id,sequence=locationSequence;refreshingLocation=true;
+  try {
+    const permission=await navigator.permissions.query({name:'geolocation'});
+    if(permission.state==='granted'&&!document.hidden&&s.authenticated&&!s.restricted&&own()?.id===profileId&&sequence===locationSequence)await locate(false,true);
+  } catch {} finally {refreshingLocation=false;}
 }
 function setLanguage(language: Language, persist = true) { s.lang = language; localStorage.setItem('tuvuma-language', language); document.documentElement.lang = language; if (persist && s.authenticated && !s.restricted && own()) void action('profile', { ...own(), language }); }
 function open(pane: Pane, target = '') { if(s.restricted&&pane!=='activity')pane='activity'; cancelLocation(); const wasChat = s.pane === 'chat'; if (!s.pane) sheetOpener = document.activeElement as HTMLElement; s.error = ''; if (s.selected !== target) { history = []; s.historyExhausted = false; latestMessage = ''; s.snap = { ...s.snap, messages: [], conversationProfile: null, photoConsent: false, myPhotoConsent: false }; } s.selected = target; s.pane = pane; s.compact = false; syncFocus(); if (pane === 'newPlace' || pane === 'newGathering') { const center = map.getCenter(); pendingCenter = { lat: center.lat, lng: center.lng }; } if (pane === 'chat' || wasChat) void refresh(); if(pane==='activity'||pane==='moderation')void cases.load(pane==='activity'?'activity':'photos'); queueMicrotask(() => document.querySelector<HTMLElement>('.sheet h2')?.focus({ preventScroll: true })); }
@@ -189,30 +215,34 @@ function drawMap() {
   if (own()?.locationSet) L.circleMarker([own()!.lat, own()!.lng], { radius: 8, color: '#fff', weight: 3, fillColor: '#ed623c', fillOpacity: 1 }).addTo(markers).bindTooltip(t('savedLocation'));
 }
 function cancelLocation() { locationSequence++; s.locating = false; }
-async function locate(exact = false) {
+async function locate(exact = false, automatic = false) {
   if (s.locating || s.busy || !s.connected) return;
   if (!navigator.geolocation) { s.error = 'locationUnavailable'; return; }
-  const sequence = ++locationSequence, profileId = own()?.id, target = s.selected, pane = s.pane;
+  const sequence = ++locationSequence, profileId = own()?.id, target = s.selected, pane = s.pane, beforeEntry = !s.authenticated;
   if (exact && (!s.authenticated || pane !== 'chat' || !target)) return;
   s.locating = true; s.error = '';
-  const current = () => sequence === locationSequence && own()?.id === profileId && s.pane === pane && s.selected === target;
+  const current = () => sequence === locationSequence && own()?.id === profileId && s.pane === pane && s.selected === target && (!automatic || !document.hidden && s.authenticated && !s.restricted);
   try {
     const position = await new Promise<GeolocationPosition>((resolve, reject) => navigator.geolocation.getCurrentPosition(resolve, reject, { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }));
-    if (!current()) return;
     const lat = position.coords.latitude, lng = position.coords.longitude;
+    if(beforeEntry&&!exact){
+      const rounded={lat:Math.round(lat*100)/100,lng:Math.round(lng*100)/100};
+      if(current())map.setView([rounded.lat,rounded.lng],13);
+      return rounded;
+    }
+    if (!current()) return;
     if (exact) await action('message', { target, text: '', lat, lng, nonce: crypto.randomUUID() });
-    else if (s.authenticated) await saveLocation(lat, lng, 'device');
-    else map.setView([Math.round(lat * 100) / 100, Math.round(lng * 100) / 100], 13);
+    else await saveLocation(lat, lng, 'device', automatic);
   } catch (cause) {
     if (current()) { const code = (cause as GeolocationPositionError)?.code; s.error = code === 1 ? 'locationDenied' : code === 3 ? 'locationTimeout' : 'locationUnavailable'; }
   } finally { if (sequence === locationSequence) s.locating = false; }
 }
-async function saveLocation(lat: number, lng: number, source: 'device' | 'city' | 'map') {
+async function saveLocation(lat: number, lng: number, source: 'device' | 'city' | 'map', automatic = false) {
   cancelLocation();
-  if (await action('location', { lat: Math.round(lat * 100) / 100, lng: Math.round(lng * 100) / 100, source }, 'locationSaved')) {
+  if (await action('location', { lat: Math.round(lat * 100) / 100, lng: Math.round(lng * 100) / 100, source }, automatic ? undefined : 'locationSaved')) {
     const profile = own();
-    if (profile?.locationSet) map.setView([profile.lat, profile.lng], 13);
-    if (s.pane === 'location') close();
+    if (!automatic && profile?.locationSet) map.setView([profile.lat, profile.lng], 13);
+    if (!automatic && s.pane === 'location') close();
   }
 }
 async function photoBlob(file: File) {
@@ -361,10 +391,10 @@ document.addEventListener('keydown', event => {
   if (event.key === 'Escape' && s.pane) close();
   if (event.key === 'Tab' && s.pane) { const sheet = document.querySelector('.sheet'); const focusable = Array.from(sheet?.querySelectorAll<HTMLElement>('button:not([disabled]),a[href],input:not([disabled]),textarea:not([disabled]),select:not([disabled]),summary,[tabindex="0"]') || []).filter(element => element.getClientRects().length && !element.closest('[hidden]') && (!element.closest('details:not([open])') || element.matches('details:not([open]) > summary'))); if (!focusable?.length) return; const first = focusable[0], last = focusable[focusable.length - 1]; if (event.shiftKey && (document.activeElement === first || document.activeElement === sheet?.querySelector('#sheet-title'))) { event.preventDefault(); last.focus(); } else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); } }
 });
-document.addEventListener('visibilitychange', () => { if (document.hidden) disconnectEvents(); else { void refresh(); connectEvents(); } });
+document.addEventListener('visibilitychange', () => { if (document.hidden) disconnectEvents(); else void refreshVisible(); });
 window.addEventListener('online', () => { void refresh(); connectEvents(); });
 window.addEventListener('offline', () => { s.connected = false; });
 // A bounded fallback keeps the app usable when a network blocks WebSockets.
-setInterval(() => { if ((socket?.readyState !== WebSocket.OPEN || Date.now() - lastSelection > 60000) && !document.hidden && !s.busy && !['edit', 'newPlace', 'newGathering', 'report', 'filters'].includes(s.pane)) void refresh(); }, 15000);
+setInterval(() => { if(!document.hidden&&Date.now()-lastVisibleRefresh>=60000){void refreshVisible();return;} if ((socket?.readyState !== WebSocket.OPEN || Date.now() - lastSelection > 60000) && !document.hidden && !s.busy && !['edit', 'newPlace', 'newGathering', 'report', 'filters'].includes(s.pane)) void refresh(); }, 15000);
 syncFocus();
 void boot();
