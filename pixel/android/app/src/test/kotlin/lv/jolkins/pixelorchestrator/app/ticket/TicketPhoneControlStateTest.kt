@@ -20,12 +20,13 @@ class TicketPhoneControlStateTest {
 
   @Test fun readyUnactivatedSliderPassesPendingRecoveryAndOtherSurfacesDoNot() {
     val ready = observation(100)
-    assertTrue(ticketRegisterCurrentCanPassPendingRecovery(TicketVisualActionTarget.REGISTER_CURRENT, ready))
+    fun admitted(observation: TicketVisualActionObservation) = ticketPhoneControlRegistrationIdentity("pc-test:1", observation)
+    assertTrue(ticketRegisterCurrentCanPassPendingRecovery(TicketVisualActionTarget.REGISTER_CURRENT, admitted(ready)))
     assertFalse(ticketRegisterCurrentCanPassPendingRecovery(
-      TicketVisualActionTarget.REGISTER_CURRENT, ready.copy(sliderBounds = null)))
+      TicketVisualActionTarget.REGISTER_CURRENT, admitted(ready.copy(sliderBounds = null))))
     assertFalse(ticketRegisterCurrentCanPassPendingRecovery(
-      TicketVisualActionTarget.REGISTER_CURRENT, ready.copy(state = TicketVisualPhoneState.ACTIVATED_DETAIL)))
-    assertFalse(ticketRegisterCurrentCanPassPendingRecovery(TicketVisualActionTarget.OPEN_LATEST_AND_REGISTER, ready))
+      TicketVisualActionTarget.REGISTER_CURRENT, admitted(ready.copy(state = TicketVisualPhoneState.ACTIVATED_DETAIL))))
+    assertFalse(ticketRegisterCurrentCanPassPendingRecovery(TicketVisualActionTarget.OPEN_LATEST_AND_REGISTER, admitted(ready)))
     assertFalse(ticketRegisterCurrentCanPassPendingRecovery(TicketVisualActionTarget.REGISTER_CURRENT, null))
   }
 
@@ -146,9 +147,9 @@ class TicketPhoneControlStateTest {
     assertNotEquals(restricted.first.contextRevision, state.updates.value.contextRevision)
   }
 
-  @Test fun receivedIdentityDoesNotNeedAnEncodedFrameAndRejectsChangedDetail() {
+  @Test fun admittedIdentitySurvivesBusyPreparationButStillRejectsChangedDetail() {
     val state = TicketPhoneControlState("pc-test")
-    state.observe(observation(100), false)
+    state.observe(observation(100), false, recoveryPending = true)
     val revision = state.updates.value.contextRevision
     val identity = ticketPhoneControlRegistrationIdentity(revision, state.exactContext(revision, 200))!!
     val request = TicketVisualActionRequest(
@@ -159,10 +160,13 @@ class TicketPhoneControlStateTest {
     assertEquals(0L, identity.frameSequence)
     assertNotNull(ticketRegistrationProofForCurrentVisualAction(identity, request, observation(300)).proof)
     assertNull(ticketRegistrationProofForCurrentVisualAction(identity, request, observation(300, "private-b")).proof)
-    state.observe(observation(300), true)
+    state.observe(observation(300), true, recoveryPending = true)
     assertNull(state.exactContext(revision, 400))
+    assertTrue(ticketRegisterCurrentCanPassPendingRecovery(
+      request.target, identity))
     // Owning the action cannot erase the immutable identity already received.
     assertNotNull(ticketRegistrationProofForCurrentVisualAction(identity, request, observation(400)).proof)
+    assertNull(ticketPhoneControlRegistrationIdentity(revision, state.exactContext(revision, 400)))
     assertNull(ticketPhoneControlRegistrationIdentity(revision, null))
   }
 

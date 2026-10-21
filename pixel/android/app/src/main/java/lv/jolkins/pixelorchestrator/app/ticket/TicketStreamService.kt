@@ -2294,7 +2294,7 @@ class TicketStreamService : Service() {
     if (loadTicketSelfRecovery().pending != null &&
       !ticketRegisterCurrentCanPassPendingRecovery(
         request.target,
-        phoneControlState.exactContext(request.expectedInteractionRevision, SystemClock.elapsedRealtime())
+        receivedRegistrationIdentity
       )
     ) {
       return request.terminal("ticket_action_navigation_dispatch_uncertain", status = "needs_attention")

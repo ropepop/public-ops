@@ -33,6 +33,8 @@ ticket screen independently; it never grants input authority.
 A retained uncertain recovery navigation is published in the existing control
 reason. It blocks navigation and control-code admission before quota or protected
 input preparation, while a fresh current-ticket slider retains its registration exception.
+That exception retains the exact identity admitted before action ownership makes
+readiness busy; fresh same-ticket pictures and the input fence still gate every stroke.
 
 Ticket APK deployment restores its existing input-service permission over both
 SSH and ADB and verifies the component is enabled and bound before succeeding.

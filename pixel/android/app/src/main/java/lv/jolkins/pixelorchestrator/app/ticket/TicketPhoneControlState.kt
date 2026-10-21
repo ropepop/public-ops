@@ -181,13 +181,14 @@ internal class TicketPhoneControlState(
     evidence.fence == registrationFence && evidence.fence == fence && evidence.isFresh(nowMillis)
 }
 
-/** A fresh unactivated slider is already the registration surface, so pending recovery navigation is not replayed and does not block this stroke. */
+/** Action ownership makes public readiness busy; retain its already-admitted identity, while fresh input proof still gates the stroke. */
 internal fun ticketRegisterCurrentCanPassPendingRecovery(
   target: TicketVisualActionTarget,
-  observation: TicketVisualActionObservation?
+  receivedRegistrationIdentity: TicketRegistrationProof?
 ): Boolean = target == TicketVisualActionTarget.REGISTER_CURRENT &&
-  observation?.state == TicketVisualPhoneState.UNACTIVATED_DETAIL &&
-  observation.sliderBounds != null
+  receivedRegistrationIdentity?.status == "unactivated_ready" &&
+  receivedRegistrationIdentity.interactionRevision.startsWith("pc-") &&
+  receivedRegistrationIdentity.detailAnchor.isNotBlank()
 
 /** Immutable receipt identity. Fresh pre-input observations still own gesture geometry. */
 internal fun ticketPhoneControlRegistrationIdentity(
