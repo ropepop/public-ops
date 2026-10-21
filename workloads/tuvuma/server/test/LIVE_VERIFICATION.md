@@ -24,7 +24,15 @@ the other guest cannot retrieve either. The neutral image visibly says
 
 In the existing signed-in Brave moderator session, open Settings → Moderēšana.
 Find the image with the exact run ID and confirm its image URL matches the printed
-public media ID. Approve only that fixture. Record the rendered image and the
+public media ID. Before any decision, compare the same-origin `photos` queue
+response with the rendered fixture: one matching case must produce exactly one
+card and one decoded preview (`complete` and `naturalWidth > 0`), with no lingering
+loading status or `Invalid HTML position` console error. Repeat after reopening
+the queue and switching LV → EN → RU → LV. This real DOM check owns the photo-card
+binding regression; an API response or the inert client renderer alone cannot
+prove that the image card rendered. Do not act on unrelated queue entries.
+
+Approve only that fixture. Record the rendered image and the
 successful approval as browser evidence, then run:
 
 ```sh
