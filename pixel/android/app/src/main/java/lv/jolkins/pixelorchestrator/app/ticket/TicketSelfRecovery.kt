@@ -90,11 +90,62 @@ internal data class TicketSelfRecoveryState(
   val selectedAnchor: String = ""
 )
 
+internal fun ticketSelfRecoveryCanRearm(saved: TicketSelfRecoveryState): Boolean =
+  !saved.completed && saved.attention && saved.reason in setOf(
+    "ticket_action_recovery_owner_failed", "ticket_action_visual_unproved",
+    "ticket_action_self_recovery_interrupted", "ticket_action_self_recovery_screen_protected",
+    "ticket_action_visual_target_ambiguous", "ticket_action_recovery_timeout", "ticket_action_recovery_failed"
+  ) && saved.pending == null && saved.interruptedNavigation == null &&
+    saved.dismissedNotices.isEmpty() && saved.navigationCount == 0 &&
+    !saved.restartUsed && !saved.restartNeeded && saved.selectedAnchor.isBlank()
+
+internal fun retainTicketSelfRecoveryBeforeExternalTerminal(
+  saved: TicketSelfRecoveryState,
+  journal: TicketVisualActionJournalState,
+  terminal: TicketVisualActionSnapshot,
+  persist: (TicketSelfRecoveryState) -> Boolean
+): Boolean {
+  if (terminal.ok || !journal.navigationDispatchUncertain &&
+    terminal.reason != "ticket_action_navigation_dispatch_uncertain") return true
+  return persist(saved.copy(attention = true, completed = false,
+    reason = "ticket_action_navigation_dispatch_uncertain"))
+}
+
+internal class TicketSelfRecoveryObservationGate {
+  private var key = ""
+  private var nextObservationAt = 0L
+
+  @Synchronized fun admit(nextKey: String, now: Long): Boolean {
+    if (key == nextKey && now < nextObservationAt) return false
+    key = nextKey
+    nextObservationAt = now + 15_000L
+    return true
+  }
+
+  @Synchronized fun settled(nextKey: String) { key = nextKey; nextObservationAt = Long.MAX_VALUE }
+  @Synchronized fun invalidate() { key = ""; nextObservationAt = 0L }
+}
+
+internal suspend fun prepareTicketSelfRecoveryEpisode(
+  saved: TicketSelfRecoveryState,
+  remembered: TicketSelfRecoveryIdentity?,
+  externalOwnersClear: () -> Boolean,
+  releaseProtection: suspend () -> Boolean,
+  acquireProtection: suspend () -> Boolean
+): TicketSelfRecoveryState? {
+  if (ticketSelfRecoveryCanRearm(saved) &&
+    (!externalOwnersClear() || !releaseProtection() || !externalOwnersClear() ||
+      !acquireProtection() || !externalOwnersClear())) return null
+  return ticketSelfRecoveryEpisode(saved, remembered)
+}
+
 // Preserve an unfinished episode until its pending effect is settled or superseded.
+// The caller must prove external owners are clear and protection cleanup before rearming.
 internal fun ticketSelfRecoveryEpisode(
   saved: TicketSelfRecoveryState,
   remembered: TicketSelfRecoveryIdentity?
 ): TicketSelfRecoveryState = when {
+  ticketSelfRecoveryCanRearm(saved) -> TicketSelfRecoveryState(original = remembered ?: saved.original)
   saved.completed -> TicketSelfRecoveryState(original = remembered ?: saved.original)
   saved == TicketSelfRecoveryState() -> saved.copy(original = remembered)
   else -> saved

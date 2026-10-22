@@ -304,6 +304,11 @@ refresh fences remain separate. Cleanup must prove
 both panel protection and secure-capture release before recovery reports ready.
 Unknown/protected screens, exhausted budgets and uncertain effects retain the
 normal attention notification; monitor rechecks never reset recovery budgets.
+An allowlisted temporary failure before any recovery input may retry automatically
+after all other action owners are clear and protected cleanup is freshly proved.
+Failed viewing observations have a fifteen-second cooldown, so an unchanged Home
+screen cannot suppress recovery for the rest of the day. Successful unchanged
+ticket details remain deduplicated until their identity or Riga date changes.
 Database freshness and overdue
 status remain distinct from a positively classified non-ticket screen. Keep
 monitoring off during an incompatible rollout; preserve the additive schema

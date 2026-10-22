@@ -130,5 +130,7 @@ class TicketSpacetimeHttpTest {
     assertNull(TicketTracePrivacy.eventName("ticket_action_private_success"))
     assertNull(TicketTracePrivacy.eventName("keyboard_clamp_password=private_failed"))
     assertEquals(mapOf("ok" to "false"), TicketTracePrivacy.allowlistedFields("ok=false password=private stdout=private"))
+    assertEquals(mapOf("ok" to "false", "exit_code" to "124", "duration_ms" to "300", "tap_x" to "405", "tap_y" to "2300"),
+      TicketTracePrivacy.allowlistedFields("ok=false exit_code=124 duration_ms=300 tap_x=405 tap_y=2300 command=private stdout=private stderr=private"))
   }
 }

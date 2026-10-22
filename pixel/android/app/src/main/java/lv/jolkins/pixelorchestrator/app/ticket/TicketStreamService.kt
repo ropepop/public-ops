@@ -196,7 +196,7 @@ class TicketStreamService : Service() {
   @Volatile private var monitoringRecoveryActive = false
   @Volatile private var monitoringRecoveryCompletion: CompletableDeferred<Unit>? = null
   @Volatile private var selfRecoveryState: TicketSelfRecoveryState? = null
-  @Volatile private var selfRecoveryObservedAnchor = ""
+  private val selfRecoveryObservationGate = TicketSelfRecoveryObservationGate()
   @Volatile private var selfRecoveryPriorObservation: TicketVisualActionObservation? = null
   @Volatile private var monitoringFullObservation: TicketVisualActionObservation? = null
   @Volatile private var selfRecoveryRemembered: TicketSelfRecoveryIdentity? = null
@@ -2251,7 +2251,7 @@ class TicketStreamService : Service() {
       ticketSelfRecoveryIdentity(raw)?.let { identity ->
         selfRecoveryRemembered = identity
         persistTicketSelfRecovery(TicketSelfRecoveryState(original = identity, completed = true))
-        selfRecoveryObservedAnchor = "${identity.state.wireName}:${identity.detailAnchor}"
+        selfRecoveryObservationGate.settled("${identity.state.wireName}:${identity.detailAnchor}:${java.time.LocalDate.now(java.time.ZoneId.of("Europe/Riga"))}")
       }
     }
     if (recorded.ok && recoveredControlCodeSurface && recoveredControlCodeCleanupCommitted) {
@@ -3094,10 +3094,11 @@ class TicketStreamService : Service() {
     else null
     val visualSlider = freshObservation.sliderBounds?.let(::ticketVisualProbeBoundsToDevice)
       ?: return TicketActivationPreparationResult(reason = "ticket_action_slider_unproved")
+    val (displayWidth, displayHeight) = currentDisplaySize()
     val gestureBounds = ticketVisualSliderGestureBounds(
       visualBounds = visualSlider,
-      displayWidth = resources.displayMetrics.widthPixels,
-      displayHeight = resources.displayMetrics.heightPixels
+      displayWidth = displayWidth,
+      displayHeight = displayHeight
     ) ?: return TicketActivationPreparationResult(reason = "ticket_action_slider_geometry_invalid")
     if (liveEvidence == null && !ticketVisualObservationIsFreshForDispatch(
         freshObservation,
@@ -3540,7 +3541,7 @@ class TicketStreamService : Service() {
               preferences.getString("adoption_latest_receipt", null) != receipt) return@withTimeoutOrNull
             selfRecoveryState = transition.baseline
             selfRecoveryRemembered = transition.baseline.original
-            selfRecoveryObservedAnchor = "${finalNext.state.wireName}:${finalNext.currentAnchor}"
+            selfRecoveryObservationGate.settled("${finalNext.state.wireName}:${finalNext.currentAnchor}:${java.time.LocalDate.now(java.time.ZoneId.of("Europe/Riga"))}")
             currentTicketAdoptionReceipt = transition.receipt
             committed = true
             viviStateMemory.record(finalNext.toRecoveryState(), null, "operator_current_adoption", "ticket_current_adopted")
@@ -3591,6 +3592,14 @@ class TicketStreamService : Service() {
     return touch.available && !touch.active
   }
 
+  private fun ticketSelfRecoveryExternalOwnersClear(saved: TicketSelfRecoveryState): Boolean =
+    loadTicketSelfRecovery() == saved && !ticketVisualActionJobOwnershipActive &&
+      loadTicketVisualActionJournal().actionId.isBlank() && ticketActivationCheckpointStore.load() == null &&
+      !ticketSpacetimeControlCodeRequestActive() && !controlCodeRequestActive() && !controlCodeModeActive &&
+      !controlCodeSignatureCleanupRequired && activeControlCodeKeyboardClamp == null &&
+      !viviReauthCaptureLeaseActive && viviReauthSnapshot.status != "running" &&
+      loadViviReauthJournal().let { it.requestId.isBlank() || it.phase == "terminal" }
+
   private fun scheduleTicketSelfRecovery(observation: TicketVisualActionObservation) {
     // Passive captures only wake this owner; requested, agreeing probes authorize input.
     if (!streamActive || !secureCaptureStartupReady || serviceLifecycleStopping ||
@@ -3612,12 +3621,11 @@ class TicketStreamService : Service() {
     }
     val day = java.time.LocalDate.now(java.time.ZoneId.of("Europe/Riga"))
     val key = "${observation.state.wireName}:${observation.currentAnchor}:$day"
-    if (selfRecoveryObservedAnchor == key || !selfRecoveryScheduled.compareAndSet(false, true)) return
+    if (!selfRecoveryObservationGate.admit(key, now) || !selfRecoveryScheduled.compareAndSet(false, true)) return
     serviceScope.launch {
       try {
         controlCodePhoneMutationLane.tryWithOwnership {
           if (!ticketSelfRecoveryAvailable()) return@tryWithOwnership
-          selfRecoveryObservedAnchor = key
           val fresh = awaitStableTicketVisualActionObservation(
             "ticket_self_recovery_observe", TICKET_ACTION_V3_VISUAL_TIMEOUT_MILLIS, allowUnknown = true
           ) ?: run {
@@ -3625,14 +3633,14 @@ class TicketStreamService : Service() {
             return@tryWithOwnership
           }
           if (!ticketSelfRecoveryAvailable()) {
-            selfRecoveryObservedAnchor = ""
+            selfRecoveryObservationGate.invalidate()
             return@tryWithOwnership
           }
           viviStateMemory.record(fresh.toRecoveryState(), null, "root_visual_recovery", "fresh_observation")
           val saved = loadTicketSelfRecovery()
           val identity = ticketSelfRecoveryIdentity(fresh)
-          if (!ticketSelfRecoveryCurrentReady(fresh) && !saved.completed && saved.ownerId.isNotBlank() && saved.pending == null) {
-            val failed = saved.copy(attention = true, reason = "ticket_action_recovery_owner_failed")
+          if (!ticketSelfRecoveryCurrentReady(fresh) && !saved.completed && saved.ownerId.isNotBlank() && saved.pending == null && !ticketSelfRecoveryCanRearm(saved)) {
+            val failed = if (saved.attention) saved else saved.copy(attention = true, reason = "ticket_action_recovery_owner_failed")
             persistTicketSelfRecovery(failed)
             updateTicketSessionState(TICKET_SESSION_NEEDS_ATTENTION, failed.reason)
             return@tryWithOwnership
@@ -3641,16 +3649,14 @@ class TicketStreamService : Service() {
             (saved.completed || saved == TicketSelfRecoveryState())) {
             selfRecoveryRemembered = identity
             if (persistTicketSelfRecovery(TicketSelfRecoveryState(original = identity, completed = true))) {
-              selfRecoveryObservedAnchor = "${fresh.state.wireName}:${fresh.currentAnchor}:$day"
+              selfRecoveryObservationGate.settled("${fresh.state.wireName}:${fresh.currentAnchor}:$day")
             }
             return@tryWithOwnership
           }
-          if (!ticketSelfRecoveryCurrentReady(fresh) && saved.attention && saved.pending == null) {
-            selfRecoveryObservedAnchor = key
+          if (!ticketSelfRecoveryCurrentReady(fresh) && saved.attention && saved.pending == null && !ticketSelfRecoveryCanRearm(saved)) {
             updateTicketSessionState(TICKET_SESSION_NEEDS_ATTENTION, saved.reason)
             return@tryWithOwnership
           }
-          val episode = ticketSelfRecoveryEpisode(saved, selfRecoveryRemembered)
           val admitted = sessionMutex.withLock {
             if (!ticketSelfRecoveryAvailable()) false else {
               ticketVisualActionCaptureLeaseActive = true
@@ -3658,11 +3664,19 @@ class TicketStreamService : Service() {
             }
           }
           if (!admitted) return@tryWithOwnership
-          val lease = newTicketPanelDarkLease("ticket_self_recovery")
+          var lease = newTicketPanelDarkLease("ticket_self_recovery")
           activeTicketActionPanelDarkLease = lease
           var result: TicketSelfRecoveryResult? = null
           try {
             if (lease.acquire()) {
+              val episode = prepareTicketSelfRecoveryEpisode(saved, selfRecoveryRemembered,
+                externalOwnersClear = { ticketSelfRecoveryExternalOwnersClear(saved) },
+                releaseProtection = { lease.releaseAfterFinalConvergence("ticket_self_recovery_rearm").safe },
+                acquireProtection = {
+                  lease = newTicketPanelDarkLease("ticket_self_recovery")
+                  activeTicketActionPanelDarkLease = lease
+                  lease.acquire()
+                }) ?: return@tryWithOwnership
               // Preparing panel protection can consume the original picture's freshness window.
               val prepared = awaitStableTicketVisualActionObservation(
                 "ticket_self_recovery_prepared", TICKET_ACTION_V3_VISUAL_TIMEOUT_MILLIS, allowUnknown = true
@@ -3687,12 +3701,11 @@ class TicketStreamService : Service() {
               }
             }
           }
-          selfRecoveryObservedAnchor = key
           result?.let {
             if (it.ok) {
               val restored = it.observation
               selfRecoveryRemembered = ticketSelfRecoveryIdentity(restored)
-              selfRecoveryObservedAnchor = "${restored.state.wireName}:${restored.currentAnchor}:$day"
+              selfRecoveryObservationGate.settled("${restored.state.wireName}:${restored.currentAnchor}:$day")
               if (!persistTicketSelfRecovery(TicketSelfRecoveryState(original = selfRecoveryRemembered, completed = true))) {
                 updateTicketSessionState(TICKET_SESSION_NEEDS_ATTENTION, "ticket_action_recovery_journal_unproved")
                 return@let
@@ -3822,15 +3835,19 @@ class TicketStreamService : Service() {
   private suspend fun tapTicketVisualProbeBounds(bounds: TicketVisualProbeBounds, reason: String): Boolean {
     val mapped = ticketVisualProbeBoundsToDevice(bounds)
     if (mapped.width <= 0 || mapped.height <= 0) return false
-    return runFastRecoveryInput(
-      "input tap ${(mapped.left + mapped.right) / 2} ${(mapped.top + mapped.bottom) / 2}",
+    val tapX = (mapped.left + mapped.right) / 2
+    val tapY = (mapped.top + mapped.bottom) / 2
+    val result = runFastRecoveryInput(
+      "input tap $tapX $tapY",
       reason
-    ).ok
+    )
+    recordTicketEvent("recovery_navigation_input_result",
+      "ok=${result.ok} exit_code=${result.exitCode} duration_ms=${result.durationMs} tap_x=$tapX tap_y=$tapY")
+    return result.ok
   }
 
   private fun ticketVisualProbeBoundsToDevice(bounds: TicketVisualProbeBounds): TicketViviGraphicBounds {
-    val displayWidth = resources.displayMetrics.widthPixels.coerceAtLeast(1)
-    val displayHeight = resources.displayMetrics.heightPixels.coerceAtLeast(1)
+    val (displayWidth, displayHeight) = currentDisplaySize()
     return TicketCaptureGeometry.mapProbeBoundsToDevice(
       bounds = bounds,
       probeWidth = TICKET_ACTION_V3_SAMPLE_WIDTH,
@@ -3958,6 +3975,8 @@ class TicketStreamService : Service() {
     val sameActionPrior = prior.takeIf {
       it.actionId == request.actionId && it.target == request.target.wireName
     } ?: TicketVisualActionJournalState()
+    if (!retainTicketSelfRecoveryBeforeExternalTerminal(loadTicketSelfRecovery(), sameActionPrior,
+        snapshot, ::persistTicketSelfRecovery)) return false
     val terminalJournal = TicketVisualActionJournalState(
       commandId = request.commandId,
       commandRevision = request.commandRevision,
@@ -4414,22 +4433,33 @@ class TicketStreamService : Service() {
       withTimeoutOrNull(60_000L) {
         captureLease = ensureSecureWindowCaptureBypassResultForSessionStart("monitoring").lease
         if (captureLease == null || !available()) return@withTimeoutOrNull
-        val lease = newTicketPanelDarkLease("ticket_monitor_recovery")
+        var lease = newTicketPanelDarkLease("ticket_monitor_recovery")
         panelLease = lease
         activeTicketActionPanelDarkLease = lease
         failure = "protection_unproved"
         if (!lease.acquire() || lease.snapshot().protectionMode != "dark") return@withTimeoutOrNull
-        val first = observer.stable(TICKET_ACTION_V3_VISUAL_TIMEOUT_MILLIS) ?: run {
+        var first = observer.stable(TICKET_ACTION_V3_VISUAL_TIMEOUT_MILLIS) ?: run {
           failure = observer.failure
           return@withTimeoutOrNull
         }
         failure = observer.failure.ifBlank { "screen_protected" }
         if (!ticketSelfRecoveryRecognized(first)) return@withTimeoutOrNull
         val saved = loadTicketSelfRecovery()
-        if (!ticketSelfRecoveryCurrentReady(first) && saved.attention && saved.pending == null) return@withTimeoutOrNull
-        if (!ticketSelfRecoveryCurrentReady(first) && !saved.completed && saved.ownerId.isNotBlank() && saved.pending == null) return@withTimeoutOrNull
-        val episode = ticketSelfRecoveryEpisode(saved, selfRecoveryRemembered).let {
+        if (!ticketSelfRecoveryCurrentReady(first) && saved.attention && saved.pending == null && !ticketSelfRecoveryCanRearm(saved)) return@withTimeoutOrNull
+        if (!ticketSelfRecoveryCurrentReady(first) && !saved.completed && saved.ownerId.isNotBlank() && saved.pending == null && !ticketSelfRecoveryCanRearm(saved)) return@withTimeoutOrNull
+        val episode = prepareTicketSelfRecoveryEpisode(saved, selfRecoveryRemembered,
+          externalOwnersClear = { available() && ticketSelfRecoveryExternalOwnersClear(saved) },
+          releaseProtection = { lease.releaseAfterFinalConvergence("ticket_monitor_recovery_rearm").safe },
+          acquireProtection = {
+            lease = newTicketPanelDarkLease("ticket_monitor_recovery")
+            panelLease = lease
+            activeTicketActionPanelDarkLease = lease
+            lease.acquire() && lease.snapshot().protectionMode == "dark"
+          })?.let {
           if (it.ownerId.isBlank()) it.copy(ownerId = "ticket_monitor_recovery") else it
+        } ?: return@withTimeoutOrNull
+        if (ticketSelfRecoveryCanRearm(saved)) {
+          first = observer.stable(TICKET_ACTION_V3_VISUAL_TIMEOUT_MILLIS) ?: return@withTimeoutOrNull
         }
         var fence: PhoneAutomationTicketInputFence? = null
         suspend fun current(before: TicketVisualActionObservation): Boolean {
@@ -7749,8 +7779,7 @@ class TicketStreamService : Service() {
     probeWidth: Int = TicketControlCodeVisualClassifier.SAMPLE_WIDTH,
     probeHeight: Int = TicketControlCodeVisualClassifier.SAMPLE_HEIGHT
   ): TicketViviGraphicBounds {
-    val displayWidth = resources.displayMetrics.widthPixels.coerceAtLeast(1)
-    val displayHeight = resources.displayMetrics.heightPixels.coerceAtLeast(1)
+    val (displayWidth, displayHeight) = currentDisplaySize()
     return TicketCaptureGeometry.mapProbeBoundsToDevice(
       bounds = TicketVisualProbeBounds(bounds.left, bounds.top, bounds.right, bounds.bottom),
       probeWidth = probeWidth,

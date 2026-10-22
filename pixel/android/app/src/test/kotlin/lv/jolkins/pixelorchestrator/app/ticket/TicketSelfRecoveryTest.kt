@@ -40,6 +40,103 @@ class TicketSelfRecoveryTest {
   private fun state(active: Boolean = false) = TicketSelfRecoveryState(
     ownerId = "viewing", original = ticketSelfRecoveryIdentity(detail(0, active)))
 
+  @Test fun failedOwnerWithoutAnyRecoveryEffectCanRecoverFromHome() = runBlocking {
+    for (owner in listOf("", "ticket_monitor_recovery")) {
+      var saved = state().copy(ownerId = owner, attention = true, reason = "ticket_action_recovery_owner_failed")
+      val gate = TicketSelfRecoveryObservationGate()
+      val taps = mutableListOf<TicketVisualProbeBounds>()
+      var probes = 0
+      var runs = 0
+      suspend fun attempt(now: Long, proof: TicketVisualActionObservation?, cleanup: Boolean = true): TicketSelfRecoveryResult? {
+        if (!gate.admit("home::today", now)) return null
+        probes++
+        val fresh = proof ?: return null
+        val episode = prepareTicketSelfRecoveryEpisode(saved, null,
+          externalOwnersClear = { true }, releaseProtection = { cleanup }, acquireProtection = { true }) ?: return null
+        val h = Harness(list(2, card()), detail(3))
+        runs++
+        return h.run(fresh, episode.copy(ownerId = owner)).also {
+          saved = it.state
+          taps += h.taps
+          assertEquals(0, h.restarts)
+          if (it.ok) gate.settled("detail:current:today")
+        }
+      }
+      assertNull(attempt(1_000L, null))
+      assertNull(attempt(15_999L, home(1)))
+      assertEquals(1, probes)
+      assertNull(attempt(16_000L, home(1), cleanup = false))
+      assertEquals(0, runs)
+      assertTrue(taps.isEmpty())
+      assertEquals("ticket_action_recovery_owner_failed", saved.reason)
+      assertTrue(requireNotNull(attempt(31_000L, home(1))).ok)
+      assertEquals(listOf(tickets, unused), taps)
+      assertTrue(requireNotNull(attempt(31_001L, home(1))).ok)
+      assertEquals(listOf(tickets, unused, tickets, unused), taps)
+      assertEquals(2, runs)
+      assertEquals(2, saved.navigationCount)
+    }
+  }
+
+  @Test fun rearmingRequiresClearOwnersAndSafeCleanupAndRetainsEveryEffectFence() = runBlocking {
+    val saved = state().copy(attention = true, reason = "ticket_action_recovery_owner_failed")
+    for (failure in 0..3) {
+      var checks = 0
+      assertNull(prepareTicketSelfRecoveryEpisode(saved, null,
+        externalOwnersClear = { checks++; failure != 0 && (failure != 3 || checks == 1) },
+        releaseProtection = { failure != 1 }, acquireProtection = { failure != 2 }))
+    }
+    val pending = TicketSelfRecoveryPending(TicketSelfRecoveryStep.NAVIGATION, home(1), tickets,
+      TicketViviNavigationKind.TICKETS_TAB)
+    val blocked = listOf(saved.copy(navigationCount = 1), saved.copy(dismissedNotices = listOf("notice")),
+      saved.copy(restartUsed = true), saved.copy(restartNeeded = true), saved.copy(selectedAnchor = "selected"),
+      saved.copy(pending = pending), saved.copy(interruptedNavigation = pending),
+      saved.copy(reason = "ticket_action_recovery_finalization_unproved"),
+      saved.copy(reason = "ticket_action_recovery_journal_unproved"),
+      saved.copy(reason = "ticket_action_self_recovery_budget_exhausted"))
+    for (retained in blocked) {
+      val episode = prepareTicketSelfRecoveryEpisode(retained, null,
+        externalOwnersClear = { fail("Blocked episodes must not rearm"); false },
+        releaseProtection = { fail("Blocked episodes must not release protection"); false },
+        acquireProtection = { fail("Blocked episodes must not reacquire protection"); false })
+      assertEquals(retained, episode)
+      val h = Harness()
+      assertFalse(h.run(home(2), requireNotNull(episode)).ok)
+      assertTrue(h.taps.isEmpty())
+      assertEquals(0, h.restarts)
+    }
+  }
+
+  @Test fun unchangedHomeCanBeObservedAgainAfterFailedProbeButHealthyDetailStaysDeduplicated() {
+    val gate = TicketSelfRecoveryObservationGate()
+    assertTrue(gate.admit("home::today", 1_000L))
+    assertFalse(gate.admit("home::today", 15_999L))
+    assertTrue(gate.admit("home::today", 16_000L))
+    gate.settled("detail:current:today")
+    assertFalse(gate.admit("detail:current:today", 100_000L))
+    assertTrue(gate.admit("home::today", 100_000L))
+    gate.settled("detail:current:today")
+    assertTrue(gate.admit("detail:current:tomorrow", 100_001L))
+  }
+
+  @Test fun finalizingExternalUncertainNavigationCannotRearmOldEffectFreeOwner() = runBlocking {
+    val saved = state().copy(attention = true, reason = "ticket_action_recovery_owner_failed")
+    val journal = TicketVisualActionJournalState(actionId = "open-action", phase = "navigation_dispatched")
+    val terminal = TicketVisualActionSnapshot(actionId = "open-action", status = "needs_attention",
+      reason = "ticket_action_navigation_dispatch_uncertain", terminal = true)
+    var retained = saved
+    assertTrue(retainTicketSelfRecoveryBeforeExternalTerminal(saved, journal, terminal) {
+      retained = Json.decodeFromString<TicketSelfRecoveryState>(Json.encodeToString(it)); true
+    })
+    val h = Harness()
+    assertFalse(h.run(home(2), ticketSelfRecoveryEpisode(retained, null)).ok)
+    assertTrue(h.taps.isEmpty())
+    assertFalse(retainTicketSelfRecoveryBeforeExternalTerminal(saved, journal, terminal) { false })
+    assertTrue(retainTicketSelfRecoveryBeforeExternalTerminal(saved, journal, terminal.copy(ok = true)) {
+      fail("A proved terminal does not create uncertainty"); false
+    })
+  }
+
   @Test fun alreadyOpenCurrentTicketDoesNotNeedToMatchRememberedTicket() = runBlocking {
     for (active in listOf(false, true)) {
       val current = detail(2, active, "current").copy(currentAnchor = "d_" + "b".repeat(28))
