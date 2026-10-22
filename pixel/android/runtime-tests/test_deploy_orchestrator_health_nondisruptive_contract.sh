@@ -13,6 +13,7 @@ run_case() (
   PROFILE="$1"
   ACTION="$2"
   DRY_RUN="${3:-0}"
+  COMPONENT="${4:-}"
   PKG=lv.jolkins.pixelorchestrator
   : > "${TEST_DIR}/commands"
   now_ms() { printf '0\n'; }
@@ -29,10 +30,21 @@ for action in health health_component; do
   fi
 done
 
-run_case standard redeploy_component
+for profile in standard full; do
+  run_case "${profile}" redeploy_component 0 ticket_screen
+  if [[ -s "${TEST_DIR}/commands" ]]; then
+    echo "FAIL: ${profile} Ticket redeploy interrupted the orchestrator or reset its logs" >&2
+    exit 1
+  fi
+
+  run_case "${profile}" redeploy_component 0 ssh
+  [[ "$(wc -l < "${TEST_DIR}/commands" | tr -d ' ')" == "2" ]]
+  rg -Fq 'am force-stop lv.jolkins.pixelorchestrator' "${TEST_DIR}/commands"
+  rg -Fq 'logcat -c' "${TEST_DIR}/commands"
+done
+
+run_case standard start_component 0 ticket_screen
 [[ "$(wc -l < "${TEST_DIR}/commands" | tr -d ' ')" == "2" ]]
-rg -Fq 'am force-stop lv.jolkins.pixelorchestrator' "${TEST_DIR}/commands"
-rg -Fq 'logcat -c' "${TEST_DIR}/commands"
 
 run_case fast redeploy_component
 [[ ! -s "${TEST_DIR}/commands" ]]
@@ -40,4 +52,4 @@ run_case fast redeploy_component
 run_case standard cleanup 1
 [[ ! -s "${TEST_DIR}/commands" ]]
 
-echo 'PASS: health checks preserve the orchestrator process and logs; standard redeploy still resets them'
+echo 'PASS: health and Ticket redeploy preserve the orchestrator process and logs; other standard/full mutations retain their reset'
