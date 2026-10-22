@@ -264,6 +264,10 @@ internal fun ticketViviNavigationTarget(
         original?.state != TicketVisualPhoneState.UNACTIVATED_DETAIL) return null
       val card = if (activated) observation.uniqueActivatedDetailCard()
         else observation.latestRegistrationCard()
+      if (card == null && mode == TicketViviNavigationMode.LATEST) {
+        return observation.unusedDiscoveryBoundsFor(TicketVisualActionTarget.OPEN_LATEST_UNACTIVATED)
+          ?.let { TicketViviNavigationTarget(TicketViviNavigationKind.UNUSED_DETAIL, it) }
+      }
       if (card == null || mode == TicketViviNavigationMode.LATEST && card.anchor.isBlank()) return null
       val bounds = if (activated) card.activatedDetailBounds else card.registrationBounds
       bounds?.let { TicketViviNavigationTarget(
@@ -353,6 +357,9 @@ internal fun ticketViviNavigationPostcondition(
     TicketViviNavigationKind.ACTIVATED_DETAIL -> before.state == TicketVisualPhoneState.TICKET_LIST &&
       ticketViviReauthTerminalReadyObservation(after) &&
       (mode == TicketViviNavigationMode.ORIGINAL ||
+        mode == TicketViviNavigationMode.LATEST && target.kind == TicketViviNavigationKind.UNUSED_DETAIL &&
+          target.selectedAnchor.isBlank() &&
+          before.discoveryBounds == target.bounds && ticketVisualDiscoveryDetailAnchor(after) != null ||
         after.state == TicketVisualPhoneState.UNACTIVATED_DETAIL && target.selectedAnchor.isNotBlank() &&
         before.latestRegistrationCard()?.anchor == target.selectedAnchor &&
         ticketVisualObservationAfterCardSelection(after, target.selectedAnchor).currentAnchor == target.selectedAnchor)

@@ -2,8 +2,92 @@ package lv.jolkins.pixelorchestrator.app.ticket
 
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import lv.jolkins.pixelorchestrator.rootexec.RootExecutor
+import lv.jolkins.pixelorchestrator.rootexec.RootResult
+import kotlin.time.Duration
 
 class TicketVisualTerminalOwnershipTest {
+  @Test
+  fun privateDiscoveryProbePreservesOldPayloadsAndRejectsMalformedOrOldSourceAuthority() {
+    val observations = mutableListOf<TicketVisualActionObservation>()
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+    val root = object : RootExecutor {
+      override suspend fun isRootAvailable(): Boolean = error("No root operation expected")
+      override suspend fun run(command: String, timeout: Duration): RootResult = error("No root operation expected")
+      override suspend fun runScript(script: String, timeout: Duration): RootResult = error("No root operation expected")
+    }
+    try {
+      val engine = TicketRootHardwareH264CaptureEngine(scope, root,
+        onFrame = { error("No media expected") }, onObservation = { observations += it })
+      val generation = engine.advanceCaptureGeneration()
+      fun ingest(extra: String = "", source: Long = generation, state: String = "ticket_list") {
+        engine.ingestStderrLine("CONTROL_CODE_VISUAL result=$state probe_id=1 " +
+          "method=ticket_action_visual_probe capture_start_us=1001000 $extra", 1002, source)
+      }
+      ingest()
+      assertEquals(null, observations.last().discoveryBounds)
+      ingest("discovery=12,125,180,144")
+      val proof = observations.last()
+      assertEquals(TicketVisualProbeBounds(12, 125, 180, 144), proof.discoveryBounds)
+      assertEquals(true, ticketVisualObservationIsFreshForDispatch(proof.copy(atMillis = 1000), 1002, 3000))
+      assertEquals(false, ticketVisualObservationIsFreshForDispatch(proof.copy(atMillis = 1000), 5000, 3000))
+      val received = observations.size
+      ingest("discovery=12,125,180,144", source = generation - 1)
+      for (invalid in listOf("12,bad,125,180,144", "-1,125,180,144", "12,125,200,144", "12,145,180,144")) {
+        ingest("discovery=$invalid")
+      }
+      ingest("discovery=12,125,180,144", state = "vivi_home")
+      assertEquals(received, observations.size)
+    } finally { scope.cancel() }
+  }
+
+  @Test
+  fun provisionalUnusedOpenerRequiresItsActualValidDetailAndNeverAdmitsActivation() {
+    val bounds = TicketVisualProbeBounds(12, 125, 180, 144)
+    val before = TicketVisualActionObservation(1, TicketVisualPhoneState.TICKET_LIST, discoveryBounds = bounds)
+    val detail = TicketVisualActionObservation(2, TicketVisualPhoneState.UNACTIVATED_DETAIL,
+      currentAnchor = "d_" + "a".repeat(28), detailCardAnchor = "v_" + "b".repeat(28),
+      sliderBounds = bounds, backBounds = bounds, detailValidityCurrent = true,
+      detailValidityDay = java.time.LocalDate.now(java.time.ZoneId.of("Europe/Riga")).toEpochDay())
+    for (target in TicketVisualActionTarget.entries) {
+      val allowed = target in setOf(TicketVisualActionTarget.OPEN_LATEST_UNACTIVATED,
+        TicketVisualActionTarget.REDETECT_LATEST)
+      assertEquals(if (allowed) bounds else null, before.unusedDiscoveryBoundsFor(target))
+      val request = TicketVisualActionRequest("action", target, "", "", "", "", "", "", "")
+      val journal = TicketVisualActionJournalState(actionId = "action", target = target.wireName,
+        phase = "navigation_dispatched", navigationFromState = "ticket_list",
+        navigationToState = TICKET_ACTION_LIST_TO_DISCOVERY_DETAIL)
+      assertEquals(allowed, ticketVisualJournalReconciled(journal, request, detail))
+      for (invalid in listOf(detail.copy(state = TicketVisualPhoneState.ACTIVATED_DETAIL),
+          detail.copy(detailCardAnchor = ""), detail.copy(detailValidityCurrent = null),
+          detail.copy(detailValidityCurrent = false), detail.copy(detailValidityDay = detail.detailValidityDay!! - 1),
+          detail.copy(detailValidityDay = detail.detailValidityDay!! + 1),
+          detail.copy(sliderBounds = null), detail.copy(currentAnchor = ""), before)) {
+        assertEquals(false, ticketVisualJournalReconciled(journal, request, invalid))
+      }
+      assertEquals(false, ticketVisualJournalReconciled(journal.copy(actionId = "other"), request, detail))
+      assertEquals(false, ticketVisualJournalReconciled(journal.copy(navigationAnchor = "old-card"), request, detail))
+      assertEquals(false, ticketVisualJournalReconciled(journal.copy(navigationFromState = "vivi_home"), request, detail))
+    }
+    assertEquals(true, ticketVisualObservationsAgree(before, before.copy(probeId = 2)))
+    assertEquals(false, ticketVisualObservationsAgree(before, before.copy(discoveryBounds = null)))
+    assertEquals(false, ticketVisualObservationsAgree(before,
+      before.copy(discoveryBounds = bounds.copy(top = bounds.top + 10))))
+    val target = ticketViviNavigationTarget(TicketViviNavigationMode.LATEST, null, before)
+    assertEquals(TicketViviNavigationKind.UNUSED_DETAIL, target?.kind)
+    assertEquals(TicketViviReauthRestoreTransitionStatus.PROVED, ticketViviNavigationPostcondition(
+      TicketViviNavigationMode.LATEST, null, requireNotNull(target), before, detail))
+    assertEquals(TicketViviReauthRestoreTransitionStatus.REJECTED, ticketViviNavigationPostcondition(
+      TicketViviNavigationMode.LATEST, null, target, before, detail.copy(detailValidityCurrent = false)))
+    assertEquals(TicketViviReauthRestoreTransitionStatus.REJECTED, ticketViviNavigationPostcondition(
+      TicketViviNavigationMode.LATEST, null, target.copy(kind = TicketViviNavigationKind.ACTIVATED_DETAIL), before, detail))
+    assertEquals(null, ticketViviNavigationTarget(TicketViviNavigationMode.EXACT, null, before))
+  }
+
   @Test
   fun redetectMayLeaveOldListOnlyThroughProvedTabAndReconcilesItsSuccessor() {
     val singleUse = TicketVisualProbeBounds(12, 19, 91, 33)

@@ -335,6 +335,13 @@ internal fun ticketVisualJournalReconciled(
   if (!journal.navigationDispatchUncertain || journal.actionId != request.actionId ||
     TicketVisualActionTarget.fromWireName(journal.target) != request.target
   ) return false
+  if (journal.navigationToState == TICKET_ACTION_LIST_TO_DISCOVERY_DETAIL) {
+    return journal.navigationFromState == TicketVisualPhoneState.TICKET_LIST.wireName &&
+      journal.navigationAnchor.isBlank() &&
+      request.target in setOf(TicketVisualActionTarget.OPEN_LATEST_UNACTIVATED,
+        TicketVisualActionTarget.REDETECT_LATEST) &&
+      ticketVisualDiscoveryDetailAnchor(observation) != null
+  }
   if (request.target == TicketVisualActionTarget.REDETECT_LATEST) {
     if (journal.navigationToState == TICKET_ACTION_LIST_TO_SINGLE_USE) {
       return observation.state in setOf(TicketVisualPhoneState.TICKET_LIST,
@@ -593,7 +600,9 @@ internal data class TicketVisualActionObservation(
   val detailCardAnchor: String = "",
   /** Private full-probe verdict only; missing or ambiguous date pairs remain unknown. */
   val detailValidityCurrent: Boolean? = null,
-  val detailValidityDay: Long? = null
+  val detailValidityDay: Long? = null,
+  /** Private provisional opener; no list-date identity or activation authority. */
+  val discoveryBounds: TicketVisualProbeBounds? = null
 ) {
   fun timeTicketsNavigationBoundsFor(target: TicketVisualActionTarget): TicketVisualProbeBounds? =
     timeTicketsTabBounds.takeIf {
@@ -619,6 +628,10 @@ internal data class TicketVisualActionObservation(
     it.latest && it.registrationBounds != null
   }
 
+  fun unusedDiscoveryBoundsFor(target: TicketVisualActionTarget): TicketVisualProbeBounds? =
+    discoveryBounds.takeIf { state == TicketVisualPhoneState.TICKET_LIST && target in setOf(
+      TicketVisualActionTarget.OPEN_LATEST_UNACTIVATED, TicketVisualActionTarget.REDETECT_LATEST) }
+
   fun uniqueActivatedDetailCard(): TicketVisualCardAnchor? = cards.singleOrNull {
     it.activatedDetailBounds != null
   }
@@ -628,6 +641,14 @@ internal data class TicketVisualActionObservation(
 
 internal const val TICKET_ACTION_LIST_TO_SINGLE_USE = "ticket_list_to_single_use"
 internal const val TICKET_ACTION_LIST_TO_TIME = "ticket_list_to_time"
+internal const val TICKET_ACTION_LIST_TO_DISCOVERY_DETAIL = "ticket_list_to_discovery_detail"
+
+internal fun ticketVisualDiscoveryDetailAnchor(observation: TicketVisualActionObservation): String? =
+  observation.detailCardAnchor.takeIf {
+    it.isNotBlank() && observation.state == TicketVisualPhoneState.UNACTIVATED_DETAIL &&
+      ticketViviReauthTerminalReadyObservation(observation) && observation.detailValidityCurrent == true &&
+      observation.detailValidityDay == java.time.LocalDate.now(java.time.ZoneId.of("Europe/Riga")).toEpochDay()
+  }
 
 /** An old card supplies no ticket tap; redetection may inspect only a proved opposite tab. */
 internal fun ticketVisualRedetectListTabTarget(
@@ -663,6 +684,7 @@ internal fun ticketVisualObservationsAgree(
   if (!boundsAgree(first.sliderBounds, second.sliderBounds, geometryTolerance) ||
     !boundsAgree(first.controlCodeBounds, second.controlCodeBounds, geometryTolerance) ||
     !boundsAgree(first.backBounds, second.backBounds, geometryTolerance) ||
+    !boundsAgree(first.discoveryBounds, second.discoveryBounds, geometryTolerance) ||
     !detailOverlay && (
       !boundsAgree(first.ticketsTabBounds, second.ticketsTabBounds, geometryTolerance) ||
         !boundsAgree(first.timeTicketsTabBounds, second.timeTicketsTabBounds, geometryTolerance)

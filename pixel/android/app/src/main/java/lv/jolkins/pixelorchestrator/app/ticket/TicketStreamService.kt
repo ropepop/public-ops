@@ -2593,6 +2593,12 @@ class TicketStreamService : Service() {
           )
         }
         if (observation.state == TicketVisualPhoneState.TICKET_LIST) controlCodeRecoveryListProved = true
+        if (journal.navigationToState == TICKET_ACTION_LIST_TO_DISCOVERY_DETAIL) {
+          selectedAnchor = ticketVisualDiscoveryDetailAnchor(observation)
+            ?: return request.terminal("ticket_action_detail_identity_unproved", observation, status = "needs_attention")
+          selectedDetailAnchor = observation.currentAnchor
+          observation = ticketVisualObservationAfterCardSelection(observation, selectedAnchor)
+        }
         if (observation.state in setOf(
             TicketVisualPhoneState.UNACTIVATED_DETAIL, TicketVisualPhoneState.ACTIVATED_DETAIL
           ) && journal.navigationAnchor.isNotBlank()
@@ -2600,7 +2606,10 @@ class TicketStreamService : Service() {
           selectedDetailAnchor = observation.currentAnchor
           observation = ticketVisualObservationAfterCardSelection(observation, journal.navigationAnchor)
         }
-        if (!persistTicketVisualActionJournal(journal.copy(phase = "navigation_reconciled"))) {
+        // Provisional discovery retains its replay fence until the final detail outcome is saved.
+        if (!persistTicketVisualActionJournal(journal.copy(phase = if (
+            journal.navigationToState == TICKET_ACTION_LIST_TO_DISCOVERY_DETAIL
+          ) "navigation_dispatched" else "navigation_reconciled"))) {
           return request.terminal(
             if (mutations == 0) "ticket_action_navigation_journal_unproved"
             else "ticket_action_navigation_journal_unproved_after_dispatch",
@@ -2643,6 +2652,7 @@ class TicketStreamService : Service() {
       }
       var selectedAnchorForTransition = ""
       var listTabDestination = ""
+      var discoveryNavigation = false
       val tapBounds = when (observation.state) {
         TicketVisualPhoneState.TICKET_LIST -> {
           val selectedCard = when (request.target) {
@@ -2657,15 +2667,18 @@ class TicketStreamService : Service() {
           }
           selectedAnchor = selectedCard?.anchor.orEmpty()
           selectedAnchorForTransition = selectedAnchor
+          val discovery = if (selectedCard == null)
+            observation.unusedDiscoveryBoundsFor(request.target) else null
+          discoveryNavigation = discovery != null
           val listTab = if (request.target == TicketVisualActionTarget.REDETECT_LATEST &&
-            selectedCard == null
+            selectedCard == null && discovery == null
           ) ticketVisualRedetectListTabTarget(observation, redetectReturnedToTime) else null
           listTabDestination = listTab?.second.orEmpty()
           // Current ViVi cards keep the most recently activated journey behind a compact proved
           // registered-status target and expose a separate registration control for the next
           // journey. No action taps the generic card body, and redetection also converges on the
           // unactivated Aztec/slider detail instead of publishing the list as a terminal state.
-          listTab?.first ?: selectedCard?.navigationBoundsFor(request.target)
+          discovery ?: listTab?.first ?: selectedCard?.navigationBoundsFor(request.target)
         }
         TicketVisualPhoneState.VIVI_HOME -> observation.ticketsTabBounds
         TicketVisualPhoneState.TICKETS_SINGLE_USE_EMPTY ->
@@ -2689,6 +2702,8 @@ class TicketStreamService : Service() {
         navigationFromState = observation.state.wireName,
         navigationToState = if (listTabDestination.isNotBlank()) {
           listTabDestination
+        } else if (discoveryNavigation) {
+          TICKET_ACTION_LIST_TO_DISCOVERY_DETAIL
         } else if (observation.state == TicketVisualPhoneState.TICKET_LIST) {
           desiredState.wireName
         } else {

@@ -443,6 +443,27 @@ class TicketIdleRefreshTest {
     assertTrue(TicketVisualActionClassifier.classify(missingDate).cards.none { it.latest })
   }
 
+  @Test fun uniqueUnusedListOpenerDoesNotDependOnReadableListDates() {
+    val pixels = oldTimeListPixels()
+    // Full new unused card, unreadable small validity text, and a partial older card below.
+    paintProbe(pixels, 12, 125, 180, 144, 0xffffa000.toInt())
+    paintProbe(pixels, 8, 176, 184, 184, 0xffbf4020.toInt())
+    for (x in 24 until 140 step 4) paintProbe(pixels, x, 102, x + 1, 104, 0xffc0c0c0.toInt())
+    val result = TicketVisualActionClassifier.classify(pixels)
+    assertEquals("ticket_list", result.state)
+    assertTrue(result.cards.isEmpty())
+    assertTrue("A unique proved opener must survive missing list-date OCR", result.wire().contains(" discovery="))
+    val multiple = pixels.copyOf()
+    paintProbe(multiple, 12, 210, 180, 229, 0xffffa000.toInt())
+    assertFalse("Two visible openers remain ambiguous",
+      TicketVisualActionClassifier.classify(multiple).wire().contains(" discovery="))
+    val partial = pixels.copyOf()
+    paintProbe(partial, 12, 125, 180, 144, 0xff30353a.toInt())
+    paintProbe(partial, 12, 250, 180, 260, 0xffffa000.toInt())
+    assertFalse("A clipped bottom control cannot be opened",
+      TicketVisualActionClassifier.classify(partial).wire().contains(" discovery="))
+  }
+
   private fun oldTimeListPixels(): IntArray {
     val pixels = homePixels()
     for (y in 262 until 284) for (x in 8 until 84) {

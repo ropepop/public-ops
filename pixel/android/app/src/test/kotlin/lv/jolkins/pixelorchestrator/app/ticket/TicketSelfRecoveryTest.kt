@@ -246,6 +246,30 @@ class TicketSelfRecoveryTest {
       dismissOnly = dismissOnly, finalize = finalizer)
   }
 
+  @Test fun provisionalUnusedOpenerRecoversOnceAndRetainedDispatchNeverReplays() = runBlocking {
+    val initial = list(1).copy(discoveryBounds = unused)
+    val h = Harness(detail(2))
+    assertTrue(h.run(initial).ok)
+    assertEquals(listOf(unused), h.taps)
+    assertEquals(0, h.restarts)
+    assertTrue(h.stored!!.completed)
+    val interrupted = Harness().apply { crashOnDispatch = true }
+    assertTrue(runCatching { interrupted.run(initial) }.exceptionOrNull() is InterruptedException)
+    val saved = requireNotNull(interrupted.stored)
+    assertEquals(initial.discoveryBounds, saved.pending?.before?.discoveryBounds)
+    assertEquals("", saved.pending?.selectedAnchor)
+    val resumed = Harness(detail(3))
+    assertTrue(resumed.run(detail(2), saved).ok)
+    assertTrue(resumed.taps.isEmpty())
+    for (invalid in listOf(detail(2).copy(detailValidityCurrent = false),
+        detail(2).copy(detailValidityCurrent = null), detail(2).copy(detailValidityDay = 0))) {
+      val rejected = Harness(invalid)
+      assertFalse(rejected.run(initial).ok)
+      assertEquals(listOf(unused), rejected.taps)
+      assertNotNull(rejected.stored?.pending)
+    }
+  }
+
   @Test fun protectedRecoveryCommitsCompletionOnlyAfterSafeFinalization() = runBlocking {
     for (safe in listOf(false, true)) {
       val h = Harness(list(2, card()), detail(3))

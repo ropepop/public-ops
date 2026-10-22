@@ -89,6 +89,8 @@ public final class TicketVisualActionClassifier {
     public final Bounds ticketsTabBounds;
     public final Bounds timeTicketsTabBounds;
     public final List<Card> cards;
+    /** Provisional unused-detail opener; never a dated card or registration authority. */
+    public Bounds discoveryBounds;
 
     Result(String state, String currentAnchor, Bounds sliderBounds, Bounds controlCodeBounds, Bounds backBounds, List<Card> cards) {
       this(state, currentAnchor, sliderBounds, controlCodeBounds, backBounds, null, null, cards);
@@ -121,6 +123,7 @@ public final class TicketVisualActionClassifier {
       if (backBounds != null) value.append(" back=").append(backBounds.wire());
       if (ticketsTabBounds != null) value.append(" tickets=").append(ticketsTabBounds.wire());
       if (timeTicketsTabBounds != null) value.append(" time=").append(timeTicketsTabBounds.wire());
+      if (discoveryBounds != null) value.append(" discovery=").append(discoveryBounds.wire());
       if (!cards.isEmpty()) {
         value.append(" cards=");
         for (int index = 0; index < cards.size(); index++) {
@@ -261,19 +264,28 @@ public final class TicketVisualActionClassifier {
         !looksLikeLogin(geometryPixels) &&
         !ordinary.equals(TicketControlCodeVisualClassifier.CONTROL_POPUP) &&
         !ordinary.equals(TicketControlCodeVisualClassifier.GENERATED);
+      Bounds discovery = tabChromeSafe && registrationBands.size() == 1
+        ? registrationBands.get(0) : null;
+      if (discovery != null && (discovery.left < 8 || discovery.right > SAMPLE_WIDTH - 8 ||
+          discovery.right - discovery.left < SAMPLE_WIDTH * 2 / 3 || discovery.top < 64 ||
+          discovery.bottom > SAMPLE_HEIGHT - 36 || discovery.bottom - discovery.top > 32)) discovery = null;
       if (hasListRegistrationGeometry || tabChromeSafe && cards.stream().anyMatch(card -> card.activatedDetailBounds != null)) {
-        return new Result("ticket_list", "", null, null, back,
+        Result result = new Result("ticket_list", "", null, null, back,
           tabChromeSafe && listTabs.timeTicketsSelected ? listTabs.singleUseTabTarget : null,
           tabChromeSafe && !listTabs.timeTicketsSelected ? listTabs.timeTabTarget : null,
           cards);
+        result.discoveryBounds = discovery;
+        return result;
       }
       // An old activated card can leave the Time-tickets list with no registration control.
       // Prove its tab chrome before allowing redetection to leave the list; no card gains a tap.
       if (tabChromeSafe) {
-        return new Result("ticket_list", "", null, null, null,
+        Result result = new Result("ticket_list", "", null, null, null,
           listTabs.timeTicketsSelected ? listTabs.singleUseTabTarget : null,
           listTabs.timeTicketsSelected ? null : listTabs.timeTabTarget,
           new ArrayList<>());
+        result.discoveryBounds = discovery;
+        return result;
       }
       return unknown();
     }
