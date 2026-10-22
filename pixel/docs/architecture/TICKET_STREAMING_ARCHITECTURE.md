@@ -404,6 +404,12 @@ and restored by their existing owner on every check. Cold mode still releases th
 permits subsequent bounded observations. Routine successful checks add no operational log rows;
 capture-settings failures retain existing diagnostics. Monitoring remains disabled by default.
 
+Background recovery requires fresh agreeing ticket proof after panel cleanup and before releasing
+secure capture; both captures must still be fresh when the pair agrees. Terminal settlement
+then rechecks the same source, touch and focused-input
+authority plus the current validity day; cleanup time does not grant another input or renew the
+picture timestamp. Monitoring retains its ordinary 30-second freshness limit.
+
 After a problem report, the same worker performs up to twelve additional checks,
 15 seconds apart within a fixed three-minute window. Each scheduled recheck
 requires evidence captured after it starts; a dispatched asynchronous probe stays

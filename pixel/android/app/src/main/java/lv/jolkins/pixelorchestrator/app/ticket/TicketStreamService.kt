@@ -4475,14 +4475,17 @@ class TicketStreamService : Service() {
           first = observer.stable(TICKET_ACTION_V3_VISUAL_TIMEOUT_MILLIS) ?: return@withTimeoutOrNull
         }
         var fence: PhoneAutomationTicketInputFence? = null
-        suspend fun current(before: TicketVisualActionObservation): Boolean {
+        suspend fun currentAuthority(before: TicketVisualActionObservation): Boolean {
           val capturedFence = fence ?: return false
           val touch = PhoneAutomationServiceBridge.currentRootPhysicalTouchState()
-          return available() && before.captureGeneration == generation && ticketVisualObservationIsFreshForDispatch(
-            before, SystemClock.elapsedRealtime(), TICKET_CONTROL_OBSERVATION_TTL_MILLIS) &&
+          return available() && before.captureGeneration == generation &&
             touch.touchBeginCount == physicalTouch.touchBeginCount &&
-            PhoneAutomationServiceBridge.ticketInputFenceIsCurrent(capturedFence)
+            PhoneAutomationServiceBridge.ticketInputFenceIsCurrent(capturedFence) && available() &&
+            PhoneAutomationServiceBridge.currentRootPhysicalTouchState().touchBeginCount == physicalTouch.touchBeginCount
         }
+        suspend fun current(before: TicketVisualActionObservation): Boolean =
+          ticketVisualObservationIsFreshForDispatch(before, SystemClock.elapsedRealtime(),
+            TICKET_CONTROL_OBSERVATION_TTL_MILLIS) && currentAuthority(before)
         selfRecoveryExecuting = true
         episodeStarted = true
         failure = "timeout"
@@ -4521,7 +4524,8 @@ class TicketStreamService : Service() {
             releasePanel = { lease.releaseAfterFinalConvergence("ticket_monitor_recovery_complete").safe },
             observeStable = { observer.stable(TICKET_ACTION_V3_VISUAL_TIMEOUT_MILLIS) },
             current = 2001:db8::1urrent,
-            releaseCapture = 2001:db8::1inish) })
+            releaseCapture = 2001:db8::1inish,
+            authorityAfterCleanup = 2001:db8::1urrentAuthority) })
       }
     } catch (cancelled: CancellationException) {
       failure = "interrupted"

@@ -27,13 +27,13 @@ class TicketCaptureOnlyObservationTest {
   }
 
   @Test fun requestedConsensusRejectsReplayedStaleAndChangedSourceOrAuthority() = runBlocking {
-    for (fault in listOf("none", "probe", "time", "stale", "generation", "authority", "missing")) {
+    for (fault in listOf("none", "slow_second", "probe", "time", "stale", "generation", "authority", "missing")) {
       var now = 10_000L
       var requests = 0
       var allowed = true
       val observer = TicketCaptureOnlyObservation(7L, { now }, { allowed }) {
         requests++
-        now += 10L
+        now += if (requests == 2 && fault == "slow_second") 3_100L else 10L
         if (requests == 2 && fault == "missing") null else TicketVisualActionObservation(
           probeId = if (requests == 2 && fault == "probe") 1L else requests.toLong(),
           state = TicketVisualPhoneState.VIVI_HOME,
@@ -44,11 +44,11 @@ class TicketCaptureOnlyObservationTest {
         ).also { if (requests == 2 && fault == "authority") allowed = false }
       }
       val result = observer.stable(1_000L)
-      if (fault == "none") {
+      if (fault == "none" || fault == "slow_second") {
         assertNotNull(result)
-        assertEquals(2L, result!!.probeId)
+        assertEquals(if (fault == "slow_second") 3L else 2L, result!!.probeId)
       } else assertNull(fault, result)
-      assertTrue(requests <= 2)
+      assertTrue(requests <= if (fault == "slow_second") 3 else 2)
     }
   }
 

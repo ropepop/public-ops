@@ -163,14 +163,15 @@ internal suspend fun finalizeTicketSelfRecoveryObservation(
   releasePanel: suspend () -> Boolean,
   observeStable: suspend () -> TicketVisualActionObservation?,
   current: suspend (TicketVisualActionObservation) -> Boolean,
-  releaseCapture: suspend () -> Boolean = { true }
+  releaseCapture: suspend () -> Boolean = { true },
+  authorityAfterCleanup: suspend (TicketVisualActionObservation) -> Boolean = current
 ): TicketVisualActionObservation? {
   val identity = ticketSelfRecoveryIdentity(before) ?: return null
   if (!releasePanel()) return null
   val after = observeStable() ?: return null
   if (!ticketSelfRecoveryIdentityMatches(identity, after) || !ticketSelfRecoveryCurrentReady(after) ||
     !current(after)) return null
-  if (!releaseCapture() || !current(after) || !ticketSelfRecoveryCurrentReady(after)) return null
+  if (!releaseCapture() || !authorityAfterCleanup(after) || !ticketSelfRecoveryCurrentReady(after)) return null
   return after
 }
 

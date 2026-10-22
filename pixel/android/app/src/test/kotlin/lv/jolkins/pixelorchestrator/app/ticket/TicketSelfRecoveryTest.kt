@@ -270,7 +270,8 @@ class TicketSelfRecoveryTest {
   @Test fun slowCleanupUsesFreshFinalConsensusAndPreservesOldNavigationOnFailure() = runTest {
     val uncertain = Harness().apply { dispatchResult = false }
     val retained = uncertain.run(list(1, card())).state
-    for (failure in listOf("none", "identity", "day", "touch", "source", "panel", "capture_release")) {
+    for (failure in listOf("none", "identity", "day", "touch", "source", "panel", "capture_release",
+      "cleanup_touch", "cleanup_source", "cleanup_fence", "cleanup_day")) {
       val started = testScheduler.currentTime
       fun now() = testScheduler.currentTime - started + 1_200L
       val before = detail(2).copy(captureStartUs = 1_000_000L, atMillis = 990)
@@ -279,7 +280,15 @@ class TicketSelfRecoveryTest {
       var captureHeld = true
       var panelReleased = false
       var touchCount = 0L
+      var generation = 2L
+      var inputFenceCurrent = true
+      var currentDay = before.detailValidityDay
+      var lastCaptureUs = 0L
+      fun authorityCurrent(proof: TicketVisualActionObservation): Boolean =
+        proof.captureGeneration == generation && touchCount == 0L && inputFenceCurrent &&
+          proof.detailValidityDay == currentDay
       val observer = TicketCaptureOnlyObservation(2L, ::now, { captureHeld }) {
+        lastCaptureUs = now() * 1_000L
         detail(++probe).copy(captureStartUs = now() * 1_000L, atMillis = now() - 1L,
           currentAnchor = if (failure == "identity") "d_" + "b".repeat(28) else anchor,
           detailValidityDay = before.detailValidityDay!! - if (failure == "day") 1 else 0,
@@ -297,16 +306,29 @@ class TicketSelfRecoveryTest {
           assertTrue(captureHeld)
           observer.stable(1_000L).also { if (failure == "touch") touchCount++ }
         },
-        current = { proof -> proof.captureGeneration == 2L && touchCount == 0L &&
+        current = { proof -> authorityCurrent(proof) &&
           ticketVisualObservationIsFreshForDispatch(proof, now(), 3_000L) },
-        releaseCapture = { captureHeld = false; failure != "capture_release" }) }
+        releaseCapture = {
+          delay(4_000L)
+          captureHeld = false
+          when (failure) {
+            "cleanup_touch" -> touchCount++
+            "cleanup_source" -> generation++
+            "cleanup_fence" -> inputFenceCurrent = false
+            "cleanup_day" -> currentDay = requireNotNull(currentDay) + 1L
+          }
+          failure != "capture_release"
+        },
+        authorityAfterCleanup = 2001:db8::1uthorityCurrent) }
       val result = h.run(before, retained)
       assertFalse(ticketVisualObservationIsFreshForDispatch(before, now(), 3_000L))
       assertEquals(failure == "none", result.ok)
       assertTrue(h.taps.isEmpty())
       assertEquals(0, h.restarts)
       if (result.ok) {
-        assertTrue(ticketVisualObservationIsFreshForDispatch(result.observation, now(), 3_000L))
+        assertFalse(ticketVisualObservationIsFreshForDispatch(result.observation, now(), 3_000L))
+        assertEquals(lastCaptureUs, result.observation.captureStartUs)
+        assertTrue(ticketVisualObservationIsFreshForDispatch(result.observation, now(), 30_000L))
         assertTrue(result.observation.captureStartUs > next.captureStartUs)
         assertEquals(ticketSelfRecoveryIdentity(result.observation), h.stored?.original)
         assertTrue(h.stored?.completed == true)
