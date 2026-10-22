@@ -102,10 +102,10 @@ mirror copy is also `0600` and explicitly ignored by Git. Never print or
 commit its token. No local tunnel YAML or account certificate is required.
 
 The active development machine builds the application and browser assets directly
-with Node26.9.0, then installs the locked Linux x64/glibc production dependencies.
+with Node26.12.1, then installs the locked Linux x64/glibc production dependencies.
 Application-only delivery needs no local Docker daemon. The existing release owner
 transfers that file package and verifies its bytes before mounting it read-only under `/app`.
-The pinned Node26.9.0 image is shared with the Ticket SDK service and stays on
+The pinned Node26.12.1 image is shared with the Ticket SDK service and stays on
 the server. App-only updates preserve the tunnel; earlier image releases remain
 valid rollback targets. The server does no compilation or dependency installation.
 

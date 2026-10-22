@@ -392,7 +392,7 @@ assert [line.split()[0] for line in text[:4]] == ['toolchain', 'platform', 'reci
 assert text[1] == 'platform linux/amd64'
 assert len(text) == 12
 PY
-[[ "$(sed -n '1p' "$fixture/libexec/arbuzas-config-tools.receipt")" == "toolchain go1.26.7" ]]
+[[ "$(sed -n '1p' "$fixture/libexec/arbuzas-config-tools.receipt")" == "toolchain go1.26.10" ]]
 # A missing recipe owner must stop before rebuilding or publishing.
 cp "$fixture/libexec/arbuzas-config-tools.receipt" "$fixture/recipe-receipt"
 mv "$fixture/source/go/Makefile" "$fixture/recipe-owner"
@@ -484,7 +484,7 @@ PY_RECEIPT
   commands_before="$(wc -l < "$COMMANDS")"
   install_remote_config_tools
   [[ "$(tail -n +"$((commands_before + 1))" "$COMMANDS")" == *'active-build'* ]]
-  [[ "$(sed -n '1p' "$fixture/libexec/arbuzas-config-tools.receipt")" == 'toolchain go1.26.7' ]]
+  [[ "$(sed -n '1p' "$fixture/libexec/arbuzas-config-tools.receipt")" == 'toolchain go1.26.10' ]]
 done
 printf 'x' >> "$fixture/libexec/arbuzas-config-tools.receipt"
 commands_before="$(wc -l < "$COMMANDS")"

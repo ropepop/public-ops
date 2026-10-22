@@ -19,7 +19,7 @@ tar -C "${ROOT%/*}" --exclude='*/bin' --exclude='*/target' --exclude='*/node_mod
   train-bot/go.mod train-bot/go.sum train-bot/cmd train-bot/internal train-bot/scripts/ldflags.sh \
   shared-go shared-web/transit.js shared-web/transit.css | tar -C "$stage" -xf -
 cp "$stage/shared-web/transit.js" "$stage/shared-web/transit.css" "$stage/train-bot/internal/web/static/"
-export GOTOOLCHAIN=go1.26.7 GOENV=off CGO_ENABLED=0 GOFLAGS= GOWORK=off GOAMD64=v1 GOMAXPROCS=2
+export GOTOOLCHAIN=go1.26.10 GOENV=off CGO_ENABLED=0 GOFLAGS= GOWORK=off GOAMD64=v1 GOMAXPROCS=2
 if [[ "$mode" == linux ]]; then export GOOS=linux GOARCH=amd64; else unset GOOS GOARCH; fi
 for program in "${programs[@]}"; do
   package="./cmd/$program"

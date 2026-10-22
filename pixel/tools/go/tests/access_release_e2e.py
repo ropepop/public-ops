@@ -224,7 +224,7 @@ def main():
                     source.write_text('package main\nimport ("fmt"; "os"; "time")\n'
                                       'func main() { if len(os.Args)>1 && os.Args[1]=="hold" { time.Sleep(30*time.Second); return }; fmt.Println("' + label + '") }\n')
                     subprocess.run(['go', 'build', '-mod=readonly', '-p=1', '-trimpath', '-buildvcs=false', '-o', str(executable), str(source)],
-                                   env=dict(os.environ, GOTOOLCHAIN='go1.26.7', GOENV='off', GOWORK='off', GOFLAGS='', CGO_ENABLED='0',
+                                   env=dict(os.environ, GOTOOLCHAIN='go1.26.10', GOENV='off', GOWORK='off', GOFLAGS='', CGO_ENABLED='0',
                                             GOOS='', GOARCH='', GOAMD64='v1', GOMAXPROCS='2'), check=True)
                     payload, digest = archive(base, names, {name: executable.read_bytes() for name in names})
                     install(root, 'vpn', payload, digest, lock); run(root, 'vpn', 'confirm')

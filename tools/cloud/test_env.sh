@@ -395,7 +395,7 @@ with tarfile.open(node,'w:xz') as output:
         payload=(root/'bin'/name).read_bytes()
         entry=tarfile.TarInfo('node/bin/'+name); entry.mode=0o755; entry.size=len(payload)
         output.addfile(entry,io.BytesIO(payload))
-checksums=root/'node-checksums'; checksums.write_text(hashlib.sha256(node.read_bytes()).hexdigest()+'  node-v26.9.0-linux-x64.tar.xz\n')
+checksums=root/'node-checksums'; checksums.write_text(hashlib.sha256(node.read_bytes()).hexdigest()+'  node-v26.12.1-linux-x64.tar.xz\n')
 spacetime=root/'spacetime-fixture.tar.gz'; payload=(root/'bin/spacetime').read_bytes()
 with tarfile.open(spacetime,'w:gz') as output:
     for name in ('spacetimedb-cli','spacetimedb-standalone'):
@@ -428,9 +428,9 @@ source=source.replace('4e4c464f145a7512b57d088ac6c278c03c9eea610886b35a5e0804e74
 # Simulated Linux must not accept the real Mac application.
 source=source.replace('[[ "$system" != Linux ]] || provision_linux','require_brave() { [[ -x "${TICKET_BRAVE_BIN:-/usr/bin/brave-browser}" ]]; }\n[[ "$system" != Linux ]] || provision_linux')
 recipe.write_text(source)
-print(json.dumps({'https://go.dev/dl/go1.26.7.linux-amd64.tar.gz':str(archive),
- 'https://nodejs.org/dist/v26.9.0/node-v26.9.0-linux-x64.tar.xz':str(node),
- 'https://nodejs.org/dist/v26.9.0/SHASUMS256.txt':str(checksums),
+print(json.dumps({'https://go.dev/dl/go1.26.10.linux-amd64.tar.gz':str(archive),
+ 'https://nodejs.org/dist/v26.12.1/node-v26.12.1-linux-x64.tar.xz':str(node),
+ 'https://nodejs.org/dist/v26.12.1/SHASUMS256.txt':str(checksums),
  'https://github.com/clockworklabs/SpacetimeDB/releases/download/v2.6.0/spacetime-x86_64-unknown-linux-gnu.tar.gz':str(spacetime),
  'https://github.com/brave/brave-browser/releases/download/v1.2.3/brave-browser-1.2.3-linux-amd64.zip':str(brave),
  'https://github.com/brave/brave-browser/releases/download/v1.2.3/brave-browser-1.2.3-linux-amd64.zip.sha256':str(brave_checksum),
@@ -457,7 +457,7 @@ HOME="$fallback_home" PATH="$fixture/bin:/usr/bin:/bin" FIXTURE_LINUX=1 FIXTURE_
 import json,sys
 calls=[json.loads(line) for line in open(sys.argv[1])]
 downloads=[call[2] for call in calls if call[0]=='curl']
-assert downloads==['https://go.dev/dl/go1.26.7.linux-amd64.tar.gz'], ('A prepared interpreter or unrelated tool was downloaded',downloads)
+assert downloads==['https://go.dev/dl/go1.26.10.linux-amd64.tar.gz'], ('A prepared interpreter or unrelated tool was downloaded',downloads)
 PY
 [[ "$(< "$fallback_home/.local/share")" == 'retained tool parent' && "$(< "$fallback_home/.cache")" == 'retained build cache parent' && "$(< "$fallback_home/go")" == 'retained module cache parent' ]]
 : > "$FIXTURE_COMMAND_REPORT"
@@ -468,7 +468,7 @@ HOME="$fallback_home" PATH="$fixture/bin:/usr/bin:/bin" FIXTURE_LINUX=1 FIXTURE_
 "$python_binary" -S - "$FIXTURE_COMMAND_REPORT" <<'PY'
 import json,sys
 downloads=[json.loads(line)[2] for line in open(sys.argv[1]) if json.loads(line)[0]=='curl']
-assert downloads==['https://nodejs.org/dist/v26.9.0/node-v26.9.0-linux-x64.tar.xz','https://nodejs.org/dist/v26.9.0/SHASUMS256.txt'], downloads
+assert downloads==['https://nodejs.org/dist/v26.12.1/node-v26.12.1-linux-x64.tar.xz','https://nodejs.org/dist/v26.12.1/SHASUMS256.txt'], downloads
 PY
 # Public module tooling cannot require a writable HOME install or npm cache.
 rm -rf "$fallback_home/.npm"

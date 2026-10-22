@@ -316,7 +316,7 @@ export GOFLAGS=-overlay=/outside/overlay.json GOWORK=/outside/go.work GOAMD64=v3
 check_local_build() { :; }
 require_cmd() { :; }
 go() {
-  [[ "$GOENV" == off && "$GOFLAGS" == '' && "$GOWORK" == off && "$GOTOOLCHAIN" == go1.26.7 && "$CGO_ENABLED" == 0 && "$GOOS" == linux && "$GOARCH" == amd64 && "$GOAMD64" == v1 ]] || return 75
+  [[ "$GOENV" == off && "$GOFLAGS" == '' && "$GOWORK" == off && "$GOTOOLCHAIN" == go1.26.10 && "$CGO_ENABLED" == 0 && "$GOOS" == linux && "$GOARCH" == amd64 && "$GOAMD64" == v1 ]] || return 75
   [[ " $* " == *' -buildvcs=false '* ]] || return 75
   printf 'compile\n' >> "$EFFECTS"
   [[ "$FAULT" != go ]] || return 74
@@ -371,7 +371,7 @@ status=0
     persisted.write_text(f"GOFLAGS=-overlay={root / 'missing-overlay.json'}\nGOOS=windows\nGOARCH=arm64\n")
     persisted.chmod(0o600)
     env = dict(os.environ, GOENV=str(persisted), GOFLAGS="", GOOS="", GOARCH="", GOWORK="off",
-               GOTOOLCHAIN="go1.26.7", CGO_ENABLED="0", GOAMD64="v3")
+               GOTOOLCHAIN="go1.26.10", CGO_ENABLED="0", GOAMD64="v3")
     cpu_override = root / "unbounded-cpu-target"
     override_env = dict(env, GOENV="off", GOOS="linux", GOARCH="amd64", GOAMD64="v3")
     override = subprocess.run(["go", "build", "-o", str(cpu_override), "./cmd/arbuzas-memory-report"],

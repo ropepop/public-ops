@@ -256,7 +256,7 @@ python3 -B "${REPO_ROOT}/tools/example.invalid/rust/tests/deployment_service_pla
 # The existing actual CLI fixture executes generated wrappers, checks service
 # selection/argv/shell syntax/retry delivery, and denies absent native helpers.
 make -C "${REPO_ROOT}/tools/example.invalid/go" build-arbuzas-public-validate
-(cd "${REPO_ROOT}/tools/example.invalid/go" && GOENV=off GOFLAGS= GOWORK=off CGO_ENABLED=0 GOTOOLCHAIN=go1.26.7 go test ./cmd/arbuzas-public-validate)
+(cd "${REPO_ROOT}/tools/example.invalid/go" && GOENV=off GOFLAGS= GOWORK=off CGO_ENABLED=0 GOTOOLCHAIN=go1.26.10 go test ./cmd/arbuzas-public-validate)
 python3 -B "${REPO_ROOT}/tools/example.invalid/rust/tests/public_validate_e2e.py" \
   "${REPO_ROOT}/tools/example.invalid/go/bin/arbuzas-public-validate-native" --deploy "${SCRIPT_PATH}"
 
@@ -1057,7 +1057,7 @@ mesh_digest = (
 )
 cloudflared_digest = (
     "cloudflare/cloudflared@sha256:"
-    "12ff5c6992a9863db4da270746af7c244bcaee49353039af8104268a18d6c4f0"
+    "faa8e0a1475f137c910be6025f43c8e4092fdd35461b31e19fd1390657a1ff39"
 )
 for source, label in ((script, "deploy script"), (environment, "example environment")):
     if mesh_digest not in source or cloudflared_digest not in source:
@@ -1941,14 +1941,11 @@ required_snippets = [
     "ticket-workload",
     "VALIDATE_TICKET_PHONE_BRIDGE",
     "validate_remote_ticket_phone_bridge_workload_health",
-    "TICKET_REMOTE_PHONE_BASE_URL",
     "http://ticket_phone_bridge:9388",
     "ARBUZAS_TICKET_REMOTE_AUTH_MODE=${ARBUZAS_TICKET_REMOTE_AUTH_MODE:-spacetime}",
     "ARBUZAS_TICKET_REMOTE_CF_ACCESS_TEAM_DOMAIN=${ARBUZAS_TICKET_REMOTE_CF_ACCESS_TEAM_DOMAIN:-}",
     "ARBUZAS_TICKET_REMOTE_CF_ACCESS_AUDIENCE=${ARBUZAS_TICKET_REMOTE_CF_ACCESS_AUDIENCE:-}",
     "TICKET_REMOTE_SPACETIME_AUTH_CLIENT_ID",
-    "TICKET_REMOTE_SESSION_SIGNING_KEY",
-    "TICKET_REMOTE_SPACETIME_OIDC_ISSUER",
     "validate_remote_selected_workload_health",
     "validate_remote_current_release_link",
     "mark_remote_validation_failed()",

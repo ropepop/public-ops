@@ -10,7 +10,7 @@ bash tools/cloud/check.sh pixel-android
 ```
 
 The Gradle wrapper pins 9.3.1. The shared recipe prepares Java 17, Android SDK 35,
-build tools 34.0.0 and Go 1.26.7. The separate `pixel-access` profile uses NDK r27b
+build tools 34.0.0 and Go 1.26.10. The separate `pixel-access` profile uses NDK r27b
 for upstream Dropbear. Documentation/read-only work needs no setup.
 
 Use [Pixel operations](../docs/runbooks/ROOT_OPERATIONS.md) for deployment and

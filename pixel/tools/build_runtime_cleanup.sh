@@ -9,7 +9,7 @@ OUTPUT="${1:-${PIXEL_ROOT}/android/app/build/generated/pixelRuntimeCleanupAsset/
 command -v go >/dev/null 2>&1 || { echo "Go not found" >&2; exit 2; }
 mkdir -p "$(dirname "${OUTPUT}")"
 cd "${PROJECT_ROOT}"
-GOENV=off GOWORK=off GOTOOLCHAIN=go1.26.7 CGO_ENABLED=0 GOOS=android GOARCH=arm64 \
+GOENV=off GOWORK=off GOTOOLCHAIN=go1.26.10 CGO_ENABLED=0 GOOS=android GOARCH=arm64 \
   go build -mod=readonly -trimpath -buildvcs=false -buildmode=pie \
     -ldflags='-s -w' -o "${OUTPUT}" ./cmd/pixel-runtime-cleanup
 chmod 0755 "${OUTPUT}"

@@ -203,7 +203,7 @@ func publicContainer(payload any, service, tunnelName, network string) {
 		require(setEqual(keys(get(get(c, "NetworkSettings"), "Networks")), set(network)), "unexpected Docker networks")
 		noPorts(get(get(c, "NetworkSettings"), "Ports"), "container unexpectedly publishes host ports")
 	}
-	require(strictEqual(get(get(tunnel, "Config"), "Image"), "cloudflare/cloudflared@sha256:12ff5c6992a9863db4da270746af7c244bcaee49353039af8104268a18d6c4f0"), "tunnel image is not pinned as expected")
+	require(strictEqual(get(get(tunnel, "Config"), "Image"), "cloudflare/cloudflared@sha256:faa8e0a1475f137c910be6025f43c8e4092fdd35461b31e19fd1390657a1ff39"), "tunnel image is not pinned as expected")
 }
 func noPorts(ports any, message string) {
 	if truth(ports) {

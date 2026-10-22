@@ -1,7 +1,7 @@
 .PHONY: run test test-go test-rust test-js web-static-test live-client-build vet build linux runtime-owner-test session-native session-native-test catalog-build catalog-test live-test spacetime-build spacetime-publish tidy docker-image-build
 .NOTPARALLEL:
 
-export GOTOOLCHAIN := go1.27.2
+export GOTOOLCHAIN := go1.27.3
 export GOENV := off
 export CGO_ENABLED := 0
 export GOFLAGS :=
@@ -37,7 +37,7 @@ live-client-build:
 build:
 	./scripts/build.sh native "$(CURDIR)/bin"
 
-ifeq ($(shell GOTOOLCHAIN=go1.27.2 GOENV=off CGO_ENABLED=0 GOFLAGS= GOWORK=off GOOS= GOARCH= GOAMD64=v1 go env GOHOSTOS GOHOSTARCH),linux amd64)
+ifeq ($(shell GOTOOLCHAIN=go1.27.3 GOENV=off CGO_ENABLED=0 GOFLAGS= GOWORK=off GOOS= GOARCH= GOAMD64=v1 go env GOHOSTOS GOHOSTARCH),linux amd64)
 linux: build
 	mkdir -p "$(CURDIR)/bin/linux-amd64"
 	@set -e; for program in satiksme-server satiksme-catalog satiksme-live satiksme-analyzer satiksme-mtproto satiksme-chat-analyzer-session; do \

@@ -60,7 +60,7 @@ make spacetime-build
 make web-client-build
 ```
 
-The server runs from `cmd/ticket-remote/` and `internal/` using pinned Go 1.26.7.
+The server runs from `cmd/ticket-remote/` and `internal/` using pinned Go 1.26.10.
 `make build` writes the native executable to
 `bin/ticket-remote`; `make test` exercises it along with the browser, database and
 private TypeScript SDK sidecar checks. Its unpruned generated bindings remain

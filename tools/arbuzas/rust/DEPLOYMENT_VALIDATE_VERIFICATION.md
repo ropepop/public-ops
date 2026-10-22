@@ -30,9 +30,9 @@ Build the local Go operators and their Linux artifacts:
 make -C tools/example.invalid/go build build-linux
 ```
 
-The active machine cross-compiles with Go1.26.7, CGO disabled and Linux/amd64v1.
+The active machine cross-compiles with Go1.26.10, CGO disabled and Linux/amd64v1.
 The finite source archive, pinned Make/producer recipe and exact executable hashes
-own the installed-tool receipt. Its first line is `toolchain go1.26.7`; older
+own the installed-tool receipt. Its first line is `toolchain go1.26.10`; older
 `image` receipts are ordinary cache misses. The remaining 11 lines and eight-tool
 order are unchanged. The receiver checks each ELF, root ownership/mode and hash,
 then runs all eight help commands before publishing; standalone installation does

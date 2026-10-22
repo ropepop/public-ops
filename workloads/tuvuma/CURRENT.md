@@ -54,9 +54,9 @@ public origin and provider cap before reporting current availability.
   remain in place. Dated deployment, rollback and acceptance details belong in
   the [ledger](../../docs/runbooks/CLOUD_UNIFIED_TRIAL.md).
 - Application: TypeScript with locked Sharp and SpacetimeDB dependencies.
-  The development machine builds browser/server assets with Node26.9.0 and
+  The development machine builds browser/server assets with Node26.12.1 and
   installs the locked Linux x64/glibc production dependencies. The server
-  mounts the verified file package read-only in the pinned Node26.9.0 runtime;
+  mounts the verified file package read-only in the pinned Node26.12.1 runtime;
   it does no compilation or dependency installation. Application-only delivery
   needs no local Docker daemon.
 - Database module: TypeScript, built as the complete JavaScript module.

@@ -207,7 +207,7 @@ Report the corrected host memory pressure without deploying or flushing cache:
 
 Install or refresh the host-native corrected memory report service:
 
-The reporter builds locally with Go 1.26.7 and no C toolchain or third-party
+The reporter builds locally with Go 1.26.10 and no C toolchain or third-party
 dependencies. Installation sends its Linux amd64 executable through the existing
 native-program receiver; the independent report validator remains unchanged.
 
@@ -236,7 +236,7 @@ Install or refresh the native host operator programs separately:
 ```
 
 This installs eight native operator programs under `/usr/local/libexec`.
-They compile on the active machine with pinned Go 1.26.7. The admitted source
+They compile on the active machine with pinned Go 1.26.10. The admitted source
 includes production command/helper files and locked module hashes; test-only
 files do not invalidate the artifact cache.
 A root-owned receipt records the source snapshot, pinned Go toolchain,

@@ -52,7 +52,7 @@ def build(old=None, native=None):
         shutil.copytree(ROOT.parent / 'shared-go', directory / 'shared-go')
         (source / 'internal/chatanalyzer/effects_probe_test.go').write_bytes((ROOT / 'rust/tests/support/effects_current_probe.go.txt').read_bytes())
         command(['go', 'test', '-c', '-mod=readonly', '-p=1', '-vet=off', '-trimpath', '-tags=timetzdata', '-o', str(native), './internal/chatanalyzer'], cwd=source,
-                env=os.environ | {'GOTOOLCHAIN':'go1.27.2','GOENV':'off','GOFLAGS':'','GOWORK':'off','GOOS':'','GOARCH':'','CGO_ENABLED':'0','GOMAXPROCS':'2'})
+                env=os.environ | {'GOTOOLCHAIN':'go1.27.3','GOENV':'off','GOFLAGS':'','GOWORK':'off','GOOS':'','GOARCH':'','CGO_ENABLED':'0','GOMAXPROCS':'2'})
     return old, native
 
 

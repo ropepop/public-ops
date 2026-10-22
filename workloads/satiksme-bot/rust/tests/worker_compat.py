@@ -29,7 +29,7 @@ def build(old=None,native=None):
   shutil.copytree(ROOT/'internal',source/'internal')
   shutil.copytree(ROOT.parent/'shared-go',directory/'shared-go')
   (source/'internal/chatanalyzer/worker_probe_test.go').write_bytes((ROOT/'rust/tests/support/worker_current_probe.go.txt').read_bytes())
-  command(['go','test','-c','-vet=off','-mod=readonly','-trimpath','-tags=timetzdata','-o',str(native),'./internal/chatanalyzer'],cwd=source,env=os.environ|{'GOTOOLCHAIN':'go1.27.2','CGO_ENABLED':'0','GOOS':'','GOARCH':''})
+  command(['go','test','-c','-vet=off','-mod=readonly','-trimpath','-tags=timetzdata','-o',str(native),'./internal/chatanalyzer'],cwd=source,env=os.environ|{'GOTOOLCHAIN':'go1.27.3','CGO_ENABLED':'0','GOOS':'','GOARCH':''})
  return old,native
 def invoke(executable,query,env=None):
  args=[str(executable)]+(['-test.run=^TestWorkerProbe$'] if 'worker-go-' in str(executable) else [])

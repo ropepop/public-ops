@@ -132,7 +132,7 @@ cloud machine. Deployment places the completed programs in the existing pinned
 Alpine runtime; the server receives verified artifacts and does not compile.
 The analyzer and its session helpers remain part of the same build.
 
-Tuvumā builds on the active machine with Node 26.9.0, then installs its locked
+Tuvumā builds on the active machine with Node 26.12.1, then installs its locked
 Linux x64/glibc production Sharp dependencies into the application package.
 Its setup also prepares Go. This file-package producer needs no local Docker
 daemon; the server receives completed files and retains its pinned Node runtime.

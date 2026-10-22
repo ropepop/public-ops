@@ -19,7 +19,7 @@ tar -C "${ROOT%/*}" --exclude='*/bin' --exclude='*/target' --exclude='*/node_mod
   satiksme-bot/go.mod satiksme-bot/go.sum satiksme-bot/cmd satiksme-bot/internal satiksme-bot/scripts/ldflags.sh \
   shared-go shared-web/transit.js shared-web/transit.css | tar -C "$stage" -xf -
 cp "$stage/shared-web/transit.js" "$stage/shared-web/transit.css" "$stage/satiksme-bot/internal/web/static/"
-export GOTOOLCHAIN=go1.27.2 GOENV=off CGO_ENABLED=0 GOFLAGS= GOWORK=off GOAMD64=v1 GOMAXPROCS=2
+export GOTOOLCHAIN=go1.27.3 GOENV=off CGO_ENABLED=0 GOFLAGS= GOWORK=off GOAMD64=v1 GOMAXPROCS=2
 if [[ "$mode" == linux ]]; then export GOOS=linux GOARCH=amd64; else unset GOOS GOARCH; fi
 for program in "${programs[@]}"; do
   package="./cmd/$program"

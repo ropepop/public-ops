@@ -59,7 +59,7 @@ background polls, retries or provider writes.
 From the ops root, use the existing owner checks:
 
 ```sh
-(cd workloads/shared-go && GOTOOLCHAIN=go1.26.7 go test -mod=readonly -p=1 ./telegramweb)
+(cd workloads/shared-go && GOTOOLCHAIN=go1.26.10 go test -mod=readonly -p=1 ./telegramweb)
 ```
 
 The retained executable authentication and SSO contracts are documented in

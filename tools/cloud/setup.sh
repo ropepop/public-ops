@@ -495,7 +495,7 @@ for component in $components; do
       npm_prepare workloads/ticket-remote/spacetimedb
       if [[ "$component" == ticket ]]; then
         require_tool go
-        (cd workloads/ticket-remote && GOENV=off GOFLAGS= GOWORK=off GOTOOLCHAIN=go1.26.7 go mod download)
+        (cd workloads/ticket-remote && GOENV=off GOFLAGS= GOWORK=off GOTOOLCHAIN=go1.26.10 go mod download)
         npm_prepare workloads/ticket-remote/spacetime-sidecar
       fi ;;
     train)
@@ -504,16 +504,16 @@ for component in $components; do
       spacetime --version | grep -q "tool version $CLOUD_SPACETIME_VERSION;" || { echo "Requires SpacetimeDB CLI $CLOUD_SPACETIME_VERSION." >&2; exit 1; }
       npm_prepare workloads/train-bot/web-client
       npm_prepare workloads/train-bot/spacetimedb
-      (cd workloads/train-bot && GOENV=off GOFLAGS= GOWORK=off GOTOOLCHAIN=go1.26.7 go mod download)
-      (cd workloads/shared-go && GOENV=off GOFLAGS= GOWORK=off GOTOOLCHAIN=go1.26.7 go mod download) ;;
+      (cd workloads/train-bot && GOENV=off GOFLAGS= GOWORK=off GOTOOLCHAIN=go1.26.10 go mod download)
+      (cd workloads/shared-go && GOENV=off GOFLAGS= GOWORK=off GOTOOLCHAIN=go1.26.10 go mod download) ;;
     satiksme)
       require_tool go
       require_tool spacetime
       spacetime --version | grep -q "tool version $CLOUD_SPACETIME_VERSION;" || { echo "Requires SpacetimeDB CLI $CLOUD_SPACETIME_VERSION." >&2; exit 1; }
       npm_prepare workloads/satiksme-bot/web-client
       npm_prepare workloads/satiksme-bot/spacetimedb
-      (cd workloads/satiksme-bot && GOENV=off GOFLAGS= GOWORK=off GOTOOLCHAIN=go1.27.2 go mod download)
-      (cd workloads/shared-go && GOENV=off GOFLAGS= GOWORK=off GOTOOLCHAIN=go1.27.2 go mod download) ;;
+      (cd workloads/satiksme-bot && GOENV=off GOFLAGS= GOWORK=off GOTOOLCHAIN=go1.27.3 go mod download)
+      (cd workloads/shared-go && GOENV=off GOFLAGS= GOWORK=off GOTOOLCHAIN=go1.27.3 go mod download) ;;
     tuvuma)
       require_tool go
       npm_prepare workloads/tuvuma/web-client
@@ -528,16 +528,16 @@ for component in $components; do
       require_tool spacetime
       spacetime --version | grep -q "tool version $CLOUD_SPACETIME_VERSION;" || { echo "Requires SpacetimeDB CLI $CLOUD_SPACETIME_VERSION." >&2; exit 1; }
       npm_prepare workloads/operational-logging/spacetimedb
-      (cd tools/example.invalid/go && GOENV=off GOFLAGS= GOWORK=off GOTOOLCHAIN=go1.26.7 go mod download) ;;
+      (cd tools/example.invalid/go && GOENV=off GOFLAGS= GOWORK=off GOTOOLCHAIN=go1.26.10 go mod download) ;;
     infra)
       require_tool go
-      (cd tools/example.invalid/go && GOENV=off GOFLAGS= GOWORK=off GOTOOLCHAIN=go1.26.7 go mod download)
+      (cd tools/example.invalid/go && GOENV=off GOFLAGS= GOWORK=off GOTOOLCHAIN=go1.26.10 go mod download)
       require_tool docker
       docker buildx version >/dev/null || { echo 'Docker Buildx is unavailable.' >&2; exit 1; }
       docker image save --help | grep -Fq -- '--platform' || { echo 'Local image artifacts require a Docker client with image save --platform support.' >&2; exit 1; }
       requests_prepare
       npm_prepare infra/example.invalid/netdata/web-client
-      (cd workloads/shared-go && GOENV=off GOFLAGS= GOWORK=off GOTOOLCHAIN=go1.26.7 go mod download) ;;
+      (cd workloads/shared-go && GOENV=off GOFLAGS= GOWORK=off GOTOOLCHAIN=go1.26.10 go mod download) ;;
     automation) ;;
     pixel-android|pixel-runtime|pixel-access|pixel-tools)
       if [[ "$pixel_prepared" == 0 ]]; then pixel_prepare; pixel_prepared=1; fi

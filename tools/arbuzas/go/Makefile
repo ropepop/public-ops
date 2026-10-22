@@ -1,6 +1,6 @@
 .PHONY: test build build-linux build-validator build-validator-linux build-release-source build-compose-rollback build-host-mirror build-local-release-gc
 
-export GOTOOLCHAIN := go1.26.7
+export GOTOOLCHAIN := go1.26.10
 export GOENV := off
 export CGO_ENABLED := 0
 export GOFLAGS :=
@@ -15,7 +15,7 @@ OPS_LINUX_TARGETS := $(addsuffix -linux,$(OPS_NATIVE_TARGETS))
 $(OPS_NATIVE_TARGETS): build-%:
 	GOOS= GOARCH= go build -mod=readonly -buildvcs=false -trimpath -ldflags='-s -w' -o bin/$*-native ./cmd/$*
 
-ifeq ($(shell GOTOOLCHAIN=go1.26.7 GOENV=off CGO_ENABLED=0 GOFLAGS= GOWORK=off GOOS= GOARCH= GOAMD64=v1 go env GOHOSTOS GOHOSTARCH),linux amd64)
+ifeq ($(shell GOTOOLCHAIN=go1.26.10 GOENV=off CGO_ENABLED=0 GOFLAGS= GOWORK=off GOOS= GOARCH= GOAMD64=v1 go env GOHOSTOS GOHOSTARCH),linux amd64)
 $(OPS_LINUX_TARGETS): build-%-linux: build-%
 	tmp=$$(mktemp bin/$*.XXXXXX) || exit $$?; \
 	trap 'rm -f "$$tmp"' EXIT; \

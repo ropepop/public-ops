@@ -29,7 +29,7 @@ Run only in a disposable Linux Docker container; it refuses an existing
 
 ```sh
 docker run --rm --init --network none --cpus=1 --memory=1g --memory-swap=1g \
-  -v "$PWD/../../tools/go:/input:ro" -v "$PWD/tests:/tests:ro" -w /work golang:1.26.7-bookworm \
+  -v "$PWD/../../tools/go:/input:ro" -v "$PWD/tests:/tests:ro" -w /work golang:1.26.10-bookworm \
   bash -c 'mkdir -p cmd/ticket-root-keyboard; cp /input/go.mod .; cp /input/cmd/ticket-root-keyboard/*.go cmd/ticket-root-keyboard/; GOTOOLCHAIN=local GOPROXY=off CGO_ENABLED=0 GOMAXPROCS=2 go build -mod=readonly -p=1 -trimpath -buildvcs=false -o /work/ticket-root-keyboard ./cmd/ticket-root-keyboard && python3 /tests/process_contract.py /work/ticket-root-keyboard'
 ```
 

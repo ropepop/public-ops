@@ -1,7 +1,7 @@
 .PHONY: run test vet build linux scraper-build scrape spacetime-install spacetime-build spacetime-publish-local web-client-install web-client-build web-static-test clean-local test-login-link docker-image-build runtime-test runtime-http-test runtime-owner-test operator-test bot-test http-probe bot-probe runtime-probe check
 .NOTPARALLEL:
 
-export GOTOOLCHAIN := go1.26.7
+export GOTOOLCHAIN := go1.26.10
 export GOENV := off
 export CGO_ENABLED := 0
 export GOFLAGS :=

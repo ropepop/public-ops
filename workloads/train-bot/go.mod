@@ -2,7 +2,7 @@ module github.com/ropepop/ops/workloads/train-bot
 
 go 1.26.0
 
-toolchain go1.26.7
+toolchain go1.26.10
 
 require (
 	github.com/ropepop/ops/workloads/shared-go v0.0.0

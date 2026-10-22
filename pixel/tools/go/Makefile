@@ -1,4 +1,4 @@
-export GOTOOLCHAIN := go1.26.7
+export GOTOOLCHAIN := go1.26.10
 export GOENV := off
 export GOWORK := off
 export GOFLAGS :=

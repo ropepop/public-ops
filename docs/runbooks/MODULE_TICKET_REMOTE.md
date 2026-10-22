@@ -80,7 +80,7 @@ For a private TypeScript SDK sidecar change, select that service directly:
 ```
 
 This builds the locked private JavaScript bundle on the operator host, sends its
-checked bytes and manifest, and runs it under the pinned official Node26.9.0
+checked bytes and manifest, and runs it under the pinned official Node26.12.1
 runtime. The server does not compile the sidecar. The first bundle deployment
 must select the sidecar; later unrelated releases retain its checked artifact.
 No separate trust bundle is carried: Node uses its public certificate roots.

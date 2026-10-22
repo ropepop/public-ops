@@ -156,7 +156,7 @@ def main():
             assert inspect(pinned_service)['Config']['Image'] == registry_pin
             subprocess.run([str(binary), 'capture', str(transport), str(local / 'pinned-again.json'), releases, current, pinned_service], check=True)
             unchanged_pin = inspect(pinned_service)['Id']
-            saved_pin['services'][0]['originalImage'] = 'cloudflare/cloudflared@sha256:12ff5c6992a9863db4da270746af7c244bcaee49353039af8104268a18d6c4f0'
+            saved_pin['services'][0]['originalImage'] = 'cloudflare/cloudflared@sha256:faa8e0a1475f137c910be6025f43c8e4092fdd35461b31e19fd1390657a1ff39'
             legacy_pin.write_text(json.dumps(saved_pin))
             mismatch = subprocess.run([str(binary), 'restore', str(transport), str(legacy_pin)], capture_output=True)
             assert mismatch.returncode and inspect(pinned_service)['Id'] == unchanged_pin

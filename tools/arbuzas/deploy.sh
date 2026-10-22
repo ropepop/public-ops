@@ -118,8 +118,8 @@ ARBUZAS_FAN_EXIT_AUTO_C="${ARBUZAS_FAN_EXIT_AUTO_C:-89}"
 ARBUZAS_TRAIN_BOT_HOSTNAME="${ARBUZAS_TRAIN_BOT_HOSTNAME:-vilciens.kontrole.info}"
 ARBUZAS_SATIKSME_BOT_HOSTNAME="${ARBUZAS_SATIKSME_BOT_HOSTNAME:-kontrole.info}"
 ARBUZAS_TICKET_REMOTE_HOSTNAME="${ARBUZAS_TICKET_REMOTE_HOSTNAME:example.invalid}"
-ARBUZAS_CLOUDFLARED_IMAGE="${ARBUZAS_CLOUDFLARED_IMAGE:-cloudflare/cloudflared@sha256:12ff5c6992a9863db4da270746af7c244bcaee49353039af8104268a18d6c4f0}"
-ARBUZAS_TICKET_CLOUDFLARED_IMAGE="${ARBUZAS_TICKET_CLOUDFLARED_IMAGE:-cloudflare/cloudflared@sha256:12ff5c6992a9863db4da270746af7c244bcaee49353039af8104268a18d6c4f0}"
+ARBUZAS_CLOUDFLARED_IMAGE="${ARBUZAS_CLOUDFLARED_IMAGE:-cloudflare/cloudflared@sha256:faa8e0a1475f137c910be6025f43c8e4092fdd35461b31e19fd1390657a1ff39}"
+ARBUZAS_TICKET_CLOUDFLARED_IMAGE="${ARBUZAS_TICKET_CLOUDFLARED_IMAGE:-cloudflare/cloudflared@sha256:faa8e0a1475f137c910be6025f43c8e4092fdd35461b31e19fd1390657a1ff39}"
 
 action=""
 requested_release_id=""
@@ -802,7 +802,7 @@ build_memory_report() {
     require_cmd go || exit $?
     mkdir -p "$(dirname "${destination}")" || exit $?
     cd "${MEMORY_REPORT_SOURCE}" || exit $?
-    env GOTOOLCHAIN=go1.26.7 GOENV=off CGO_ENABLED=0 GOFLAGS= GOWORK=off GOOS="${2:-}" GOARCH="${3:-}" GOAMD64=v1 \
+    env GOTOOLCHAIN=go1.26.10 GOENV=off CGO_ENABLED=0 GOFLAGS= GOWORK=off GOOS="${2:-}" GOARCH="${3:-}" GOAMD64=v1 \
       go build -buildvcs=false -trimpath -ldflags='-s -w' -o "${destination}" ./cmd/arbuzas-memory-report
   )
 }
@@ -1416,7 +1416,7 @@ PY
 
 config_tools_cache_query() {
   local toolchain="$1" platform="$2" recipe_hash="$3" source_hash="$4"
-  [[ "$toolchain" == go1.26.7 && "$platform" == linux/amd64 && "$recipe_hash" =~ ^[0-9a-f]{64}$ && "$source_hash" =~ ^[0-9a-f]{64}$ ]] || return 1
+  [[ "$toolchain" == go1.26.10 && "$platform" == linux/amd64 && "$recipe_hash" =~ ^[0-9a-f]{64}$ && "$source_hash" =~ ^[0-9a-f]{64}$ ]] || return 1
   remote_root_command "
     toolchain='$toolchain'
     platform='$platform'
@@ -1563,7 +1563,7 @@ PY
 
 install_remote_config_tools() {
   (
-    local archive="" source_hash="" toolchain=go1.26.7 platform=linux/amd64 recipe_hash="" decision="" stage_root="" status=0
+    local archive="" source_hash="" toolchain=go1.26.10 platform=linux/amd64 recipe_hash="" decision="" stage_root="" status=0
     cleanup_config_tools() {
       status=$?
       trap - EXIT
@@ -4750,9 +4750,9 @@ validate_and_prepare_remote_release_compose() {
   if (( TARGETED_MODE == 0 )) || targeted_service_selected satiksme_bot || targeted_service_selected satiksme_analyzer; then
     pull_service_args+=' satiksme_bot satiksme_analyzer'
   fi
-  pull_image_args+=" $(shell_quote "ticket_remote_spacetime_sidecar=node:26.9.0-bookworm-slim@sha256:582460f614631b59b824ac6020533b9bf339c7fdf3a6d7db31abb6b4065f0212")"
+  pull_image_args+=" $(shell_quote "ticket_remote_spacetime_sidecar=node:26.12.1-bookworm-slim@sha256:28147155d47dc31abe0a46e0d12b59b2fb3d0a2dcc5dc65fce76a074180b16fe")"
   pull_image_args+=" $(shell_quote "ticket_remote=alpine:3.22@sha256:14358309a308569c32bdc37e2e0e9694be33a9d99e68afb0f5ff33cc1f695dce")"
-  pull_image_args+=" $(shell_quote "tuvuma=node:26.9.0-bookworm-slim@sha256:582460f614631b59b824ac6020533b9bf339c7fdf3a6d7db31abb6b4065f0212")"
+  pull_image_args+=" $(shell_quote "tuvuma=node:26.12.1-bookworm-slim@sha256:28147155d47dc31abe0a46e0d12b59b2fb3d0a2dcc5dc65fce76a074180b16fe")"
   if targeted_service_selected tuvuma; then
     pull_service_args+=' tuvuma'
   fi
@@ -5038,7 +5038,7 @@ build_local_component_artifacts() {
   mkdir -p "${application}" || return $?
   require_cmd go || return $?
   (cd "${ARBUZAS_RELEASE_DIR}/workloads/qbittorrent-housekeeper" && \
-    GOTOOLCHAIN=go1.26.7 GOENV=off GOFLAGS='' GOWORK=off CGO_ENABLED=0 GOOS=linux GOARCH=amd64 GOAMD64=v1 go build -buildvcs=false -trimpath -ldflags='-s -w' \
+    GOTOOLCHAIN=go1.26.10 GOENV=off GOFLAGS='' GOWORK=off CGO_ENABLED=0 GOOS=linux GOARCH=amd64 GOAMD64=v1 go build -buildvcs=false -trimpath -ldflags='-s -w' \
       -o "${application}/qbittorrent-housekeeper" .) || return $?
   local_docker buildx build --builder default --platform linux/amd64 --target artifact \
     --output "type=local,dest=${application}" \
@@ -5104,7 +5104,7 @@ build_local_component_artifacts() {
     flags="-s -w -X ${package}.Commit=${ARBUZAS_RELEASE_SOURCE_COMMIT} -X ${package}.BuildTime=${built} -X ${package}.Dirty=${ARBUZAS_RELEASE_SOURCE_DIRTY} -X ${package}.ReleaseID=${ARBUZAS_RELEASE_ID} -X ${package}.SourceSHA256=${ARBUZAS_RELEASE_SOURCE_SHA256}"
     mkdir -p "${application}" || return $?
     (cd "${ARBUZAS_RELEASE_DIR}/workloads/ticket-remote" && \
-      GOTOOLCHAIN=go1.26.7 GOENV=off GOFLAGS='' GOWORK=off GOMAXPROCS=2 CGO_ENABLED=0 GOOS=linux GOARCH=amd64 GOAMD64=v1 \
+      GOTOOLCHAIN=go1.26.10 GOENV=off GOFLAGS='' GOWORK=off GOMAXPROCS=2 CGO_ENABLED=0 GOOS=linux GOARCH=amd64 GOAMD64=v1 \
       go build -mod=readonly -p=1 -buildvcs=false -trimpath -ldflags "${flags}" \
         -o "${application}/ticket-remote" ./cmd/ticket-remote) || return $?
     if command -v docker >/dev/null 2>&1; then
@@ -5147,7 +5147,7 @@ build_local_component_artifacts() {
     local application="${ARBUZAS_RELEASE_DIR}/generated/artifacts/ticket_remote_spacetime_sidecar"
     require_cmd node || return $?
     require_cmd npm || return $?
-    [[ "$(node --version)" == v26.9.0 ]] || { echo 'Ticket sidecar producer requires Node26.9.0' >&2; return 1; }
+    [[ "$(node --version)" == v26.12.1 ]] || { echo 'Ticket sidecar producer requires Node26.12.1' >&2; return 1; }
     (
       umask 077
       stage="$(mktemp -d "${TMPDIR:-/tmp}/ticket-sidecar-source.XXXXXX")" || exit $?
@@ -5171,7 +5171,7 @@ build_local_component_artifacts() {
     local application="${ARBUZAS_RELEASE_DIR}/generated/artifacts/tuvuma"
     require_cmd node || return $?
     require_cmd npm || return $?
-    [[ "$(node --version)" == v26.9.0 ]] || { echo 'Tuvuma producer requires Node26.9.0' >&2; return 1; }
+    [[ "$(node --version)" == v26.12.1 ]] || { echo 'Tuvuma producer requires Node26.12.1' >&2; return 1; }
     (
       umask 077
       stage="$(mktemp -d "${TMPDIR:-/tmp}/tuvuma-source.XXXXXX")" || exit $?

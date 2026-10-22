@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Source before running workload commands in a new cloud shell. Mac tools stay native.
-CLOUD_NODE_VERSION=26.9.0
-CLOUD_GO_VERSION=1.26.7
+CLOUD_NODE_VERSION=26.12.1
+CLOUD_GO_VERSION=1.26.10
 CLOUD_SPACETIME_VERSION=2.6.0
 CLOUD_BINARYEN_VERSION=130
 CLOUD_PYTHON_VERSION=3.14.3

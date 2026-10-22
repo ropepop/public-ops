@@ -9,7 +9,7 @@ historical fixture for unrelated changes. Use the workload
 ## Current Go producer
 
 From `workloads/satiksme-bot`, use `make build linux vet` for the six existing
-native program names and the exact Linux ready producer. It pins Go1.27.2,
+native program names and the exact Linux ready producer. It pins Go1.27.3,
 CGO off, bounded compile concurrency, read-only module resolution and embedded
 standard timezone data. The producer stages current shared transit assets without
 checking duplicate copies into source. Only public release/source facts reach the
@@ -17,7 +17,7 @@ linker; live environment values cannot replace compiled identity.
 
 `make catalog-test live-test` runs the original helper assertions against current
 Go executables. Both primary drivers accept `--compare PATH` for a prepared
-independent oracle. Go1.27.2 must retain the saved Garay identity
+independent oracle. Go1.27.3 must retain the saved Garay identity
 `vehicle:pub-22a649fe`; the previous Go1.26.7 candidate changed it.
 
 `make test` uses current Go package, browser and catalog/live checks. Its Go

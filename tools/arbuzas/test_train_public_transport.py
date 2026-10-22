@@ -135,7 +135,7 @@ func main() {
     binary = root / 'driver'
     import os
     env = os.environ | {'GOENV': 'off', 'GOFLAGS': '', 'GOWORK': 'off', 'CGO_ENABLED': '0',
-                        'GOTOOLCHAIN': 'go1.26.7', 'GOOS': '', 'GOARCH': '', 'GOAMD64': 'v1'}
+                        'GOTOOLCHAIN': 'go1.26.10', 'GOOS': '', 'GOARCH': '', 'GOAMD64': 'v1'}
     subprocess.run(['go', 'build', '-buildvcs=false', '-trimpath', '-o', str(binary), '.'],
                    cwd=root, env=env, check=True)
     return binary

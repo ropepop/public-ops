@@ -39,7 +39,7 @@ Rebuild changed Arrow source/dependencies with
 their Linux amd64 counterparts on the machine doing development and deployment.
 On Linux amd64, a combined `make build linux` compiles each program once and
 atomically publishes the same native bytes under both existing output names.
-The workload pins Go1.27.2 for stable Unicode vehicle identities and embeds the
+The workload pins Go1.27.3 for stable Unicode vehicle identities and embeds the
 standard timezone database for Riga/DST behavior. The public server embeds the
 existing five release/source facts, never read from runtime overrides.
 

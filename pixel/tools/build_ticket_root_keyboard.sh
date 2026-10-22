@@ -15,7 +15,7 @@ esac
 command -v go >/dev/null 2>&1 || { echo "Go not found" >&2; exit 2; }
 mkdir -p "$(dirname "${OUTPUT}")"
 cd "${PROJECT_ROOT}"
-GOENV=off GOFLAGS= GOWORK=off GOTOOLCHAIN=go1.26.7 GOMAXPROCS=2 \
+GOENV=off GOFLAGS= GOWORK=off GOTOOLCHAIN=go1.26.10 GOMAXPROCS=2 \
   CGO_ENABLED=0 GOOS=android GOARCH=arm64 \
   go build -mod=readonly -p=1 -trimpath -buildvcs=false -buildmode=pie \
     -ldflags='-s -w' -o "${OUTPUT}" ./cmd/ticket-root-keyboard

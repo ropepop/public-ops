@@ -8,7 +8,7 @@
 
 export PATH := $(PATH):$(HOME)/.local/share/ops-cloud/node/bin:$(HOME)/.local/bin
 GO ?= go
-export GOTOOLCHAIN := go1.26.7
+export GOTOOLCHAIN := go1.26.10
 export GOENV := off
 export GOWORK := off
 export GOFLAGS :=

@@ -28,7 +28,7 @@ def main():
     output.parent.mkdir(exist_ok=True)
     if output.parent.is_symlink() or output.is_symlink():
         raise SystemExit('prepared probe output must not use a symlink')
-    env = dict(os.environ, GOTOOLCHAIN='go1.26.7', GOENV='off', CGO_ENABLED='0', GOFLAGS='', GOWORK='off', GOMAXPROCS='2')
+    env = dict(os.environ, GOTOOLCHAIN='go1.26.10', GOENV='off', CGO_ENABLED='0', GOFLAGS='', GOWORK='off', GOMAXPROCS='2')
     env.pop('GOOS', None)
     env.pop('GOARCH', None)
     with tempfile.TemporaryDirectory(prefix='train-go-probe-source-') as raw:
