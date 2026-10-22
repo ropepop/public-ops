@@ -20,7 +20,7 @@ import (
 	"github.com/ropepop/ops/tools/example.invalid/internal/configutil"
 )
 
-const image = "ghcr.io/mhsanaei/3x-ui@sha256:e0f90c10902e0e74f947d5a9efe017b273804477430233bbfc4918542ffe366c"
+const imageRepository = "example.invalid/tiny-vless-3.8.5-go1.27.3-xray26.10.21"
 const container = "tiny-vless-3xui"
 const dbPath = "/opt/tiny-vless/db/x-ui.db"
 const backups = "/srv/example.invalid/tiny-vless/backups"
@@ -342,6 +342,18 @@ func managedFiles(source string) []managedFile {
 	}
 	return result
 }
+func imageReference(source string) string {
+	release := filepath.Base(filepath.Clean(filepath.Join(source, "../../..")))
+	require(matches(`^[A-Za-z0-9._-]+$`, release) && release != "." && release != "..", "source_release_invalid")
+	return imageRepository + ":" + release
+}
+func managedContents(source string, f managedFile) []byte {
+	raw := read(f.origin)
+	if f.dest == composePath {
+		raw = bytes.ReplaceAll(raw, []byte(imageRepository+":${ARBUZAS_RELEASE_ID}"), []byte(imageReference(source)))
+	}
+	return raw
+}
 func stage(source string) ([]savedFile, map[string]bool) {
 	var saved []savedFile
 	changed := map[string]bool{}
@@ -351,7 +363,7 @@ func stage(source string) ([]savedFile, map[string]bool) {
 		for _, f := range managed {
 			s := capture(f.dest)
 			saved = append(saved, savedFile{f.dest, s})
-			raw := read(f.origin)
+			raw := managedContents(source, f)
 			if s.Kind != "file" || s.Payload == nil || *s.Payload != base64.StdEncoding.EncodeToString(raw) || s.Mode == nil || *s.Mode != f.mode || s.UID == nil || *s.UID != 0 || s.GID == nil || *s.GID != 0 {
 				changed[f.dest] = true
 				atomic(f.dest, raw, f.mode, 0, 0)

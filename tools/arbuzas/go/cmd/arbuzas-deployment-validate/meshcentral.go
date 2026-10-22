@@ -65,11 +65,14 @@ func runMeshcentralState() {
 	require(get(passwords, "otp2factor") == true, "MeshCentral TOTP enrollment is disabled")
 }
 
-func runMeshcentralInspect(path, port string) {
+func runMeshcentralInspect(path, port, expected, legacy string) {
 	container := first(load(path))
 	host, config := get(container, "HostConfig"), get(container, "Config")
 	require(get(config, "User") == "0:0", "MeshCentral runs as "+py(get(config, "User"), true)+", expected explicit root")
-	objectEqual(get(config, "Image"), "ghcr.io/ylianst/meshcentral:1.2.6-slim@sha256:48f9cb31bd1e9209b043f30c2a70a0eac1595d330b1a71ab04551eefc03347e3", "MeshCentral image is not pinned as expected")
+	image, ok := get(config, "Image").(string)
+	approved := legacy == "0" && regex(`^example.invalid/meshcentral-1\.3\.0-node24\.22\.1:[A-Za-z0-9._-]+$`).MatchString(expected)
+	approved = approved || legacy == "1" && expected == "ghcr.io/ylianst/meshcentral:1.2.6-slim@sha256:48f9cb31bd1e9209b043f30c2a70a0eac1595d330b1a71ab04551eefc03347e3"
+	require(ok && approved && image == expected, "MeshCentral image differs from its retained release model")
 	objectEqual(get(config, "Entrypoint"), []any{"/bin/bash", "-lc", "umask 077; exec /bin/bash /opt/meshcentral/entrypoint.sh"}, "MeshCentral private-file umask entrypoint is missing")
 	require(get(host, "ReadonlyRootfs") == true && get(host, "Privileged") == false, "MeshCentral root filesystem or privilege policy is unsafe")
 	objectEqual(get(host, "CapDrop"), []any{"ALL"}, "MeshCentral capability policy is unsafe")

@@ -142,6 +142,14 @@ When upgrading the shared Node pin, select `ticket_remote_spacetime_sidecar`,
 `ticket_remote`, `ticket_remote_tunnel`, `tuvuma` and `tuvuma_tunnel` together;
 the two Node packages and their consumers must pass the same release admission.
 
+MeshCentral and the separate VPN use the same local image archive and receipt
+owner. MeshCentral derives the pinned official 1.3.0 Debian image and installs
+the signed, checksum-verified Node 24.22.1 package. Both image repositories name
+the patched app/runtime versions and use unique release tags; previous tags
+remain available for exact rollback. The VPN keeps panel 3.8.5 and rebuilds its
+Go runtime, without a database-version migration; see its
+[security image contract](../../infra/example.invalid/tiny-vless/README.md#security-image-builds).
+
 Local image builds require Docker, Buildx and an accessible Unix-socket engine for
 Linux amd64. A Ticket-only Go release can build without Docker when its public
 CA bundle is reused from a fully verified retained Ticket package with the same

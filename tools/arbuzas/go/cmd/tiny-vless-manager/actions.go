@@ -297,8 +297,8 @@ func deploy(source string, requested uint16, deferRollback bool) {
 	require(validImage(id), "predeploy_image_invalid")
 	reference := asString(get(previous, "Config", "Image"))
 	require(reference != "", "predeploy_image_reference_invalid")
-	run("docker", "image", "inspect", image)
-	command([]string{"docker", "compose", "--project-name", "tiny-vless", "--env-file", envPath, "-f", filepath.Join(source, "docker-compose.yml"), "config", "--quiet"}, false, true, 300)
+	run("docker", "image", "inspect", imageReference(source))
+	command([]string{"env", "ARBUZAS_RELEASE_ID=" + strings.TrimPrefix(imageReference(source), imageRepository+":"), "docker", "compose", "--project-name", "tiny-vless", "--env-file", envPath, "-f", filepath.Join(source, "docker-compose.yml"), "config", "--quiet"}, false, true, 300)
 	states := captureUnits()
 	var saved []savedFile
 	recreated, pendingWritten := false, false

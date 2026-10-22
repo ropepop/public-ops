@@ -62,7 +62,7 @@ DEPLOYMENT_VALIDATE_REMOTE_TOOL=/fixture/libexec/arbuzas-deployment-validate
 ARBUZAS_RELEASE_ID=fixture-release
 ARBUZAS_CLOUDFLARED_IMAGE=fixture/cloudflare
 ARBUZAS_TICKET_CLOUDFLARED_IMAGE=fixture/ticket-cloudflare
-ARBUZAS_MESHCENTRAL_IMAGE=fixture/meshcentral
+ARBUZAS_MESHCENTRAL_IMAGE=example.invalid/meshcentral-1.3.0-node24.22.1:fixture-release
 action=${ACTION:-deploy}
 '''
     body = initial + registry.group() + '\n' + '\n'.join(function(source, name) for name in names)
@@ -101,6 +101,13 @@ def current_expected(result, case, legacy=False):
     # Explicit mixed selections can change first-seen order, so compare only
     # membership for the four intentionally changed rows; other rows stay exact.
     requested = set(case[1:])
+    if legacy and result.returncode == 0:
+        rows = dict(line.split('\t', 1) for line in result.stdout.decode().splitlines())
+        built = set(rows['build'].split()) | {'meshcentral'}
+        rows['build'] = ' '.join(service for service in rows['compose'].split() if service in built) if case[1:] else rows['build'] + ' meshcentral'
+        if 'tiny_vless' in requested: rows['build'] += (' ' if rows['build'] else '') + 'tiny_vless'
+        rows['pull'] = ' '.join(service for service in rows['pull'].split() if service != 'meshcentral')
+        result.stdout = ''.join(key + '\t' + value + '\n' for key, value in rows.items()).encode()
     if result.returncode == 0 and case[0] in ('standard', 'full') and requested & {'ticket_remote', 'ticket_remote_spacetime_sidecar'}:
         lines = []
         for line in result.stdout.decode().splitlines():

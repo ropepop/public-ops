@@ -52,7 +52,7 @@ func validateSource(source string) {
 	require(regular(filepath.Join(source, "env.example")), "source_bundle_incomplete")
 	compose := text(filepath.Join(source, "docker-compose.yml"))
 	for _, needle := range []string{
-		"image: " + image, "container_name: tiny-vless-3xui", "- /opt/tiny-vless/db:/etc/x-ui", "- /etc/example.invalid/secrets/tiny-vless/cert:/root/cert",
+		"image: " + imageRepository + ":${ARBUZAS_RELEASE_ID}", "container_name: tiny-vless-3xui", "- /opt/tiny-vless/db:/etc/x-ui", "- /etc/example.invalid/secrets/tiny-vless/cert:/root/cert",
 		"ipv4_address: 192.0.2.1", "cpuset: \"0-1\"", "cpus: \"1.50\"", "mem_limit: 1g", "memswap_limit: 1g", "pids_limit: 256", "0.0.0.0:8447:8447/udp", "${PUBLIC_VLESS_ADDRESS:-192.0.2.1}:18448:18448/tcp",
 	} {
 		require(strings.Contains(compose, needle), "source_compose_contract_mismatch")

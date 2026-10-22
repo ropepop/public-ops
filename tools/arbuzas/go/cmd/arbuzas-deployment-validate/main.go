@@ -9,7 +9,7 @@ import (
 )
 
 const artifactHelp = "artifact-compose-images MODEL [SERVICE...]; artifact-compose-programs MODEL [SERVICE...]; artifact-native FILE...; artifact-component-inputs COMPONENT RELEASE_DIRECTORY; artifact-tuvuma-dependencies RETAINED_DIRECTORY NEW_MANIFEST; artifact-component-receipt COMPONENT DIRECTORY RELEASE SOURCE [INPUTS]; artifact-component-check COMPONENT DIRECTORY [RELEASE SOURCE [INPUTS]]; artifact-component-reuse COMPONENT DIRECTORY SOURCE INPUTS; artifact-ticket-trust-check CA_FILE CHECKED_MANIFEST; artifact-components-admit RELEASE_DIR RELEASE SOURCE USER HOUSEKEEPER_RELEASE HOUSEKEEPER_RECEIPT SIDECAR_RELEASE SIDECAR_SOURCE SIDECAR_INPUTS SIDECAR_RECEIPT [SERVICE...]; artifact-build-check METADATA INSPECT REF; artifact-images-receipt RELEASE SOURCE INSPECT ARCHIVE REFERENCES...; artifact-images-check RECEIPT INSPECT RELEASE SOURCE REFERENCES...; artifact-images-cache-check RECEIPT INSPECT RELEASE SOURCE REFERENCES..."
-const deploymentHelp = "arbuzas-deployment-validate private-configuration RELEASE all|satiksme; ticket-workload RELEASE ENV_FILE ACTIVE_BACKEND_FILE PORT TICKET_HOST TRAIN_HOST TUVUMA_BIT; public-state SERVICE; public-container FILE SERVICE TUNNEL NETWORK; release-identity FILE; qbittorrent-inspect FILE HOUSEKEEPER INTERNAL WEB PEER; qbittorrent-policy PREFERENCES STATUS ENV BUILD HOST INTERNAL PEER; qbittorrent-network FILE; jellyfin-password FILE; jellyfin-inspect FILE USER INTERNAL WEB; jellyfin-network FILE; meshcentral-state; meshcentral-inspect FILE HOSTPORT; netdata-route-state FILE PORT; netdata-route-previous FILE PORT; netdata-route-post BEFORE AFTER PORT; tailnet-self-name; bundle-cleanup train|satiksme ABSOLUTE_ROOT ...; upload-finalize STAGING_DIR SOURCE DESTINATION LENGTH SHA256; upload-receipt FILE; service-plan PROFILE REQUEST...; release-source-admission PROFILE SOURCE_DIRTY ALLOW_DIRTY; automatic-gc-policy PHASE INPUTS...; automatic-gc-due STAMP_FILE NOW INTERVAL; private-log-inventory CLASSIFICATION_FILE OPTIONS..."
+const deploymentHelp = "arbuzas-deployment-validate private-configuration RELEASE all|satiksme; ticket-workload RELEASE ENV_FILE ACTIVE_BACKEND_FILE PORT TICKET_HOST TRAIN_HOST TUVUMA_BIT; public-state SERVICE; public-container FILE SERVICE TUNNEL NETWORK; release-identity FILE; qbittorrent-inspect FILE HOUSEKEEPER INTERNAL WEB PEER; qbittorrent-policy PREFERENCES STATUS ENV BUILD HOST INTERNAL PEER; qbittorrent-network FILE; jellyfin-password FILE; jellyfin-inspect FILE USER INTERNAL WEB; jellyfin-network FILE; meshcentral-state; meshcentral-inspect FILE HOSTPORT EXPECTED_IMAGE LEGACY_BIT; netdata-route-state FILE PORT; netdata-route-previous FILE PORT; netdata-route-post BEFORE AFTER PORT; tailnet-self-name; bundle-cleanup train|satiksme ABSOLUTE_ROOT ...; upload-finalize STAGING_DIR SOURCE DESTINATION LENGTH SHA256; upload-receipt FILE; service-plan PROFILE REQUEST...; release-source-admission PROFILE SOURCE_DIRTY ALLOW_DIRTY; automatic-gc-policy PHASE INPUTS...; automatic-gc-due STAMP_FILE NOW INTERVAL; private-log-inventory CLASSIFICATION_FILE OPTIONS..."
 
 func run(args []string) {
 	if len(args) > 0 {
@@ -96,8 +96,8 @@ func run(args []string) {
 		runMeshcentralState()
 		return
 	}
-	if len(args) == 3 && args[0] == "meshcentral-inspect" {
-		runMeshcentralInspect(args[1], args[2])
+	if len(args) == 5 && args[0] == "meshcentral-inspect" {
+		runMeshcentralInspect(args[1], args[2], args[3], args[4])
 		return
 	}
 	if len(args) == 5 && args[0] == "public-container" {

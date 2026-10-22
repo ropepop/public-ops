@@ -1,6 +1,6 @@
 services:
   3xui:
-    image: ghcr.io/mhsanaei/3x-ui@sha256:e0f90c10902e0e74f947d5a9efe017b273804477430233bbfc4918542ffe366c
+    image: example.invalid/tiny-vless-3.8.5-go1.27.3-xray26.10.21:${ARBUZAS_RELEASE_ID}
     container_name: tiny-vless-3xui
     restart: unless-stopped
     cap_add:

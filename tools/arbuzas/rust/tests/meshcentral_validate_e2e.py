@@ -14,7 +14,8 @@ import tempfile
 BASELINE = 'af78e96f'
 UNSET = object()
 PORT = '28443'
-IMAGE = 'ghcr.io/ylianst/meshcentral:1.2.6-slim@sha256:48f9cb31bd1e9209b043f30c2a70a0eac1595d330b1a71ab04551eefc03347e3'
+OLD_IMAGE = 'ghcr.io/ylianst/meshcentral:1.2.6-slim@sha256:48f9cb31bd1e9209b043f30c2a70a0eac1595d330b1a71ab04551eefc03347e3'
+IMAGE = 'example.invalid/meshcentral-1.3.0-node24.22.1:fixture'
 CONFIG = {'settings': {'tlsOffload': False, 'allowFraming': False, 'allowLoginToken': False,
     'sessionTime': 60, 'maxInvalidLogin': {'time': 10, 'count': 5, 'coolofftime': 30},
     'maxInvalid2fa': {'time': 10, 'count': 5, 'coolofftime': 30}},
@@ -41,11 +42,17 @@ INSPECT = [{'Config': {'User': '0:0', 'Image': IMAGE,
     'Ports': {'28443/tcp': [{'HostIp': '0.0.0.0', 'HostPort': PORT}]}}}]
 
 
-def capture(root, source, native):
+def capture(root, source, native, legacy=False):
     function = re.search(r'^validate_remote_meshcentral_workload_health\(\) \{\n.*?(?=^[A-Za-z_][A-Za-z0-9_]*\(\) \{|\Z)', source, re.M | re.S)
     assert function
-    output = root / ('native' if native else 'frozen')
+    output = root / ('legacy' if legacy else 'native' if native else 'frozen')
     output.mkdir()
+    release = output / 'release'
+    release.mkdir()
+    if native and not legacy:
+        recipe = release / 'infra/example.invalid/docker/images/meshcentral.Dockerfile'
+        recipe.parent.mkdir(parents=True)
+        recipe.write_text('public image recipe\n')
     driver = output / 'capture.sh'
     driver.write_text('''set -eu
 out=$1
@@ -57,7 +64,7 @@ capture() { printf '%s\n' "$3" > "$out/$2"; }
 validate_remote_probe() { capture "$@"; }
 validate_remote_host_probe() { capture "$@"; }
 validate_remote_root_probe() { capture "$@"; }
-''' + function.group() + '\nvalidate_remote_meshcentral_workload_health /fixture/release\n')
+''' + function.group() + '\nvalidate_remote_meshcentral_workload_health ' + str(release) + '\n')
     subprocess.run(['bash', str(driver), str(output), native], check=True, capture_output=True)
     return {name: (output / ('MeshCentral ' + name)).read_text()
         for name in ['private state and policy', 'container boundary']}
@@ -69,12 +76,12 @@ def path_set(value, path, replacement):
     value[path[-1]] = replacement
 
 
-def run_script(script, root, payload=UNSET, umask='0077'):
+def run_script(script, root, payload=UNSET, umask='0077', image=IMAGE, node='v24.22.1'):
     env = dict(os.environ, PATH=str(root / 'bin') + ':' + os.environ['PATH'],
-        MESH_INSPECT=str(root / 'inspect.json'), MESH_UMASK=umask)
+        MESH_INSPECT=str(root / 'inspect.json'), MESH_UMASK=umask, MESH_NODE_VERSION=node, MESH_EXPECTED_IMAGE=image)
     if payload is not UNSET:
         (root / 'inspect.json').write_text(json.dumps(payload))
-    return subprocess.run(['bash', '-euc', 'compose() { printf "%s\\n" owned-container; };\n' + script],
+    return subprocess.run(['bash', '-euc', 'compose() { if [[ $1 == config ]]; then printf "%s\\n" "$MESH_EXPECTED_IMAGE"; else printf "%s\\n" owned-container; fi; };\n' + script],
         env=env, capture_output=True, timeout=10)
 
 
@@ -91,7 +98,13 @@ def check(name, scripts, root, allowed, payload=UNSET, umask='0077', prefix=None
             for path in paths if path.exists() or path.is_symlink()
             for info in [path.lstat()]}
     before = state_snapshot() if payload is UNSET and os.geteuid() == 0 else None
-    results = [run_script(scripts[owner], root, payload, umask) for owner in ['frozen', 'native']]
+    results = []
+    for owner in ['frozen', 'native']:
+        selected = copy.deepcopy(payload) if payload is not UNSET else payload
+        for container in selected if owner == 'frozen' and isinstance(selected, list) else []:
+            if isinstance(container, dict) and isinstance(container.get('Config'), dict) and container['Config'].get('Image') == IMAGE:
+                container['Config']['Image'] = OLD_IMAGE
+        results.append(run_script(scripts[owner], root, selected, umask))
     if before is not None:
         assert state_snapshot() == before, (name, 'validation changed private state metadata')
     for owner, result in zip(['frozen', 'native'], results):
@@ -107,7 +120,7 @@ def inspect_cases(scripts, root):
     result = [check('configured container', scripts, root, True, INSPECT)]
     mutations = [
         (['Config', 'User'], 'root', 'explicit root'),
-        (['Config', 'Image'], IMAGE.split('@')[0], 'image pin'),
+        (['Config', 'Image'], 'example.invalid/meshcentral:wrong-runtime', 'image pin'),
         (['Config', 'Entrypoint'], ['/bin/bash', '/opt/meshcentral/entrypoint.sh'], 'umask entrypoint'),
         (['HostConfig', 'ReadonlyRootfs'], False, 'writable filesystem'),
         (['HostConfig', 'ReadonlyRootfs'], 1, 'numeric readonly'),
@@ -267,7 +280,7 @@ def main():
         docker = root / 'bin/docker'
         docker.write_text('''#!/bin/sh
 case "$1" in
-exec) printf '%s\\n' "$MESH_UMASK" ;;
+exec) if [ "$3" = node ]; then printf '%s\\n' "$MESH_NODE_VERSION"; else printf '%s\\n' "$MESH_UMASK"; fi ;;
 inspect) cat "$MESH_INSPECT" ;;
 *) exit 74 ;;
 esac
@@ -276,6 +289,20 @@ esac
         kind = 'private state and policy' if args.states else 'container boundary'
         scripts = {owner: body[kind] for owner, body in captures.items()}
         results = state_cases(scripts, root) if args.states else inspect_cases(scripts, root)
+        if not args.states:
+            old_payload = copy.deepcopy(INSPECT)
+            old_payload[0]['Config']['Image'] = OLD_IMAGE
+            legacy = capture(root, candidate, str(Path(args.native).resolve()), legacy=True)
+            for label, body, image, node, allowed in [
+                ('retained legacy model rollback', legacy[kind], OLD_IMAGE, 'v22.19.0', True),
+                ('new source old image override', scripts['native'], OLD_IMAGE, 'v24.22.1', False),
+                ('legacy source new image denial', legacy[kind], IMAGE, 'v24.22.1', False),
+                ('new model old runtime denial', scripts['native'], IMAGE, 'v24.22.0', False),
+            ]:
+                payload = old_payload if image == OLD_IMAGE else INSPECT
+                checked = run_script(body, root, payload, image=image, node=node)
+                assert (checked.returncode == 0) == allowed, (label, checked.stderr)
+                results.append({'case': label, 'allowed': allowed, 'native_rc': checked.returncode})
         print(json.dumps({'baseline': BASELINE, 'frozen_sha256': hashlib.sha256(frozen.encode()).hexdigest(),
             'candidate_sha256': hashlib.sha256(candidate.encode()).hexdigest(),
             'native_sha256': hashlib.sha256(Path(args.native).read_bytes()).hexdigest(),

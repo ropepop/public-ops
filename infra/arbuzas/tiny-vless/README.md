@@ -78,6 +78,27 @@ stay at their existing `rust/tests/` paths. Historical build inputs are
 recoverable from [the pre-retirement source](https://github.com/ropepop/ops/tree/ce958b2b72aadb4148ac699b3076d40db7b95d05/infra/example.invalid/tiny-vless/rust)
 when rerunning retained-source fixtures.
 
+## Security image builds
+
+The normal local image producer derives the exact deployed 3X-UI 3.8.5 image,
+rebuilds that same panel source with Go 1.27.3, and replaces Xray with the
+checksum-verified official 26.10.21 executable. Its locked frontend builds with
+patched Node 26.12.1. The vendor startup script, sidecars, geodata, database
+format and persistent paths remain in the pinned base; `DockerInit.sh` is not
+rerun. Each completed image has its own release tag under
+`example.invalid/tiny-vless-3.8.5-go1.27.3-xray26.10.21`, with the normal source,
+archive and image-ID checks. Only an explicit `tiny_vless` selection builds or
+recreates it. The manager renders that one image tag while staging its existing
+Compose file; the public source fingerprint remains independent of release IDs.
+
+Before activation, test the running configuration with the patched Xray, then
+complete the existing database/profile and tunnel checks. Subsequent unrelated
+full deployments validate the VPN through its retained release owner. Explicit
+rollback still uses the previous frozen owner and exact image. After rolling
+back to a legacy vendor image, run the targeted `tiny_vless` security deployment
+again before a new-source unscoped deployment; an early read-only check rejects
+that case before host changes and prints the repair command.
+
 ## Host integrations
 
 A clean target needs Docker with the Compose plugin, Python 3, SQLite tooling,

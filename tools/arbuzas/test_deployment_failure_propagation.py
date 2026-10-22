@@ -50,7 +50,7 @@ with tempfile.TemporaryDirectory(prefix="deployment-failure-") as raw:
     common += "clone_retained_component_artifacts() { :; }\n"
     deploy_body = SOURCE.split('\n  deploy)\n', 1)[1].split('\n    ;;\n', 1)[0]
     preparation_stubs = "".join(name + "() { :; }\n" for name in (
-        "require_cmd", "enforce_release_source_policy", "resolve_remote_current_release_id",
+        "require_cmd", "enforce_release_source_policy", "require_tiny_vless_deployed_origin", "resolve_remote_current_release_id",
         "prepare_remote_release_rollback", "csv_join_services", "prepare_deploy_release_payload",
         "prepare_local_release_artifacts", "run_host_mirror_push", "install_remote_config_tools",
         "copy_deploy_release_payload", "install_remote_meshcentral_certificate_runtime",
@@ -82,6 +82,30 @@ activate_remote_release_services() { printf 'activate\n' >> "$EFFECTS"; exit 0; 
             if fault == "none": expected += "private\nactivate\n"
             check((result.returncode == 0) == (fault == "none") and effects.read_text() == expected,
                   f"{profile} {fault} changed permission ownership or reached a private/activation effect: {effects.read_text()!r} {result.stderr}")
+
+    # The actual deploy branch must reject an unpatched, unselected VPN before
+    # snapshotting or reaching any mutation. Explicit repair remains available.
+    tiny_bin = root/'tiny-bin'; tiny_bin.mkdir()
+    docker = tiny_bin/'docker'
+    docker.write_text('#!/bin/sh\nprintf "%s\\n" "$TINY_REFERENCE"\n'); docker.chmod(0o755)
+    retained = root/'retained-releases/retained'; retained.mkdir(parents=True)
+    patched = 'example.invalid/tiny-vless-3.8.5-go1.27.3-xray26.10.21:retained'
+    for selection, reference, allowed in [('full', 'vendor:legacy', False), ('full', patched, True),
+            ('full', patched.replace(':retained', ':../escape'), False), ('repair', 'vendor:legacy', True), ('other', 'vendor:legacy', True)]:
+        effects = root/'tiny-origin-effects'; effects.write_text('')
+        setup = preparation_stubs + ''.join(function(name) for name in ('tiny_vless_deployment_selected', 'tiny_vless_deployed_release', 'require_tiny_vless_deployed_origin'))
+        setup += f"PATH={shlex.quote(str(tiny_bin))}:\"$PATH\"\nexport TINY_REFERENCE={shlex.quote(reference)}\nREMOTE_RELEASES_ROOT={shlex.quote(str(retained.parent))}\nEFFECTS={shlex.quote(str(effects))}\n"
+        setup += f"TARGETED_MODE={0 if selection == 'full' else 1} VALIDATE_TINY_VLESS={0 if selection == 'other' else 1}\n"
+        setup += "REQUESTED_SERVICES=(" + ('tiny_vless' if selection == 'repair' else 'train_bot') + ")\n"
+        setup += "ARBUZAS_RELEASE_ID=fixture LOCAL_RELEASES_ROOT=fixture requested_release_id=''\nremote_root_shell() { bash -euo pipefail -c \"$1\"; }\nprepare_remote_release_rollback() { printf snapshot >> \"$EFFECTS\"; exit 0; }\n"
+        result = run([], setup+deploy_body, root)
+        check((result.returncode == 0) == allowed and effects.read_text() == ('snapshot' if allowed else ''), f'tiny origin preflight {selection} {reference} reached effects: {effects.read_text()!r} {result.stderr}')
+        if selection == 'full' and reference == 'vendor:legacy': check('--services tiny_vless' in result.stderr, 'legacy VPN denial lacks explicit repair command')
+    # Unrelated releases validate the exact retained owner, not the new tag.
+    setup += function('validate_remote_tiny_vless_workload_health')
+    setup += "TARGETED_MODE=0 VALIDATE_TINY_VLESS=1\nexport TINY_REFERENCE="+shlex.quote(patched)+"\nrun_remote_tiny_vless_manager_at_source() { printf '%s' \"$2\"; }\nmark_remote_validation_failed() { exit 91; }\nvalidate_remote_tiny_vless_workload_health /new-release full\n"
+    result = run([], setup, root)
+    check(result.returncode == 0 and result.stdout == str(retained/'infra/example.invalid/tiny-vless'), 'unselected VPN health lost its retained release owner')
 
     # Explicit retained rollback must admit its files/images before either
     # qBittorrent member is stopped for preference reconciliation.
@@ -211,6 +235,23 @@ printf 'status=%s\n' "$status"
             check(target.read_text() == "prior-metadata-must-survive\n", "unsafe snapshot overwrote prior metadata")
         check(inherited not in result.stdout + result.stderr and "synthetic-explicit-token" not in result.stdout + result.stderr, "service token leaked into metadata diagnostics")
         check(not forbidden_effect.exists(), "metadata executed an unrelated dotenv entry")
+
+    result = run(["prepare_local_release_metadata"], metadata_setup + """
+ARBUZAS_MESHCENTRAL_IMAGE=''
+ARBUZAS_RELEASE_ID=explicit-release-id
+ARBUZAS_TICKET_REMOTE_SERVICE_EVENT_TOKEN=synthetic-explicit-token
+prepare_local_release_metadata
+""", root)
+    check(result.returncode == 0 and 'ARBUZAS_MESHCENTRAL_IMAGE=example.invalid/meshcentral-1.3.0-node24.22.1:explicit-release-id' in target.read_text(),
+          'MeshCentral default did not follow the effective requested release ID')
+    for image, allowed in [('example.invalid/meshcentral-1.3.0-node24.22.1:explicit-release-id', True), ('vendor:old', False)]:
+        effects = root/'mesh-preactivation-effects'; effects.write_text('')
+        body = f"ARBUZAS_RELEASE_ID=explicit-release-id ARBUZAS_MESHCENTRAL_IMAGE={shlex.quote(image)} TARGETED_MODE=1 REMOTE_RELEASES_ROOT=fixture\nEFFECTS={shlex.quote(str(effects))}\n"
+        body += "targeted_service_selected() { [[ $1 == meshcentral ]]; }\ncompose_pull_service_args() { :; }\nshell_quote() { printf '%q' \"$1\"; }\nremote_root_shell() { printf compose >> \"$EFFECTS\"; }\n"
+        body += "".join(f"{name}=fixture\n" for name in ['ARBUZAS_CLOUDFLARED_IMAGE', 'ARBUZAS_TICKET_CLOUDFLARED_IMAGE'])
+        result = run(['validate_and_prepare_remote_release_compose'], body + 'validate_and_prepare_remote_release_compose\n', root)
+        check((result.returncode == 0) == allowed and bool(effects.read_text()) == allowed,
+              'MeshCentral selected old override reached preparation or valid release image was denied')
 
     for owner in ["prepare_local_release_bundle", "prepare_local_fast_release_overlay"]:
         result = run([owner], common + """

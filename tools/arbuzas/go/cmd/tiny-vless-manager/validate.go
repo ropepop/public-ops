@@ -37,7 +37,7 @@ func arrayContains(v any, value any) bool {
 	}
 	return false
 }
-func validateContainer() {
+func validateContainer(source string) {
 	env := loadEnv()
 	require(env["LOCAL_PANEL_PORT"] == "12053" && env["PUBLIC_VLESS_PORT"] == "8443", "canonical_port_value_mismatch")
 	address, found := env["PUBLIC_VLESS_ADDRESS"]
@@ -53,7 +53,7 @@ func validateContainer() {
 	require(equal(get(v, "State", "Running"), true), "container_not_running")
 	require(equal(get(v, "Config", "Labels", "com.docker.compose.project"), "tiny-vless"), "container_project_mismatch")
 	require(equal(get(v, "Config", "Labels", "com.docker.compose.service"), "3xui"), "container_service_mismatch")
-	require(equal(get(v, "Config", "Image"), image), "container_image_mismatch")
+	require(equal(get(v, "Config", "Image"), imageReference(source)), "container_image_mismatch")
 	host := get(v, "HostConfig")
 	require(equal(get(host, "NanoCpus"), json.Number("1500000000")), "container_cpu_limit_mismatch")
 	require(equal(get(host, "Memory"), json.Number("1073741824")) && equal(get(host, "MemorySwap"), json.Number("1073741824")), "container_memory_limit_mismatch")
@@ -110,7 +110,7 @@ func validateManaged(source string) map[string]string {
 	hashes := map[string]string{}
 	for index, f := range managedFiles(source) {
 		require(regular(f.dest), "managed_file_missing")
-		raw := read(f.origin)
+		raw := managedContents(source, f)
 		require(bytes.Equal(read(f.dest), raw), "managed_file_drift")
 		m := metadata(f.dest)
 		require(uint32(m.Mode)&07777 == f.mode && m.Uid == 0 && m.Gid == 0, "managed_file_mode_mismatch")
@@ -380,7 +380,7 @@ func validateComponent(source, level string, requested uint16) validation {
 	canonicalReady()
 	require(linksValid(), "compatibility_links_invalid")
 	v := validation{counts: validateDatabase(), hashes: validateManaged(source)}
-	validateContainer()
+	validateContainer(source)
 	if level == "standard" || level == "full" {
 		port := validateNginx(requested)
 		listeners(port)

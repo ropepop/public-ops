@@ -96,7 +96,7 @@ ARBUZAS_TICKET_TUNNEL_UID="${ARBUZAS_TICKET_TUNNEL_UID:-501}"
 ARBUZAS_TICKET_TUNNEL_GID="${ARBUZAS_TICKET_TUNNEL_GID:-50}"
 ARBUZAS_MESHCENTRAL_HOST_PORT="${ARBUZAS_MESHCENTRAL_HOST_PORT:-28443}"
 ARBUZAS_MESHCENTRAL_HOSTNAME="${ARBUZAS_MESHCENTRAL_HOSTNAME:example.invalid}"
-ARBUZAS_MESHCENTRAL_IMAGE="${ARBUZAS_MESHCENTRAL_IMAGE:-ghcr.io/ylianst/meshcentral:1.2.6-slim@sha256:48f9cb31bd1e9209b043f30c2a70a0eac1595d330b1a71ab04551eefc03347e3}"
+ARBUZAS_MESHCENTRAL_IMAGE="${ARBUZAS_MESHCENTRAL_IMAGE:-}"
 ARBUZAS_NETDATA_PORT="${ARBUZAS_NETDATA_PORT:-19999}"
 ARBUZAS_QBITTORRENT_WEBUI_PORT="${ARBUZAS_QBITTORRENT_WEBUI_PORT:-18080}"
 ARBUZAS_QBITTORRENT_INTERNAL_WEBUI_PORT="${ARBUZAS_QBITTORRENT_INTERNAL_WEBUI_PORT:-24680}"
@@ -2331,9 +2331,35 @@ deploy_remote_tiny_vless_from_release() {
   run_remote_tiny_vless_manager deploy "${release_id}"
 }
 
+tiny_vless_deployed_release() {
+  remote_root_shell "
+    reference=\$(docker inspect --format '{{.Config.Image}}' tiny-vless-3xui) || exit \$?
+    case \"\${reference}\" in
+      example.invalid/tiny-vless-3.8.5-go1.27.3-xray26.10.21:*) ;;
+      *) echo 'Repatch the retained VPN first: deploy --services tiny_vless --validation-profile standard' >&2; exit 1 ;;
+    esac
+    origin=\${reference#example.invalid/tiny-vless-3.8.5-go1.27.3-xray26.10.21:}
+    [[ \"\${origin}\" =~ ^[A-Za-z0-9._-]+$ && \"\${origin}\" != . && \"\${origin}\" != .. ]] || exit 1
+    [[ -d '${REMOTE_RELEASES_ROOT}/'\"\${origin}\" ]] || exit 1
+    printf '%s' \"\${origin}\"
+  "
+}
+
+require_tiny_vless_deployed_origin() {
+  [[ "${VALIDATE_TINY_VLESS:-0}" == 1 ]] || return 0
+  tiny_vless_deployment_selected && return 0
+  # shortcut: legacy rollback needs an explicit VPN repatch; retire when legacy releases expire.
+  tiny_vless_deployed_release >/dev/null
+}
+
 validate_remote_tiny_vless_workload_health() {
   local remote_release_dir="${1:-${REMOTE_CURRENT_LINK}}"
   local level="${2:-${VALIDATION_PROFILE}}"
+  if ! tiny_vless_deployment_selected; then
+    local origin
+    origin="$(tiny_vless_deployed_release)" || { mark_remote_validation_failed; return 1; }
+    remote_release_dir="${REMOTE_RELEASES_ROOT}/${origin}"
+  fi
   if run_remote_tiny_vless_manager_at_source \
     validate \
     "${remote_release_dir}/infra/example.invalid/tiny-vless" \
@@ -2841,6 +2867,7 @@ validate_release_identity_values() {
 }
 
 prepare_local_release_metadata() {
+  ARBUZAS_MESHCENTRAL_IMAGE="${ARBUZAS_MESHCENTRAL_IMAGE:-arbuzas/meshcentral-1.3.0-node24.22.1:${ARBUZAS_RELEASE_ID}}"
   local runtime_ids runtime_uid runtime_gid
   local ticket_service_event_token="${ARBUZAS_TICKET_REMOTE_SERVICE_EVENT_TOKEN:-}"
   runtime_ids="$(remote_inline_shell "printf '%s:%s\\n' \"\$(id -u)\" \"\$(id -g)\"")" || return $?
@@ -4735,9 +4762,14 @@ validate_and_prepare_remote_release_compose() {
   local remote_release_dir="${REMOTE_RELEASES_ROOT}/${ARBUZAS_RELEASE_ID}"
   local pull_image_args=""
   local pull_service_args=""
+  if (( TARGETED_MODE == 0 )) || targeted_service_selected meshcentral; then
+    [[ "${ARBUZAS_MESHCENTRAL_IMAGE}" == "example.invalid/meshcentral-1.3.0-node24.22.1:${ARBUZAS_RELEASE_ID}" ]] || {
+      echo 'MeshCentral requires the locally built image for this release; remove the image override' >&2
+      return 1
+    }
+  fi
   pull_service_args="$(compose_pull_service_args)"
   pull_image_args+=" $(shell_quote "jellyfin=jellyfin/jellyfin:12.1@sha256:78d3ea1207d1322471fcac39a614f004f2ccf7e878f95ab2977d752f07e4dd7e")"
-  pull_image_args+=" $(shell_quote "meshcentral=${ARBUZAS_MESHCENTRAL_IMAGE}")"
   pull_image_args+=" $(shell_quote "train_tunnel=${ARBUZAS_CLOUDFLARED_IMAGE}")"
   pull_image_args+=" $(shell_quote "satiksme_tunnel=${ARBUZAS_CLOUDFLARED_IMAGE}")"
   pull_image_args+=" $(shell_quote "ticket_remote_tunnel=${ARBUZAS_TICKET_CLOUDFLARED_IMAGE}")"
@@ -4790,6 +4822,8 @@ release_image_recipe() {
     satiksme_bot) printf 'example.invalid/satiksme-bot infra/example.invalid/docker/images/satiksme-bot.Dockerfile .\n' ;;
     ticket_phone_bridge) printf 'example.invalid/ticket-phone-bridge infra/example.invalid/docker/images/ticket-phone-bridge.Dockerfile .\n' ;;
     qbittorrent_housekeeper) printf 'example.invalid/qbittorrent-housekeeper workloads/qbittorrent-housekeeper/Dockerfile workloads/qbittorrent-housekeeper\n' ;;
+    meshcentral) printf 'example.invalid/meshcentral-1.3.0-node24.22.1 infra/example.invalid/docker/images/meshcentral.Dockerfile .\n' ;;
+    tiny_vless) printf 'example.invalid/tiny-vless-3.8.5-go1.27.3-xray26.10.21 infra/example.invalid/tiny-vless/Dockerfile .\n' ;;
     *) echo 'Unsupported release image build recipe' >&2; return 2 ;;
   esac
 }
@@ -5889,8 +5923,15 @@ validate_remote_meshcentral_workload_health() {
         echo \"MeshCentral process umask is \${process_umask:-missing}, expected 0077\" >&2
         exit 1
       fi
+      expected_image=\$(compose config --images meshcentral)
+      legacy_image=0
+      if [[ ! -e '${remote_release_dir}/infra/example.invalid/docker/images/meshcentral.Dockerfile' && ! -L '${remote_release_dir}/infra/example.invalid/docker/images/meshcentral.Dockerfile' ]]; then
+        legacy_image=1
+      else
+        [[ \"\$(docker exec \"\${container_id}\" node --version)\" == v24.22.1 ]] || { echo 'MeshCentral Node runtime differs' >&2; exit 1; }
+      fi
       docker inspect \"\${container_id}\" > \"\${inspect_json}\"
-      '${DEPLOYMENT_VALIDATE_REMOTE_TOOL}' meshcentral-inspect \"\${inspect_json}\" '${ARBUZAS_MESHCENTRAL_HOST_PORT}'" \
+      '${DEPLOYMENT_VALIDATE_REMOTE_TOOL}' meshcentral-inspect \"\${inspect_json}\" '${ARBUZAS_MESHCENTRAL_HOST_PORT}' \"\${expected_image}\" \"\${legacy_image}\"" \
     meshcentral
 }
 
@@ -6957,6 +6998,7 @@ case "${action}" in
     ARBUZAS_RELEASE_ID="${requested_release_id:-${ARBUZAS_RELEASE_ID}}"
     ARBUZAS_RELEASE_DIR="${LOCAL_RELEASES_ROOT}/${ARBUZAS_RELEASE_ID}"
     enforce_release_source_policy
+    run_timed_phase preflight_tiny_vless_origin require_tiny_vless_deployed_origin
     previous_release_id=""
     run_timed_phase resolve_current_release resolve_remote_current_release_id previous_release_id || true
     run_timed_phase snapshot_running_services prepare_remote_release_rollback

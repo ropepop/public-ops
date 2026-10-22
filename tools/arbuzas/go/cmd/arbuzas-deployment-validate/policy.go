@@ -157,8 +157,8 @@ func runSourceAdmission(args []string) {
 
 var allServices = []string{"train_bot", "satiksme_bot", "satiksme_analyzer", "ticket_phone_bridge", "ticket_remote_spacetime_sidecar", "ticket_remote", "train_tunnel", "satiksme_tunnel", "ticket_remote_tunnel", "qbittorrent", "qbittorrent_housekeeper", "jellyfin", "meshcentral", "tiny_vless", "tuvuma", "tuvuma_tunnel"}
 var serviceGroups = [][]string{{"train_bot", "train_tunnel"}, {"satiksme_bot", "satiksme_analyzer", "satiksme_tunnel"}, {"ticket_phone_bridge"}, {"ticket_phone_bridge", "ticket_remote_spacetime_sidecar", "ticket_remote", "ticket_remote_tunnel"}, {"qbittorrent", "qbittorrent_housekeeper"}, {"jellyfin"}, {"meshcentral"}, {}, {"tuvuma", "tuvuma_tunnel"}}
-var buildServices = []string{"train_bot", "satiksme_bot", "ticket_phone_bridge", "ticket_remote_spacetime_sidecar", "ticket_remote", "qbittorrent", "qbittorrent_housekeeper"}
-var pullServices = []string{"jellyfin", "meshcentral", "train_tunnel", "satiksme_tunnel", "ticket_remote_tunnel"}
+var buildServices = []string{"train_bot", "satiksme_bot", "ticket_phone_bridge", "ticket_remote_spacetime_sidecar", "ticket_remote", "qbittorrent", "qbittorrent_housekeeper", "meshcentral"}
+var pullServices = []string{"jellyfin", "train_tunnel", "satiksme_tunnel", "ticket_remote_tunnel"}
 var defaultTunnels = []string{"train_tunnel", "satiksme_tunnel", "ticket_remote_tunnel"}
 
 func appendUnique(values, added []string) []string {
@@ -248,6 +248,9 @@ func servicePlan(args []string) (string, string) {
 	if targeted {
 		build = filterServices(compose, func(s string) bool { return set(buildServices...)[s] || s == "tuvuma" })
 		pull = filterServices(compose, func(s string) bool { return set(pullServices...)[s] || s == "tuvuma_tunnel" })
+		if set(args[1:]...)["tiny_vless"] {
+			build = append(build, "tiny_vless")
+		}
 		tunnels = filterServices(compose, func(s string) bool { return strings.HasSuffix(s, "_tunnel") })
 	}
 	all := filterServices(allServices, func(s string) bool { return !strings.HasSuffix(s, "_tunnel") && !set("tiny_vless", "tuvuma")[s] })

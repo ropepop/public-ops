@@ -24,7 +24,8 @@ import time
 
 STATE = Path('/fixture-state.json')
 EVENTS = Path('/fixture-events.jsonl')
-IMAGE = 'ghcr.io/mhsanaei/3x-ui@sha256:e0f90c10902e0e74f947d5a9efe017b273804477430233bbfc4918542ffe366c'
+OLD_IMAGE = 'ghcr.io/mhsanaei/3x-ui@sha256:e0f90c10902e0e74f947d5a9efe017b273804477430233bbfc4918542ffe366c'
+IMAGE = 'example.invalid/tiny-vless-3.8.5-go1.27.3-xray26.10.21:${ARBUZAS_RELEASE_ID}'
 DB = Path('/opt/tiny-vless/db/x-ui.db')
 PENDING = Path('/srv/example.invalid/tiny-vless/pending-rollback.json')
 POLICY = Path('/usr/local/libexec/tiny-vless-host-policy')
@@ -99,7 +100,7 @@ def platform(program, args):
                 state['image_reference'] = json.loads(Path(overrides[-1]).read_text().split('image: ', 1)[1].strip())
             else:
                 state['image_id'] = 'sha256:' + '2' * 64
-                state['image_reference'] = IMAGE
+                state['image_reference'] = Path(overrides[0]).read_text().split('image: ', 1)[1].splitlines()[0].strip()
                 with sqlite3.connect(DB) as connection:
                     if state.get('profile_change'): connection.execute("UPDATE clients SET identity='changed-private-identity' WHERE id=1")
                     if state.get('counter_change'): connection.execute('UPDATE clients SET up=up+50')
@@ -186,13 +187,17 @@ def database():
     DB.chmod(0o600)
 
 
+def rendered(source, raw):
+    return raw.replace(IMAGE.encode(), IMAGE.replace('${ARBUZAS_RELEASE_ID}', source.parents[2].name).encode())
+
+
 def reset(source, canonical=True):
     for path in ('/opt/tiny-vless','/srv/example.invalid/tiny-vless','/etc/example.invalid','/etc/tiny-vless-clearnet-sub','/etc/nginx','/etc/systemd/system','/usr/local/libexec'):
         shutil.rmtree(path, ignore_errors=True)
     for _, destination, _ in FILES:
         Path(destination).unlink(missing_ok=True)
     EVENTS.write_text('')
-    save({'running':True, 'image_id':'sha256:'+'1'*64,'image_reference':IMAGE,'units':{u:{'enabled':False,'active':False} for u in UNIT_NAMES}})
+    save({'running':True, 'image_id':'sha256:'+'1'*64,'image_reference':rendered(source,(source/'docker-compose.yml').read_bytes()).decode().split('image: ', 1)[1].splitlines()[0].strip(),'units':{u:{'enabled':False,'active':False} for u in UNIT_NAMES}})
     database()
     environment = ''.join(f'{k}={v}\n' for k,v in ENV_VALUES.items())
     if canonical:
@@ -207,7 +212,7 @@ def reset(source, canonical=True):
         write('/opt/tiny-vless/cert/fixture.pem','fixture-certificate')
         write('/etc/tiny-vless-clearnet-sub/capability.secret',CAP+'\n')
         write('/etc/tiny-vless-clearnet-sub/legacy-subscription-id.secret',IDENTITY+'\n')
-    for origin,destination,mode in FILES: write(destination,(source/origin).read_bytes(),mode)
+    for origin,destination,mode in FILES: write(destination,rendered(source,(source/origin).read_bytes()) if origin == 'docker-compose.yml' else (source/origin).read_bytes(),mode)
     write('/etc/nginx/sites-available/tiny-vless-clearnet-sub.conf',f'listen 127.0.0.1:18081 default_server;\n# {CAP} {IDENTITY}\n')
     p=Path('/etc/nginx/sites-enabled/tiny-vless-clearnet-sub.conf');p.parent.mkdir(parents=True);p.symlink_to('/etc/nginx/sites-available/tiny-vless-clearnet-sub.conf')
     SECRET.chmod(0o700) if SECRET.exists() else None
@@ -237,6 +242,15 @@ def check_case(name,command,source,mutate=None,action='validate',arguments=('--l
     if error: assert result[2]==f'tiny_vless_{action}=false error={error}\n', (name,result)
     if verify: verify(result)
     return result
+
+
+def comparable(result, source):
+    if result[0] != 0:
+        return result
+    expected = hashlib.sha256(rendered(source, (source/'docker-compose.yml').read_bytes())).hexdigest()
+    line = 'managed_1_sha256=' + expected
+    assert line in result[1].splitlines(), ('managed Compose image differs from its release', result)
+    return result[0], result[1].replace(line, 'managed_1_sha256=verified-release-compose'), result[2]
 
 
 def set_state(**changes):
@@ -406,7 +420,14 @@ def main():
         source.mkdir(parents=True,exist_ok=True)
         for origin,_,_ in FILES: write(source/origin,(original/origin).read_bytes(),0o755 if origin.startswith('host/tiny-vless-') and not origin.endswith(('.service','.timer')) else 0o644)
         write(source/'env.example',(original/'env.example').read_bytes(),0o644)
+        compose = source/'docker-compose.yml'
+        compose.write_text(compose.read_text().replace(IMAGE, OLD_IMAGE) if name == 'old' else compose.read_text().replace(OLD_IMAGE, IMAGE))
         sources.append(source)
+    old_compose = (sources[0]/'docker-compose.yml').read_bytes()
+    new_compose = rendered(sources[1], (sources[1]/'docker-compose.yml').read_bytes())
+    old_line = ('image: ' + OLD_IMAGE).encode()
+    new_line = b'image: example.invalid/tiny-vless-3.8.5-go1.27.3-xray26.10.21:native'
+    assert old_compose.count(old_line) == 1 and new_compose == old_compose.replace(old_line, new_line), 'security image changed unrelated Compose bytes'
     servers=[]
     for port in (12096,18081):
         server=http.server.ThreadingHTTPServer(('127.0.0.1',port),Handler);threading.Thread(target=server.serve_forever,daemon=True).start();servers.append(server)
@@ -452,12 +473,12 @@ def main():
     for name,mutate,error in cases:
         a=check_case(name,old,sources[0],mutate,error=error)
         b=check_case(name,new,sources[1],mutate,error=error)
-        assert a==b,(name,a,b);comparisons+=1
+        assert comparable(a,sources[0])==comparable(b,sources[1]),(name,a,b);comparisons+=1
     for name,changes,error in [('standard positive',{},None),('full positive',{},None),('http latin1',{'latin1_header':True},None),('http body',{'public_body_changed':True},'subscription_public_body_mismatch'),('http concealment',{'query_allowed':True},'subscription_concealment_invalid'),('http headers',{'cookie_header':True},'subscription_headers_invalid'),('retired udp',{'retired_udp':True},'retired_vpn_listener_present'),('firewall',{'firewall_missing':True},'firewall_jump_missing'),('rate redirect',{'rate_redirect_bad':True},'rate_limit_redirect_missing'),('timer',{'timer_unscheduled':True},'rate_limit_timer_unscheduled')]:
         level='full' if name=='full positive' else 'standard'
         a=check_case(name,old,sources[0],lambda:ready_state(**changes),arguments=('--level',level),error=error)
         b=check_case(name,new,sources[1],lambda:ready_state(**changes),arguments=('--level',level),error=error)
-        assert a==b,(name,a,b);comparisons+=1
+        assert comparable(a,sources[0])==comparable(b,sources[1]),(name,a,b);comparisons+=1
     for command,source in ((old,sources[0]),(new,sources[1])):
         for extra in ({},{'counter_change':True},{'schema_growth':True}):
             check_case('deploy',command,source,lambda:set_state(**extra),action='deploy',arguments=())
@@ -473,6 +494,14 @@ def main():
             assert replacement<reapplied
             assert invoke(command,source,'commit')[0]==0 and not PENDING.exists()
             comparisons+=1
+        if command == new:
+            previous = IMAGE.replace('${ARBUZAS_RELEASE_ID}', 'previous-release')
+            check_case('unique release rollback',command,source,lambda:set_state(image_reference=previous),action='deploy',arguments=())
+            pending = json.loads(PENDING.read_text())
+            assert pending['previous_image_reference'] == previous, pending.keys()
+            assert load()['image_reference'] != previous
+            assert invoke(command,source,'rollback')[0] == 0 and load()['image_reference'] == previous
+            comparisons += 1
         check_case('profile rollback',command,source,lambda:set_state(profile_change=True),action='deploy',arguments=(),error='profile_state_changed')
         assert not PENDING.exists() and load()['image_id']=='sha256:'+'1'*64
         assert rows()['clients'][0][2]==IDENTITY and rows()['clients'][0][3]=='fixture-identity-1'

@@ -125,7 +125,7 @@ for arguments, expected in ((["validate", "--level", "invalid"], 2), (["validate
 # exercised by manager_cache_e2e.py.
 
 
-digest = "ghcr.io/mhsanaei/3x-ui@sha256:e0f90c10902e0e74f947d5a9efe017b273804477430233bbfc4918542ffe366c"
+digest = "example.invalid/tiny-vless-3.8.5-go1.27.3-xray26.10.21:${ARBUZAS_RELEASE_ID}"
 for required in (
     digest,
     "container_name: tiny-vless-3xui",
@@ -1052,8 +1052,7 @@ for name, network in (("train_tunnel", "train_ingress"), ("satiksme_tunnel", "sa
 
 mesh = compose_service("meshcentral")
 mesh_digest = (
-    "ghcr.io/ylianst/meshcentral:1.2.6-slim@sha256:"
-    "48f9cb31bd1e9209b043f30c2a70a0eac1595d330b1a71ab04551eefc03347e3"
+    "example.invalid/meshcentral-1.3.0-node24.22.1"
 )
 cloudflared_digest = (
     "cloudflare/cloudflared@sha256:"
@@ -1061,7 +1060,7 @@ cloudflared_digest = (
 )
 for source, label in ((script, "deploy script"), (environment, "example environment")):
     if mesh_digest not in source or cloudflared_digest not in source:
-        raise SystemExit(f"{label} does not pin the external security images")
+        raise SystemExit(f"{label} does not select the versioned security images")
 for snippet in (
     'user: "0:0"',
     "entrypoint:\n      - /bin/bash\n      - -lc\n      - umask 077; exec /bin/bash /opt/meshcentral/entrypoint.sh",
@@ -2440,7 +2439,6 @@ if "ln -sfn" in prepare_release_compose_block:
 # External pull selection is compared against the frozen owner by the CLI fixture.
 for external_image_mapping in (
     "jellyfin=jellyfin/jellyfin:12.1@sha256:78d3ea1207d1322471fcac39a614f004f2ccf7e878f95ab2977d752f07e4dd7e",
-    "meshcentral=${ARBUZAS_MESHCENTRAL_IMAGE}",
     "train_tunnel=${ARBUZAS_CLOUDFLARED_IMAGE}",
     "satiksme_tunnel=${ARBUZAS_CLOUDFLARED_IMAGE}",
     "ticket_remote_tunnel=${ARBUZAS_TICKET_CLOUDFLARED_IMAGE}",
