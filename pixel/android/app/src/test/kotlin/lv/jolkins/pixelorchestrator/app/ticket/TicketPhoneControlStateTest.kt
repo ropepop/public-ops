@@ -69,6 +69,36 @@ class TicketPhoneControlStateTest {
     assertNull(state.exactContext(state.updates.value.contextRevision, 401))
   }
 
+  @Test fun releasedRecoveryCannotLeaveTheLastBusyPictureLatchedOrRenewItsProof() = runTest {
+    for (otherOwnerBusy in listOf(false, true)) for (pending in listOf(false, true)) {
+      val state = TicketPhoneControlState("pc-test")
+      val transport = Transport()
+      val publisher = backgroundScope.launch { TicketPhoneControlPublisher(state, { 200L }).run(transport) }
+      runCurrent()
+      state.observe(liveObservation(150), busy = true, evidenceFence = evidenceFence)
+      runCurrent()
+      val busyPicture = state.updates.value
+      assertTrue(transport.published.last().first.busy)
+      state.releaseRecoveryOwner(cleanupSafe = false, otherOwnerBusy, pending, 200_000L)
+      runCurrent()
+      assertEquals(busyPicture, state.updates.value)
+      state.releaseRecoveryOwner(cleanupSafe = true, otherOwnerBusy, pending, 200_000L)
+      runCurrent()
+      val released = transport.published.last()
+      assertEquals(otherOwnerBusy, released.first.busy)
+      assertNull(released.first.observation)
+      assertFalse(released.third)
+      assertEquals(if (pending) TICKET_PENDING_RECOVERY_REASON else "ticket_recovery_observation_needed", released.first.reason)
+      assertNotEquals(busyPicture.contextRevision, released.first.contextRevision)
+      assertNull(state.exactContext(busyPicture.contextRevision, 200L))
+      assertNull(state.registrationEvidence(busyPicture.contextRevision, evidenceFence, 200L))
+      state.observe(liveObservation(190), busy = true, evidenceFence = evidenceFence)
+      runCurrent()
+      assertEquals(released.first, state.updates.value)
+      publisher.cancel()
+    }
+  }
+
   @Test fun timestampIncludesNetworkDelayAndNeverUsesPhoneWallClock() {
     val server = Instant.parse("2026-09-06T12:00:00Z").toEpochMilli()
     val clock = TicketPhoneControlClock(server, 500)

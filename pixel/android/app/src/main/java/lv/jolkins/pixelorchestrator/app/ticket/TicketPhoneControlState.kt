@@ -135,6 +135,13 @@ internal class TicketPhoneControlState(
     updates.value = TicketPhoneControlObservation("$sessionId:$contextCounter", ++sequence, null, busy, reason)
   }
 
+  fun releaseRecoveryOwner(cleanupSafe: Boolean, otherOwnerBusy: Boolean, recoveryPending: Boolean,
+    capturedThroughUs: Long) {
+    if (!cleanupSafe) return
+    invalidate(if (recoveryPending) TICKET_PENDING_RECOVERY_REASON else "ticket_recovery_observation_needed",
+      busy = otherOwnerBusy, capturedThroughUs = capturedThroughUs)
+  }
+
   @Synchronized
   fun exactContext(revision: String, nowMillis: Long): TicketVisualActionObservation? {
     val state = updates.value

@@ -3692,6 +3692,7 @@ class TicketStreamService : Service() {
               val finalization = lease.releaseAfterFinalConvergence("ticket_self_recovery_complete")
               activeTicketActionPanelDarkLease = null
               sessionMutex.withLock { ticketVisualActionCaptureLeaseActive = false }
+              releaseTicketSelfRecoveryControl(finalization.safe)
               if (!finalization.safe) {
                 val failed = loadTicketSelfRecovery().copy(attention = true, completed = false,
                   reason = "ticket_action_recovery_finalization_unproved")
@@ -3728,6 +3729,18 @@ class TicketStreamService : Service() {
         selfRecoveryScheduled.set(false)
       }
     }
+  }
+
+  private fun releaseTicketSelfRecoveryControl(cleanupSafe: Boolean) {
+    val touch = PhoneAutomationServiceBridge.currentRootPhysicalTouchState()
+    phoneControlState.releaseRecoveryOwner(cleanupSafe,
+      otherOwnerBusy = !secureCaptureStartupReady || serviceLifecycleStopping ||
+        ticketProofStreamAutomationOwnershipActive() || activeTicketActionPanelDarkLease != null ||
+        controlCodeSignatureCleanupRequired || activeControlCodeKeyboardClamp != null ||
+        touch.active || !touch.available,
+      recoveryPending = loadTicketSelfRecovery().pending != null,
+      capturedThroughUs = SystemClock.elapsedRealtime() * 1_000L)
+    if (cleanupSafe && streamActive) rootHardwareH264CaptureEngine.requestImmediateRefresh("ticket_recovery_owner_released")
   }
 
   private suspend fun runTicketSelfRecovery(
@@ -4532,6 +4545,7 @@ class TicketStreamService : Service() {
         } finally {
           selfRecoveryExecuting = false
           monitoringRecoveryActive = false
+          releaseTicketSelfRecoveryControl(finalized == true)
           monitoringRecoveryCompletion?.complete(Unit)
           monitoringRecoveryCompletion = null
         }
