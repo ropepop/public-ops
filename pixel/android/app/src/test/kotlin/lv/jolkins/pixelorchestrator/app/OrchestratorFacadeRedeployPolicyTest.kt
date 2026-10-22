@@ -81,13 +81,18 @@ class OrchestratorFacadeRedeployPolicyTest {
   }
 
   @Test
-  fun maintenanceWaitIsBoundedAndCancellationLeavesItsOwnerUntouched() = runTest {
-    for (cancel in listOf(false, true)) {
-      val harness = buildHarness(testConfig(4, 1, 0), listOf(health()))
+  fun admissibleOwnerWaitIsBoundedAndCancellationLeavesItsOwnerUntouched() = runTest {
+    for (readinessOwner in listOf(false, true)) for (cancel in listOf(false, true)) {
+      val healthy = health(moduleHealth = mapOf("ticket_screen" to ModuleHealthState(healthy = true)))
+      val harness = buildHarness(testConfig(4, 1, 0), listOf(healthy))
       val entered = CompletableDeferred<Unit>()
       val release = CompletableDeferred<Unit>()
-      harness.runtimeInstaller.beforeMutation = { entered.complete(Unit); release.await() }
-      val maintenance = async { harness.facade.runFrequentMaintenance() }
+      if (readinessOwner) harness.supervisor.beforeStart = { entered.complete(Unit); release.await() }
+      else harness.runtimeInstaller.beforeMutation = { entered.complete(Unit); release.await() }
+      val owner = async {
+        if (readinessOwner) harness.facade.startComponent("ticket_screen").success
+        else harness.facade.runFrequentMaintenance().success
+      }
       entered.await()
       val redeploy = async { harness.facade.redeployComponent("ticket_screen") }
       try {
@@ -107,11 +112,11 @@ class OrchestratorFacadeRedeployPolicyTest {
         assertTrue(harness.supervisor.restartCalls.isEmpty())
         assertEquals(0, harness.runtimeInstaller.installCalls)
         release.complete(Unit)
-        assertTrue(maintenance.await().success)
+        assertTrue(owner.await())
         assertFalse(harness.rootExecutor.mutationLockHeld)
       } finally {
         release.complete(Unit)
-        maintenance.cancelAndJoin()
+        owner.cancelAndJoin()
         redeploy.cancelAndJoin()
       }
     }
@@ -138,7 +143,7 @@ class OrchestratorFacadeRedeployPolicyTest {
       val redeploy = async { harness.facade.redeployComponent("ticket_screen") }
       try {
         runCurrent()
-        assertTrue("Only known maintenance permits waiting: $owner", redeploy.isCompleted)
+        assertTrue("Unrelated owners must not permit waiting: $owner", redeploy.isCompleted)
         assertFalse(redeploy.await().success)
         assertTrue(harness.rootExecutor.mutationLockHeld)
         assertTrue(harness.supervisor.restartCalls.isEmpty())
@@ -178,7 +183,7 @@ class OrchestratorFacadeRedeployPolicyTest {
   }
 
   @Test
-  fun redeployCannotStopOrSyncTicketWhileReadinessOwnsItsStart() = runTest {
+  fun redeployWaitsForSameTicketReadinessBeforeStoppingOrSyncing() = runTest {
     val healthy = health(moduleHealth = mapOf("ticket_screen" to ModuleHealthState(healthy = true)))
     val harness = buildHarness(testConfig(1, 1, 0), listOf(healthy))
     val entered = CompletableDeferred<Unit>()
@@ -186,11 +191,12 @@ class OrchestratorFacadeRedeployPolicyTest {
     harness.supervisor.beforeStart = { entered.complete(Unit); release.await() }
     val readiness = async { harness.facade.startComponent("ticket_screen") }
     entered.await()
+    val redeploy = async { harness.facade.redeployComponent("ticket_screen") }
     try {
       val configSaves = harness.store.configSaves
       val scripts = harness.rootExecutor.scripts.size
-      val redeploy = harness.facade.redeployComponent("ticket_screen")
-      assertFalse(redeploy.success)
+      runCurrent()
+      assertFalse(redeploy.isCompleted)
       assertEquals(configSaves, harness.store.configSaves)
       assertEquals(scripts, harness.rootExecutor.scripts.size)
       assertTrue(harness.runtimeInstaller.syncedComponents.isEmpty())
@@ -198,10 +204,41 @@ class OrchestratorFacadeRedeployPolicyTest {
       assertTrue(harness.rootExecutor.mutationLockHeld)
       release.complete(Unit)
       assertTrue(readiness.await().success)
+      assertTrue(redeploy.await().success)
+      assertEquals(listOf("ticket_screen"), harness.supervisor.startCalls)
+      assertEquals(listOf("ticket_screen"), harness.supervisor.restartCalls)
+      assertEquals(listOf("ticket_screen"), harness.runtimeInstaller.syncedComponents)
       assertFalse(harness.rootExecutor.mutationLockHeld)
     } finally {
       release.complete(Unit)
       readiness.cancelAndJoin()
+      redeploy.cancelAndJoin()
+    }
+  }
+
+  @Test
+  fun ticketRedeployStillRejectsAnUnrelatedComponentStartImmediately() = runTest {
+    val harness = buildHarness(testConfig(1, 1, 0), listOf(health()))
+    val entered = CompletableDeferred<Unit>()
+    val release = CompletableDeferred<Unit>()
+    harness.supervisor.beforeStart = { entered.complete(Unit); release.await() }
+    val sshStart = async { harness.facade.startComponent("ssh") }
+    entered.await()
+    val redeploy = async { harness.facade.redeployComponent("ticket_screen") }
+    try {
+      runCurrent()
+      assertTrue(redeploy.isCompleted)
+      assertFalse(redeploy.await().success)
+      assertTrue(harness.rootExecutor.mutationLockHeld)
+      assertTrue(harness.runtimeInstaller.syncedComponents.isEmpty())
+      assertTrue(harness.supervisor.restartCalls.isEmpty())
+      release.complete(Unit)
+      assertTrue(sshStart.await().success)
+      assertFalse(harness.rootExecutor.mutationLockHeld)
+    } finally {
+      release.complete(Unit)
+      sshStart.cancelAndJoin()
+      redeploy.cancelAndJoin()
     }
   }
 

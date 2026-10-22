@@ -1613,14 +1613,16 @@ class OrchestratorFacade(
   }
 
   private suspend fun tryAcquireMutationLock(owner: String, recoverStale: Boolean = true): Boolean {
-    // Post-install maintenance may already be running; explicit redeploy can wait up to ten seconds.
-    var maintenanceWaitsRemaining = 100
+    // Redeploy may wait up to ten seconds for maintenance or the same component's existing start.
+    var ownerWaitsRemaining = 100
     while (true) {
-      var waitForMaintenance = false
+      var waitForOwner = false
       val acquired = mutationStateMutex.withLock {
         val activeOwner = activeMutationOwner
         if (!activeOwner.isNullOrBlank()) {
-          waitForMaintenance = owner.startsWith("redeploy:") && activeOwner.startsWith("frequent_maintenance:")
+          waitForOwner = owner.startsWith("redeploy:") &&
+            (activeOwner.startsWith("frequent_maintenance:") ||
+              activeOwner.startsWith("start:${owner.substringAfter(':')}:"))
           return@withLock false
         }
 
@@ -1648,8 +1650,8 @@ class OrchestratorFacade(
         }
         reacquired
       }
-      if (acquired || !waitForMaintenance || maintenanceWaitsRemaining == 0) return acquired
-      maintenanceWaitsRemaining--
+      if (acquired || !waitForOwner || ownerWaitsRemaining == 0) return acquired
+      ownerWaitsRemaining--
       delay(100)
     }
   }
