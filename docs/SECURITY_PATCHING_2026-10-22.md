@@ -4,6 +4,8 @@
 
 Approved work covered live services and relevant projects under Documents. SSH password/root-login settings, MeshCentral two-factor authentication, the intentional plain-HTTP VPN subscription listener, and firewall policy were excluded. No PHP-owned runtime was found in the inspected deployment inventory.
 
+Final application release `20261022T110805Z`, source `fc500a1a014b16407a582111cfa9b87cfeee378b`, passed deployment and standard validation at 11:10:36 UTC. The earlier local-build blocker is resolved. All 16 containers are running and all 11 configured health checks are healthy. The additional Latvia-only Cloudflare request remains pending; see the access limitation below.
+
 ## Published source and deployed websites
 
 - Ops source `e62cd5cf5922d23d1e84858627314ef61363fb38` updates active Node/Go build and runtime pins, Cloudflared pins, matching validators, fixtures and operating documentation. Node 26.12.1, build-only Node 22.23.4, Go 1.26.10/1.27.3 and Cloudflared 2026.10.3 are pinned. Source publication alone does not prove runtime installation.
@@ -22,12 +24,12 @@ Approved work covered live services and relevant projects under Documents. SSH p
 - Restored the existing saved credential for the same Tuvuma Cloudflare tunnel after reboot exposed a previously deleted host file; verified tunnel identity privately and restored through guarded mirror operations. No new tunnel, scope or routing was created. Four connections registered and the public route recovered.
 - SSH/MeshCentral settings and HTTP listener were preserved. No manual firewall-policy changes were made. Routine Tailscale restart reordered its jump ahead of Fail2ban; the firewall backend/policies remained unchanged. Nginx configuration hash remained unchanged.
 
-## Outstanding build and vendor limits
+## Resolved build work and remaining limits
 
-- No local Docker build engine is available. Repository instructions require local builds and prohibit creating another daemon or using a remote builder. A user decision on installing a standard local engine was requested; no answer has been received. Train, Satiksme/Kontrole, their tunnels, MeshCentral and VPN updates remain material pending work. Housekeeper and phone-bridge image refreshes are hygiene work without confirmed exposure in their observed current paths.
-- Actual remaining runtime markers: Train Go 1.26.7; Satiksme bot/analyzer Go 1.27.2; MeshCentral Node 24.18.1; VPN panel Go 1.27.1 and Xray 26.9.9/Go 1.27.1. Train/Satiksme use outbound HTTPS, so affected Go certificate-validation paths exist. Their tunnels remain Cloudflared 2026.5.2. Housekeeper embeds Go 1.26.7 and supports HTTPS, but its observed normal configuration calls qBittorrent over HTTP; no confirmed CA exposure was established in that path.
-- Phone bridge PID 1 embeds Go 1.26.7, but the bridge command imports no Go HTTP/TLS/x509 code and delegates its local HTTP operations to curl. This is not confirmed exposure to the Go CA advisory. Its optional base-package rebuild also needs an engine; observed curl 7.88.1/OpenSSL 3.0.22 were not assigned an unverified new advisory.
-- Latest published MeshCentral images still embed affected Node versions; a checked rebuild must install Node 24.22.1. Latest stable VPN images still embed Go 1.27.2; a proper fix needs Go 1.27.3 and the vendor's Xray emergency update. Pulling those tags alone would not complete remediation.
+- The user authorized a standard local build engine. Colima and patched build tools were installed and verified; the selected Train, Satiksme/Kontrole, tunnel, MeshCentral, VPN, Housekeeper and phone-bridge updates are now deployed. Housekeeper and bridge refreshes are hygiene work; their earlier observed paths did not establish exposure to the Go certificate advisory.
+- Published MeshCentral 1.3.0 images checked at 09:37 UTC still contained Node 24.18.1 or 24.22.0. The derived image installs checked Node 24.22.1. MeshCentral 1.3.0's own release notes concern agent downloads; the application version alone is not the Node fix. Affected runtime versions were confirmed, but a working MeshCentral-specific exploit or vulnerable-function reachability through its website/agent channels was not established.
+- VPN retains panel 3.8.5 and its existing database format. Its panel was rebuilt with Go 1.27.3 and Xray replaced with official 26.10.21/Go 1.27.3. Retained MTG 1.15.0 still embeds Go 1.26.4 and has conditional outbound HTTPS paths. It is inactive: zero enabled local MTProto inbounds and zero MTG processes, checked after deployment. Do not call every executable in this image patched. Karing-compatible profile tests used Xray; Karing's own application/core and physical roaming were not tested.
+- MeshCentral's public hostname/port 28443 currently resolves directly to the origin. Cloudflare's ordinary proxy does not support that external port; adding a country rule alone would not protect this path. A hostname-wide restriction could also block agents connecting outside Latvia. Cloudflare and MeshCentral are signed out in retained Brave handoff tabs. Latvia-only access needs authenticated Cloudflare access and an agreed routing arrangement; no ineffective rule, routing change or firewall-policy change was applied. MeshCentral's authenticated dashboard and enrolled-agent connectivity remain unverified.
 - Maincloud's public health endpoint reports SpacetimeDB 2.13.0. No owned Spacetime server was identified; SDK/CLI versions were not changed merely to match a server advisory.
 - Exact Vercel-managed Node patch versions were unavailable; project-level 24.x configuration is not proof of the installed patch.
 - Fireflies' identified 2022 deployment is a static export. No confirmed browser-reachable critical issue from the scoped advisories was established. Firebase rules and every transitive dependency were not comprehensively audited. Static-only projects were not migrated without evidence of exposure.
@@ -39,6 +41,8 @@ Approved work covered live services and relevant projects under Documents. SSH p
 - https://nextjs.org/blog/nextjs-security-update-october-14-2026
 - https://pkg.go.dev/vuln/GO-2026-6809
 - https://github.com/XTLS/Xray-core/releases/tag/v26.10.21
+- https://github.com/Ylianst/MeshCentral/releases/tag/1.3.0
+- https://developers.cloudflare.com/fundamentals/reference/network-ports/
 
 ## Ticket and Tuvumā deployment acceptance
 
@@ -48,7 +52,7 @@ Release `20261022T005603Z` activated at 00:57:00 UTC; normal deployment and stan
 - Both selected tunnels report **Cloudflared 2026.10.3** on pinned digest `sha256:faa8e0a1475f137c910be6025f43c8e4092fdd35461b31e19fd1390657a1ff39`.
 - Running Ticket executable SHA256 `ab333f402654ed125b896c94c39ec43ba4d793b816d00f57afb83bb5ec3492e8` matches its local artifact with Go **1.26.10** build metadata. Tuvumā still has Sharp **0.35.5** and vips **8.18.7**.
 - Actual live state: all 16 containers running, all 11 defined health checks healthy. Four tunnels and Tiny-VLESS have no configured health check. Public Ticket, Dzimumakts, Vilciens, Kontrole and Mesh routes returned HTTPS 200. Generic HTTP subscription-listener root still returned 404.
-- Authenticated Brave Ticket viewer reached `LIVE_FRESH`, live Spacetime connection and ready HDR; the picture rendered correctly and sequence advanced 10→23, presented frames 8→10. No registration, code request, ticket selection or phone input was issued. The task viewer was closed afterward. This is current browser/stream proof, not a physical-action test.
+- Authenticated Brave Ticket viewer reached `LIVE_FRESH`, live Spacetime connection and ready HDR; the picture rendered correctly and sequence advanced 10→23, presented frames 8→10. No registration, code request, ticket selection or phone input was issued. The task viewer was closed afterward. This is browser/stream proof for that deployment, not a physical-action test.
 - Existing Tuvumā session loaded the map; Places dialog opened and closed. No new agreement, credentials, messages, profile writes or location permission were submitted. The task tab was closed.
 
 ## Release-tool correction and verification
@@ -57,9 +61,9 @@ Published commit `dcbc3a30af6d67552675225e295a59e5f6d20510` fixes the existing c
 
 The migration regression failed before the correction and passed afterward. Full infrastructure, logging and documentation checks exited zero: 412 artifact cases, 374 frozen/current validator cases, 1,063 service plans, 219 policy comparisons and 1,500 route cases, including mixed-release rollback/mirror checks. An independent review of the exact five-file committed change found no concrete security or acceptance regression. The offered `install-config-tools` action installed the new validator command before release preparation.
 
-Earlier attempted application deployments stopped before activation. The final successful release passed the strict rollback capture before activation. Postdeployment, the unchanged strict native guard passed all 12 file/image managed services across eight retained/new release origins. Task and default mirrors both passed guarded pulls and clean audits. Default tracked changes are only the manifest and current release snapshot; credential values were not changed by the closeout pull. The manifest records restored-tunnel credential metadata without its value.
+Attempts before release `20261022T005603Z` stopped before activation. That release passed the strict rollback capture before activation. After that deployment, the unchanged strict native guard passed all 12 file/image managed services across eight retained/new release origins. Task and default mirrors both passed guarded pulls and clean audits. That closeout's tracked changes were only the manifest and current release snapshot; credential values were not changed by the pull. The manifest recorded restored-tunnel credential metadata without its value. The later failed and final successful releases are described below.
 
-After closing the task Ticket viewer, active video clients were zero and the durable viewer list was empty; the relay still reported its warm hold. This was not a quiet-state or physical-action test. All task-created Brave tabs were closed; user tabs were preserved.
+After closing that deployment's Ticket viewer, active video clients were zero and the durable viewer list was empty; the relay still reported its warm hold. This was not a quiet-state or physical-action test. That deployment's task-created Brave tabs were closed; user tabs were preserved.
 
 ## Deployment cleanup and retained rollback
 
@@ -89,10 +93,10 @@ The following observations cover local tools, running Node processes, and public
 
 ## Remaining vendor and running-process limits
 
-- A final process snapshot found **17** existing search-tool workers still mapped to the old Node 26.9.0 executable: **13** owned by active ChatGPT/Codex connections and **4** by OpenCode connections. They were Firecrawl and Brave search workers; none had a TCP listening socket.
+- The earlier local-audit process snapshot found **17** existing search-tool workers still mapped to the old Node 26.9.0 executable: **13** owned by active ChatGPT/Codex connections and **4** by OpenCode connections. They were Firecrawl and Brave search workers; none had a TCP listening socket. These counts were not refreshed at the final deployment closeout.
 - **15** newer workers in that snapshot used patched Node 26.12.1. Existing workers need their owning sessions to reconnect or restart before using the replacement runtime. Active sessions were not interrupted.
 - ChatGPT computer-use workers use bundled Node **24.21.0**. A ChatGPT-owned artifact-session runtime uses Node **24.19.0**. Raycast uses Node **22.23.3**. These vendor-managed copies remain outstanding; changing the default command-line Node does not update them.
-- At the checked Homebrew metadata revision, the available formula versions were Node **26.12.0**, Node 24 **24.22.0**, and Node 22 **22.23.3**, all below the required security releases. Installing those versions would not complete the patch.
+- At the earlier audit's Homebrew metadata revision, the available formula versions were Node **26.12.0**, Node 24 **24.22.0**, and Node 22 **22.23.3**, all below the required security releases. This is a historical availability snapshot; the verified official Node installations above were used instead.
 - Homebrew reported no installed formula depending on its old generic Node package. Manual consumers were not ruled out, so that installation was not removed.
 
 ## Publication preparation
@@ -111,3 +115,55 @@ The following observations cover local tools, running Node processes, and public
 - Supported website-check tool: `~/.local/share/ops-security-tools/node-v24.22.1-darwin-arm64`.
 
 The previous installations are retained for rollback, not marked as security-patched. Some existing processes still map the previous Node executable, so its rollback directory must remain until those owners have finished or restarted.
+
+## Final locally built release and live acceptance
+
+Source `cf4fea24897d5212a96e5178994148699cdd6704` adds release-bound derived MeshCentral and VPN images through the existing archive, checksum, source and image admission owners. Unique release tags preserve exact rollback images. MeshCentral uses the official 1.3.0 base plus checked Node 24.22.1; VPN rebuilds the same panel 3.8.5 source with Go 1.27.3 and replaces Xray with official 26.10.21, retaining vendor sidecars and existing data formats.
+
+The first attempt, `20261022T103502Z`, failed a VPN subscription HTTP probe. Automatic rollback restored running services, but early adoption had staged the future Compose image before deployment captured its rollback state. Only that managed file differed; the existing frozen previous owner restored it exactly, and strict previous-release VPN validation passed. Both old and new panel images started successfully in controlled copies; each initially refused HTTP before becoming ready. The original four-second production failure's exact cause remains unconfirmed.
+
+Correction `fc500a1a014b16407a582111cfa9b87cfeee378b` makes native adoption a read-only check of already-canonical state. Incomplete or unsafe migration is rejected before effects and must use the retained migration owner first. All nine prior managed files remain untouched until deployment records them. A bounded private upstream GET wait retries only transient connection errors; malformed responses, permanent invalid statuses and the full subscription body/header/concealment checks still fail. Root ownership, private modes, certificate-tree and symlink safeguards remain enforced.
+
+Both regressions failed against the previous executable for the intended reasons. After correction, seven boundary/permission cases and four readiness cases passed. The unchanged production AMD64 executable then passed the full 72-journey Linux fixture on the native VPS processor, 11:02:17–11:06:33 UTC, exit zero:
+
+```text
+manager_process_journeys=72 all_passed=true real_sqlite_files_locks_http=true live_vpn_mutated=false
+```
+
+This used a checksum-verified locally built image, no server build, no host mounts or network, bounded resources and only fixture capabilities needed for tracing, private interfaces and synthetic wrong-owner files. Earlier Rosetta tracer stalls were environmental; no such incomplete result was counted as a pass. Full infrastructure checks, 416 artifact cases, 374 validators, 1,063 service plans, Go checks, the root deployment contract and documentation checks passed. Scoped Train and Satiksme checks also passed. Independent reviews found no remaining concrete issue.
+
+Final release `20261022T110805Z` activated at 11:09:31 UTC and completed normal standard validation at 11:10:36 UTC. Eight main-project containers and the separate VPN were selected. Actual deployed checks confirmed:
+
+| Component | Verified running version |
+| --- | --- |
+| MeshCentral | 1.3.0, Node 24.22.1 |
+| Train, Housekeeper, phone bridge | Go 1.26.10; running executable hashes match local artifacts |
+| Satiksme public app and private analyzer | Go 1.27.3; running executable hashes match local artifacts |
+| Train and Satiksme tunnels | Cloudflared 2026.10.3 |
+| VPN panel | 3.8.5, Go 1.27.3 |
+| Xray | 26.10.21, Go 1.27.3 |
+
+Ticket/Tuvumā keep their earlier patched runtimes. Unselected services were not restarted. All 16 containers run and all 11 defined health checks are healthy. The Housekeeper application's health was good after rollback, but its actual no-swap setting had drifted; the corrected release reapplied it. Actual `memory.swap.max=0` remained correct after VPN policy reload and again several minutes later; a proposed reload-order cause was not reproduced. No resource guard was bypassed.
+
+The existing VPN owner passed database integrity, five-profile preservation, subscription delivery/body equality/concealment, Nginx, listener, firewall and rate checks; pending rollback was cleared. Authenticated panel API returned five enabled inbounds. All five existing profiles passed real Xray tunnel tests with the verified matching official client: REALITY, Hysteria2, WireGuard, XHTTP-H2 and Karing-compatible. SSH settings, optional MeshCentral 2FA, HTTP subscription exposure and firewall policy retain the approved exclusions.
+
+Existing Brave verification passed Kontrole's Arrow map (15 loaded tiles, 309 vehicle buttons), advancing live pointer, incident feed/detail and return to map, with no browser errors. Train's Arrow public view passed Rīga station search, actual departures and a Rīga–Carnikava itinerary, with no browser errors. MeshCentral's login page loaded; authenticated agent/dashboard proof remains unavailable. Ticket's authenticated viewer reached `LIVE_FRESH`, live Spacetime, ready HDR and visible presentation canvases, with sequence 47→63 and no browser errors. No registration, code request, ticket selection or phone input was issued. After closing it, durable viewers were zero; relay warm hold remained. This was not a quiet-state or physical-action test.
+
+Strict native rollback capture passed all 15 main-project services using retained models; the separate VPN passed its own strict validation. Identical model selection is not restart proof; actual container uptimes confirmed unselected services were retained. Guarded host-mirror pull and clean audit passed. Exact tracked mirror changes are only the manifest and current release snapshot: release ID, source commit/hash and Mesh image reference. No credential value changed.
+
+## Installed local build engine and final cleanup
+
+The authorized local engine is Colima 0.10.3/Lima 2.2.1, Docker client/engine 29.9.2 and Buildx 0.38.1. Colima/Lima were rebuilt through standard Homebrew recipes with Go 1.27.3; the client and Buildx also report Go 1.27.3. The guest daemon uses Go 1.26.10, and containerd/runc use Go 1.27.3. Default local Node remains 26.12.1 and default Go 1.26.10. Unlinked Homebrew Go 1.27.3 is retained as a build dependency.
+
+The `ops-security` profile uses native virtualization/Rosetta, two CPUs, 4 GiB RAM and a 30 GiB sparse disk. Linux AMD64 build, execution, image archive and reload were verified. Its user-owned private Docker socket uses mode 0600; global Docker context, host DNS, SSH-agent forwarding, login startup and firewall settings were not changed. A supported Lima override disables automatic TCP/UDP forwarding because ordinary Colima settings initially exposed guest DNS. Final port-53 checks refused IPv4/IPv6 loopback and non-loopback connections. Future development containers will not automatically publish ports to the Mac under this build-only policy.
+
+The engine was stopped after all builds and tests. Installed tools, profile/configuration and current release artifacts/images are deliberately retained. To resume the same build-only engine:
+
+```sh
+colima start ops-security --runtime docker --vm-type vz --vz-rosetta --cpus 2 --memory 4 --disk 30 --activate=false --ssh-config=false --ssh-agent=false --mount none --port-forwarder none --dns 192.0.2.1 --dns 192.0.2.1
+export DOCKER_HOST=unix:///home/example/.colima/ops-security/docker.sock
+```
+
+Removed all disposable local/remote fixture containers, copied private diagnostic databases, test images, archives and staging directories; matching Xray client and its temporary files; exact failed release `20261022T103502Z` locally and remotely; and unused failed/verification tags. Pruned only unused build cache in this task's dedicated local engine: Docker reported 6.164 GB reclaimed and zero build cache afterward. Three current-release images remain (1.79 GB), zero containers and the pre-existing empty volume. No pre-existing general cache or unrelated Docker engine was pruned.
+
+Current `110805Z`, previous `005603Z`, required older releases, host backup and Mesh certificate rollback material remain. Task verification tabs were closed; only the two signed-out MeshCentral/Cloudflare handoff tabs remain, with user tabs preserved. Small staging receipts were integrated into this report and removed. Preexisting untracked `error.log` remains untouched.
