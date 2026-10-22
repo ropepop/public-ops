@@ -129,18 +129,26 @@ class SupervisorServiceDecisionTest {
   }
 
   @Test
-  fun fastTicketRedeploySkipsOnlyTheRedundantTicketPresync() {
-    val sourcePath = listOf(
-      Path.of("app/src/main/java/lv/jolkins/pixelorchestrator/app/SupervisorService.kt"),
-      Path.of("src/main/java/lv/jolkins/pixelorchestrator/app/SupervisorService.kt")
-    ).first(Files::exists)
-    val source = String(Files.readAllBytes(sourcePath))
-    val onStart = source.substringBetween("override fun onStartCommand", "  override fun onDestroy")
-
-    assertTrue(source.contains("EXTRA_FAST_TICKET_REDEPLOY"))
-    assertTrue(onStart.contains("val fastTicketRedeploy"))
-    assertTrue(onStart.contains("!fastTicketRedeploy"))
-    assertTrue(onStart.contains("fastTicketScreenRedeploy = fastTicketRedeploy"))
+  fun explicitRuntimeMutationNeverStartsCompetingReadinessWork() {
+    for (action in listOf(SupervisorService.ACTION_REDEPLOY_COMPONENT,
+        SupervisorService.ACTION_START_COMPONENT, SupervisorService.ACTION_STOP_COMPONENT,
+        SupervisorService.ACTION_RESTART_COMPONENT, SupervisorService.ACTION_BOOTSTRAP,
+        SupervisorService.ACTION_START_ALL, SupervisorService.ACTION_STOP_ALL,
+        SupervisorService.ACTION_CLEANUP)) {
+      assertEquals(action, false, SupervisorService.shouldSyncTicketServiceBeforeAction(action))
+      assertEquals(action, true, SupervisorService.shouldSyncTicketServiceAfterAction(action))
+    }
+    for (action in listOf(SupervisorService.ACTION_REFRESH_TICKET_SERVICE,
+        SupervisorService.ACTION_TICKET_START_SERVER, SupervisorService.ACTION_TICKET_STOP_SERVER)) {
+      assertEquals(action, false, SupervisorService.shouldSyncTicketServiceBeforeAction(action))
+      assertEquals(action, false, SupervisorService.shouldSyncTicketServiceAfterAction(action))
+    }
+    for (action in listOf(null, SupervisorService.ACTION_HEALTH,
+        SupervisorService.ACTION_HEALTH_COMPONENT, SupervisorService.ACTION_EXPORT_BUNDLE,
+        SupervisorService.ACTION_PHONE_AUTOMATION_WAKE)) {
+      assertEquals(action, true, SupervisorService.shouldSyncTicketServiceBeforeAction(action))
+      assertEquals(action, false, SupervisorService.shouldSyncTicketServiceAfterAction(action))
+    }
   }
 
   @Test

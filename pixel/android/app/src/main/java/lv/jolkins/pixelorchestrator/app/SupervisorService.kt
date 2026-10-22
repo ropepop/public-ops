@@ -229,11 +229,8 @@ class SupervisorService : Service() {
       syncPhoneAutomation(trigger = action ?: "resume_supervision")
       syncCpuFrequency(trigger = action ?: "resume_supervision")
       if (
-        !fastTicketRedeploy &&
         !enableTicketService &&
-        action != ACTION_REFRESH_TICKET_SERVICE &&
-        action != ACTION_TICKET_START_SERVER &&
-        action != ACTION_TICKET_STOP_SERVER
+        shouldSyncTicketServiceBeforeAction(action)
       ) {
         syncTicketService(trigger = action ?: "resume_supervision", facade = facade)
       }
@@ -245,7 +242,7 @@ class SupervisorService : Service() {
     }
     serviceScope.launch {
       try {
-      val result = if (ticketServiceEnableDecision == TicketServiceEnableRequestDecision.REJECT) {
+      val result = try { if (ticketServiceEnableDecision == TicketServiceEnableRequestDecision.REJECT) {
         FacadeOperationResult(
           false,
           "Ticket service enable request is only valid for redeploy_component:ticket_screen"
@@ -371,6 +368,14 @@ class SupervisorService : Service() {
           dryRun = dryRun
         )
         else -> FacadeOperationResult(false, "Unknown action: $action")
+      }
+      } finally {
+        if (isActive && !cleanupPreview && !enableTicketService &&
+          ticketServiceEnableDecision != TicketServiceEnableRequestDecision.REJECT &&
+          shouldSyncTicketServiceAfterAction(action)) {
+          syncTicketService(trigger = action ?: "runtime_action_complete", facade = facade,
+            ensureImmediately = false)
+        }
       }
 
       Log.i(
@@ -782,6 +787,15 @@ class SupervisorService : Service() {
       redeploySucceeded: Boolean
     ): Boolean = wasEnabled || redeploySucceeded
 
+    internal fun shouldSyncTicketServiceBeforeAction(action: String?): Boolean =
+      !shouldSyncTicketServiceAfterAction(action) && action != ACTION_REFRESH_TICKET_SERVICE &&
+        action != ACTION_TICKET_START_SERVER && action != ACTION_TICKET_STOP_SERVER
+
+    internal fun shouldSyncTicketServiceAfterAction(action: String?): Boolean =
+      action in setOf(ACTION_BOOTSTRAP, ACTION_START_ALL, ACTION_STOP_ALL,
+        ACTION_START_COMPONENT, ACTION_STOP_COMPONENT, ACTION_RESTART_COMPONENT,
+        ACTION_REDEPLOY_COMPONENT, ACTION_CLEANUP)
+
     fun start(
       context: Context,
       action: String,
@@ -950,7 +964,8 @@ class SupervisorService : Service() {
     updateForegroundNotification(phoneAutomationStore.load(), latest)
   }
 
-  private fun syncTicketService(trigger: String, facade: OrchestratorFacade) {
+  private fun syncTicketService(trigger: String, facade: OrchestratorFacade,
+    ensureImmediately: Boolean = true) {
     if (!this::ticketServiceStore.isInitialized) {
       return
     }
@@ -958,7 +973,7 @@ class SupervisorService : Service() {
     if (!snapshot.enabled) {
       ticketServiceMonitorJob?.cancel()
       ticketServiceMonitorJob = null
-      serviceScope.launch {
+      if (ensureImmediately) serviceScope.launch {
         stopTicketServiceReadiness(trigger = trigger, facade = facade)
       }
       updateForegroundNotification(ticketServiceSnapshot = ticketServiceStore.load())
@@ -966,13 +981,13 @@ class SupervisorService : Service() {
     }
 
     if (ticketServiceMonitorJob?.isActive == true) {
-      serviceScope.launch {
+      if (ensureImmediately) serviceScope.launch {
         ensureTicketServiceReady(reason = trigger, facade = facade)
       }
       return
     }
     ticketServiceMonitorJob = serviceScope.launch {
-      ensureTicketServiceReady(reason = trigger, facade = facade)
+      if (ensureImmediately) ensureTicketServiceReady(reason = trigger, facade = facade)
       while (isActive) {
         delay(TICKET_SERVICE_MONITOR_INTERVAL_MILLIS)
         ensureTicketServiceReady(reason = "periodic", facade = facade)
