@@ -27,7 +27,6 @@ internal class TicketCaptureOnlyObservation(
         else -> ""
       }
       if (failure.isNotBlank()) return@withTimeoutOrNull null
-      if (lastCaptureUs > 0L && nowMillis() - lastCaptureUs / 1_000L > 3_000L) consensus.reset()
       lastProbe = sample.probeId
       lastCaptureUs = sample.captureStartUs
       consensus.offer(sample, allowUnknown = true)?.let {

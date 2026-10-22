@@ -405,10 +405,13 @@ permits subsequent bounded observations. Routine successful checks add no operat
 capture-settings failures retain existing diagnostics. Monitoring remains disabled by default.
 
 Background recovery requires fresh agreeing ticket proof after panel cleanup and before releasing
-secure capture; both captures must still be fresh when the pair agrees. Terminal settlement
+secure capture. Serial requested captures must each be fresh when received; the latest agreed
+capture remains subject to the three-second dispatch limit. Terminal settlement
 then rechecks the same source, touch and focused-input
 authority plus the current validity day; cleanup time does not grant another input or renew the
 picture timestamp. Monitoring retains its ordinary 30-second freshness limit.
+Retained navigation reconciles without replay only when the first proof's authority is unchanged,
+the latest proof is fresh, and both checks pass before and after panel protection is proved.
 
 After a problem report, the same worker performs up to twelve additional checks,
 15 seconds apart within a fixed three-minute window. Each scheduled recheck

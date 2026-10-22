@@ -1,6 +1,8 @@
 package lv.jolkins.pixelorchestrator.app.ticket
 
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -26,29 +28,47 @@ class TicketCaptureOnlyObservationTest {
     assertEquals(next, consensus.offer(next))
   }
 
-  @Test fun requestedConsensusRejectsReplayedStaleAndChangedSourceOrAuthority() = runBlocking {
-    for (fault in listOf("none", "slow_second", "probe", "time", "stale", "generation", "authority", "missing")) {
-      var now = 10_000L
+  @OptIn(ExperimentalCoroutinesApi::class)
+  @Test fun requestedConsensusRejectsReplayedStaleAndChangedSourceOrAuthority() = runTest {
+    for (fault in listOf("none", "slow_second", "slow_each", "probe", "time", "stale", "generation", "authority", "missing")) {
+      val started = testScheduler.currentTime
+      fun now() = 10_000L + testScheduler.currentTime - started
       var requests = 0
       var allowed = true
-      val observer = TicketCaptureOnlyObservation(7L, { now }, { allowed }) {
+      val observer = TicketCaptureOnlyObservation(7L, ::now, { allowed }) {
         requests++
-        now += if (requests == 2 && fault == "slow_second") 3_100L else 10L
+        delay(when (fault) {
+          "slow_second" -> if (requests == 1) 700L else 2_400L
+          "slow_each" -> 2_800L
+          else -> 10L
+        })
+        val capturedAt = now()
+        if (fault.startsWith("slow_")) delay(300L)
         if (requests == 2 && fault == "missing") null else TicketVisualActionObservation(
           probeId = if (requests == 2 && fault == "probe") 1L else requests.toLong(),
           state = TicketVisualPhoneState.VIVI_HOME,
           captureGeneration = if (requests == 2 && fault == "generation") 8L else 7L,
-          atMillis = now - 1L,
+          atMillis = capturedAt - 1L,
           captureStartUs = (if (requests == 2 && fault == "time") 10_010L
-            else if (fault == "stale") now - 4_000L else now) * 1_000L
+            else if (fault == "stale") capturedAt - 4_000L else capturedAt) * 1_000L
         ).also { if (requests == 2 && fault == "authority") allowed = false }
       }
-      val result = observer.stable(1_000L)
-      if (fault == "none" || fault == "slow_second") {
+      val budget = when (fault) { "slow_second" -> 5_000L; "slow_each" -> 13_000L; else -> 1_000L }
+      val result = observer.stable(budget)
+      if (fault == "none" || fault.startsWith("slow_")) {
         assertNotNull(result)
-        assertEquals(if (fault == "slow_second") 3L else 2L, result!!.probeId)
+        assertEquals(2L, result!!.probeId)
+        assertTrue(ticketVisualObservationIsFreshForDispatch(result, now(), 3_000L))
+        if (fault == "slow_second") assertEquals(3_800L, testScheduler.currentTime - started)
       } else assertNull(fault, result)
-      assertTrue(requests <= if (fault == "slow_second") 3 else 2)
+      assertTrue(requests <= 2)
+      if (fault == "slow_each") {
+        assertEquals(6_300L, testScheduler.currentTime - started)
+        val next = observer.stable(budget)
+        assertEquals(4L, next!!.probeId)
+        assertEquals(4, requests)
+        assertTrue(ticketVisualObservationIsFreshForDispatch(next, now(), 3_000L))
+      }
     }
   }
 

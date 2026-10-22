@@ -267,6 +267,53 @@ class TicketSelfRecoveryTest {
   }
 
   @OptIn(ExperimentalCoroutinesApi::class)
+  @Test fun retainedNavigationSettlesAfterSerialCaptureOnlyWithCurrentAuthorityAndLatestProof() = runTest {
+    val retained = Harness().apply { dispatchResult = false }.run(list(1, card())).state
+    for (fault in listOf("none", "touch", "source", "fence", "protection", "latest_stale",
+      "post_touch", "post_source", "post_fence")) {
+      var touch = false
+      var generation = 2L
+      var fence = true
+      fun now() = 10_000L + testScheduler.currentTime
+      fun authority(proof: TicketVisualActionObservation) = !touch && fence && proof.captureGeneration == generation
+      fun current(proof: TicketVisualActionObservation) = authority(proof) &&
+        ticketVisualObservationIsFreshForDispatch(proof, now(), 3_000L)
+      val first = detail(2).copy(atMillis = now() - 1L, captureStartUs = now() * 1_000L)
+      var stored: TicketSelfRecoveryState? = null
+      var effects = 0
+      val result = recoverTicket(first, retained, persist = { stored = it; true },
+        allowed = { current(it) }, dispatch = { _, _ -> effects++; false }, restart = { effects++; false },
+        observe = {
+          delay(4_000L)
+          when (fault) { "touch" -> touch = true; "source" -> generation++; "fence" -> fence = false }
+          first.copy(probeId = 3L, atMillis = now() - 1L, captureStartUs = now() * 1_000L)
+        },
+        reconciliationAllowed = { before, next ->
+          ticketSelfRecoveryReconciliationAllowed(before, next, { authority(it) }, { current(it) }) {
+            when (fault) {
+              "post_touch" -> touch = true
+              "post_source" -> generation++
+              "post_fence" -> fence = false
+              "latest_stale" -> delay(4_000L)
+            }
+            fault != "protection"
+          }
+        })
+      assertEquals(fault, fault == "none", result.ok)
+      assertEquals(0, effects)
+      if (result.ok) {
+        assertTrue(stored?.completed == true)
+        assertNull(stored?.pending)
+        assertTrue(current(result.observation))
+      } else {
+        assertNull(stored)
+        assertEquals(retained.pending, result.state.pending)
+        assertEquals(retained.original, result.state.original)
+      }
+    }
+  }
+
+  @OptIn(ExperimentalCoroutinesApi::class)
   @Test fun slowCleanupUsesFreshFinalConsensusAndPreservesOldNavigationOnFailure() = runTest {
     val uncertain = Harness().apply { dispatchResult = false }
     val retained = uncertain.run(list(1, card())).state

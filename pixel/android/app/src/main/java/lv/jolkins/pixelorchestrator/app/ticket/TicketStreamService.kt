@@ -3754,7 +3754,7 @@ class TicketStreamService : Service() {
     val generation = rootHardwareH264CaptureEngine.currentCaptureGeneration
     val physicalTouch = PhoneAutomationServiceBridge.currentRootPhysicalTouchState()
     var inputFence: PhoneAutomationTicketInputFence? = null
-    suspend fun current(before: TicketVisualActionObservation): Boolean {
+    suspend fun currentAuthority(before: TicketVisualActionObservation): Boolean {
       val fence = inputFence ?: return false
       val touch = PhoneAutomationServiceBridge.currentRootPhysicalTouchState()
       return ticketSelfRecoveryAvailable(actionId.ifBlank { "ticket_self_recovery" }) &&
@@ -3762,9 +3762,11 @@ class TicketStreamService : Service() {
         (actionId.isNotBlank() || !ticketVisualActionJobOwnershipActive) &&
         streamEpoch == epoch && before.captureGeneration == generation &&
         rootHardwareH264CaptureEngine.currentCaptureGeneration == generation &&
-        ticketVisualObservationIsFreshForDispatch(before, SystemClock.elapsedRealtime(), TICKET_CONTROL_OBSERVATION_TTL_MILLIS) &&
         PhoneAutomationServiceBridge.ticketInputFenceIsCurrent(fence)
     }
+    suspend fun current(before: TicketVisualActionObservation): Boolean =
+      currentAuthority(before) && ticketVisualObservationIsFreshForDispatch(before, SystemClock.elapsedRealtime(),
+        TICKET_CONTROL_OBSERVATION_TTL_MILLIS)
     updateTicketSessionState(TICKET_SESSION_SOFT_RECOVERY, "ticket_self_recovery")
     selfRecoveryExecuting = true
     val result = try { withTimeoutOrNull(60_000L) {
@@ -3809,7 +3811,7 @@ class TicketStreamService : Service() {
           }
         },
         reconciliationAllowed = { first, next ->
-          current(first) && current(next) && lease.beforeMutationAllowed() && current(first) && current(next)
+          ticketSelfRecoveryReconciliationAllowed(first, next, 2001:db8::1urrentAuthority, 2001:db8::1urrent, lease::beforeMutationAllowed)
         },
         dismissOnly = dismissOnly,
         finalize = { before ->
@@ -4484,8 +4486,8 @@ class TicketStreamService : Service() {
             PhoneAutomationServiceBridge.currentRootPhysicalTouchState().touchBeginCount == physicalTouch.touchBeginCount
         }
         suspend fun current(before: TicketVisualActionObservation): Boolean =
-          ticketVisualObservationIsFreshForDispatch(before, SystemClock.elapsedRealtime(),
-            TICKET_CONTROL_OBSERVATION_TTL_MILLIS) && currentAuthority(before)
+          currentAuthority(before) && ticketVisualObservationIsFreshForDispatch(before, SystemClock.elapsedRealtime(),
+            TICKET_CONTROL_OBSERVATION_TTL_MILLIS)
         selfRecoveryExecuting = true
         episodeStarted = true
         failure = "timeout"
@@ -4519,7 +4521,9 @@ class TicketStreamService : Service() {
               TICKET_ACTION_V3_VISUAL_TIMEOUT_MILLIS + TICKET_ACTION_V3_FINAL_CONVERGENCE_MILLIS,
               SystemClock::elapsedRealtime, 2001:db8::1vailable, observer::stable)
           },
-          reconciliationAllowed = { firstProof, next -> current(firstProof) && current(next) && lease.beforeMutationAllowed() },
+          reconciliationAllowed = { firstProof, next ->
+            ticketSelfRecoveryReconciliationAllowed(firstProof, next, 2001:db8::1urrentAuthority, 2001:db8::1urrent, lease::beforeMutationAllowed)
+          },
           finalize = { before -> finalizeTicketSelfRecoveryObservation(before,
             releasePanel = { lease.releaseAfterFinalConvergence("ticket_monitor_recovery_complete").safe },
             observeStable = { observer.stable(TICKET_ACTION_V3_VISUAL_TIMEOUT_MILLIS) },

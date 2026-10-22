@@ -158,6 +158,14 @@ internal data class TicketSelfRecoveryResult(
   val ok: Boolean
 )
 
+internal suspend fun ticketSelfRecoveryReconciliationAllowed(
+  first: TicketVisualActionObservation,
+  next: TicketVisualActionObservation,
+  authority: suspend (TicketVisualActionObservation) -> Boolean,
+  current: suspend (TicketVisualActionObservation) -> Boolean,
+  protection: suspend () -> Boolean
+): Boolean = authority(first) && current(next) && protection() && authority(first) && current(next)
+
 internal suspend fun finalizeTicketSelfRecoveryObservation(
   before: TicketVisualActionObservation,
   releasePanel: suspend () -> Boolean,
