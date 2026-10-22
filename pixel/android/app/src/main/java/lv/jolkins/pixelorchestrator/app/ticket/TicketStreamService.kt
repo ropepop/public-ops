@@ -2673,9 +2673,13 @@ class TicketStreamService : Service() {
         TicketVisualPhoneState.TICKETS_TIME_EMPTY ->
           observation.singleUseTicketsNavigationBoundsFor(request.target)
         else -> observation.backBounds
-      } ?: return request.terminal("ticket_action_visual_target_ambiguous", observation,
-        status = if (request.target == TicketVisualActionTarget.REDETECT_LATEST &&
-          redetectReturnedToTime) "needs_attention" else "failed")
+      } ?: run {
+        enqueueTicketSpacetimeTraceEvent("ticket_card_selection_unproved",
+          TicketTracePrivacy.cardSelectionFields(observation), request.actionId)
+        return request.terminal("ticket_action_visual_target_ambiguous", observation,
+          status = if (request.target == TicketVisualActionTarget.REDETECT_LATEST &&
+            redetectReturnedToTime) "needs_attention" else "failed")
+      }
       updateTicketVisualActionPhase(request, "applying_visual_navigation")
       val navigationJournal = TicketVisualActionJournalState(
         actionId = request.actionId,

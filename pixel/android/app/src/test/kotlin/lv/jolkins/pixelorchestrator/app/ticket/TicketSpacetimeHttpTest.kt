@@ -133,4 +133,26 @@ class TicketSpacetimeHttpTest {
     assertEquals(mapOf("ok" to "false", "exit_code" to "124", "duration_ms" to "300", "tap_x" to "405", "tap_y" to "2300"),
       TicketTracePrivacy.allowlistedFields("ok=false exit_code=124 duration_ms=300 tap_x=405 tap_y=2300 command=private stdout=private stderr=private"))
   }
+
+  @Test
+  fun ambiguousCardSelectionPublishesOnlyBoundedCountsAndVerdicts() {
+    val bounds = TicketVisualProbeBounds(10, 40, 180, 110)
+    val observation = TicketVisualActionObservation(9, TicketVisualPhoneState.TICKET_LIST,
+      currentAnchor = "private-ticket-current", detailCardAnchor = "private-ticket-detail",
+      detailValidityDay = 12345, cards = listOf(
+        TicketVisualCardAnchor("private-ticket-new", bounds, registrationBounds = bounds, latest = true),
+        TicketVisualCardAnchor("private-ticket-old", bounds, activatedDetailBounds = bounds)))
+    val fields = TicketTracePrivacy.cardSelectionFields(observation)
+    assertEquals(mapOf("cards_count" to "2", "latest_cards_count" to "1",
+      "registration_cards_count" to "1", "activated_cards_count" to "1",
+      "eligible_cards_count" to "1", "list_observed" to "true", "home_observed" to "false",
+      "detail_observed" to "false", "validity_known" to "false", "validity_current" to "false"), fields)
+    assertEquals("ticket_card_selection_unproved", TicketTracePrivacy.eventName("ticket_card_selection_unproved"))
+    fields.forEach { (key, value) -> assertNotNull(TicketTracePrivacy.typedFieldValue(key, value)) }
+    assertFalse(fields.toString().contains("private-ticket"))
+    assertFalse(fields.toString().contains("12345"))
+    val oversized = observation.copy(cards = List(100) { observation.cards.first() })
+    assertEquals("64", TicketTracePrivacy.cardSelectionFields(oversized)["cards_count"])
+    assertEquals("64", TicketTracePrivacy.cardSelectionFields(oversized)["eligible_cards_count"])
+  }
 }

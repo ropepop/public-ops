@@ -10,6 +10,11 @@ internal object TicketTracePrivacy {
     "bytes",
     "clients",
     "count",
+    "cards_count",
+    "latest_cards_count",
+    "registration_cards_count",
+    "activated_cards_count",
+    "eligible_cards_count",
     "database_to_finished_ms",
     "database_to_first_tap_ms",
     "database_to_popup_ready_ms",
@@ -64,6 +69,11 @@ internal object TicketTracePrivacy {
     "focused",
     "h264_active",
     "interactive",
+    "list_observed",
+    "home_observed",
+    "detail_observed",
+    "validity_known",
+    "validity_current",
     "ok",
     "popup_input_present",
     "popup_edit_text_present",
@@ -138,6 +148,20 @@ internal object TicketTracePrivacy {
         (failurePrefixes.any(it::startsWith) && failureSuffixes.any(it::endsWith))
     }
   }
+
+  fun cardSelectionFields(observation: TicketVisualActionObservation): Map<String, String> = mapOf(
+    "cards_count" to observation.cards.size.coerceAtMost(64).toString(),
+    "latest_cards_count" to observation.cards.count { it.latest }.coerceAtMost(64).toString(),
+    "registration_cards_count" to observation.cards.count { it.registrationBounds != null }.coerceAtMost(64).toString(),
+    "activated_cards_count" to observation.cards.count { it.activatedDetailBounds != null }.coerceAtMost(64).toString(),
+    "eligible_cards_count" to observation.cards.count { it.latest && it.registrationBounds != null }.coerceAtMost(64).toString(),
+    "list_observed" to (observation.state == TicketVisualPhoneState.TICKET_LIST).toString(),
+    "home_observed" to (observation.state == TicketVisualPhoneState.VIVI_HOME).toString(),
+    "detail_observed" to (observation.state in setOf(TicketVisualPhoneState.UNACTIVATED_DETAIL,
+      TicketVisualPhoneState.ACTIVATED_DETAIL)).toString(),
+    "validity_known" to (observation.detailValidityCurrent != null).toString(),
+    "validity_current" to (observation.detailValidityCurrent == true).toString()
+  )
 
   fun fixedValue(field: String, value: String): String {
     return value.takeIf { it in fixedValues[field].orEmpty() } ?: "unknown"
