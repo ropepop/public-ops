@@ -291,13 +291,78 @@ class TicketIdleRefreshTest {
 
   @Test fun realPopupAndLoginStillBlockHomeNavigation() {
     val popup = homePixels()
+    // Actual modal input covers a scrimmed Home, with a title, field and action. A plain
+    // bright rectangle and orange link on undimmed Home is not independent modal proof.
+    for (index in popup.indices) {
+      val color = popup[index]
+      popup[index] = (0xff000000.toInt() or
+        (((color ushr 16 and 255) * 0.45).toInt() shl 16) or
+        (((color ushr 8 and 255) * 0.45).toInt() shl 8) or
+        ((color and 255) * 0.45).toInt())
+    }
     paint(popup, 32, 120, 160, 180, -1)
+    paint(popup, 48, 128, 112, 132, 0xff303030.toInt())
+    paint(popup, 48, 148, 144, 150, 0xff505050.toInt())
     paint(popup, 124, 156, 168, 176, 0xffffa000.toInt())
-    assertEquals("blocked", TicketVisualActionClassifier.classify(popup).state)
-    val login = homePixels()
+    assertNotEquals("home", TicketVisualActionClassifier.selectedBottomNavigationTab(popup))
+    for (result in listOf(TicketVisualActionClassifier.classify(popup),
+        TicketVisualActionClassifier.classifyCurrent(popup))) {
+      assertEquals("blocked", result.state)
+      assertNull(result.ticketsTabBounds)
+    }
+    val login = IntArray(192 * 288) { 0xff30353a.toInt() }
     paint(login, 32, 100, 160, 200, -1)
     paint(login, 32, 204, 160, 224, 0xff0055ff.toInt())
     assertEquals("login_required", TicketVisualActionClassifier.classify(login).state)
+  }
+
+  @Test fun changingPublicHomeBodyCannotOverrideProvedTicketsNavigation() {
+    for ((color, action) in listOf(0xffffbb00.toInt() to 0xffffa000.toInt(),
+        0xffffd040.toInt() to 0xffffa000.toInt(), -1 to 0xffffa000.toInt(),
+        -1 to 0xff0055ff.toInt())) {
+      val pixels = homePixels()
+      // A public information panel and its colored link collide with the coarse input-popup
+      // boxes. Navigation, rather than changing announcement content, owns the Home route.
+      if (action == 0xff0055ff.toInt()) {
+        paint(pixels, 32, 100, 160, 200, color)
+        paint(pixels, 32, 204, 160, 224, action)
+      } else {
+        paint(pixels, 32, 120, 160, 180, color)
+        paint(pixels, 124, 156, 168, 176, action)
+        val compact = IntArray(48 * 72) { pixels[(it / 48 * 4 + 2) * 192 + it % 48 * 4 + 2] }
+        assertEquals(TicketControlCodeVisualClassifier.CONTROL_POPUP,
+          TicketControlCodeVisualClassifier.classify(compact))
+      }
+      assertEquals("home", TicketVisualActionClassifier.selectedBottomNavigationTab(pixels))
+      for (frame in listOf(pixels, IntArray(384 * 576) { pixels[it / 384 / 2 * 192 + it % 384 / 2] })) {
+        for (result in listOf(TicketVisualActionClassifier.classify(frame),
+            TicketVisualActionClassifier.classifyCurrent(frame))) {
+          assertEquals("vivi_home", result.state)
+          assertNotNull(result.ticketsTabBounds)
+          assertNull(result.sliderBounds)
+          assertNull(result.controlCodeBounds)
+          assertTrue(result.cards.isEmpty())
+        }
+      }
+    }
+  }
+
+  @Test fun provedNoticeStillOwnsItsCloseEvenAboveHomeNavigation() {
+    val pixels = java.io.DataInputStream(java.util.zip.GZIPInputStream(
+      javaClass.getResourceAsStream("/ticket/vivi-public-notice.argb.gz")!!
+    )).use { input -> IntArray(384 * 576) { input.readInt() } }
+    val home = homePixels()
+    for (y in 248 until 288) for (x in 0 until 192) {
+      paintProbe(pixels, x, y, x + 1, y + 1, home[y * 192 + x])
+    }
+    assertEquals("home", TicketVisualActionClassifier.selectedBottomNavigationTab(pixels))
+    for (result in listOf(TicketVisualActionClassifier.classify(pixels),
+        TicketVisualActionClassifier.classifyCurrent(pixels))) {
+      assertEquals("vivi_notice", result.state)
+      assertNotNull(result.backBounds)
+      assertNull(result.ticketsTabBounds)
+      assertNull(result.sliderBounds)
+    }
   }
 
   @Test fun homeNoticeAndSearchButtonMustNotBecomeATicketSlider() {

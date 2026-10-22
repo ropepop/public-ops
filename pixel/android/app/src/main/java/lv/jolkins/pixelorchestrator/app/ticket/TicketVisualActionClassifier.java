@@ -215,21 +215,18 @@ public final class TicketVisualActionClassifier {
     boolean hasTicketDetailBase = activated.equals(TicketControlCodeVisualClassifier.RAW_TICKET);
     boolean hasStrongDetailChrome = hasTicketDetailBase || back != null;
 
-    if (!ordinary.equals(TicketControlCodeVisualClassifier.GENERATED) && !looksLikeLogin(geometryPixels)) {
+    Bounds home = detectViviHome(geometryPixels);
+    if (home != null || (!ordinary.equals(TicketControlCodeVisualClassifier.GENERATED) &&
+        !looksLikeLogin(geometryPixels))) {
       Result notice = detectViviNotice(pixels, geometryPixels);
       if (notice != null) return notice;
     }
 
-    // Preserve the primary classifier's blocker-sensitive precedence for every existing Ticket
-    // action. The body-independent route authority is exposed separately by
-    // selectedBottomNavigationTab() and must never turn a popup, login, or detail view into a
-    // generic navigation state.
-    Bounds home = detectViviHome(geometryPixels);
-    boolean homeBlocked = home != null && blocksViviHomeProof(
-      ordinary,
-      geometryPixels
-    );
-    if (home != null && !homeBlocked) {
+    // Four undimmed navigation glyphs prove the Home route before interpreting its changing
+    // public body as a ticket, slider or coarse popup/result/login color match. An exact-X
+    // notice above still owns its interruption; a modal scrim defeats Home proof. Login and
+    // input/result views without this route retain their existing fail-closed classification.
+    if (home != null) {
       return new Result(
         "vivi_home",
         "",
@@ -1176,7 +1173,7 @@ public final class TicketVisualActionClassifier {
    * <p>The proof deliberately ignores all dynamic page content above the bottom navigation. It
    * requires the orange selected Home glyph plus separate neutral Tickets, Profile, and Menu
    * glyphs in their fixed bottom-navigation regions. A selected peer tab, missing or ambiguous
-   * peer, navigation overlay, login, or blocker therefore cannot authorize this navigation tap.
+   * peer or navigation overlay therefore cannot authorize this navigation tap.
    * The returned diagnostic is one bounded gate code with no pixels, text, coordinates, or ticket
    * data.</p>
    */
@@ -1497,16 +1494,6 @@ public final class TicketVisualActionClassifier {
       }
     }
     return selected;
-  }
-
-  private static boolean blocksViviHomeProof(
-    String ordinary,
-    int[] geometryPixels
-  ) {
-    // Home notices match coarse ticket graphics, and its Search button can match a slider.
-    // All four navigation glyphs prove Home; explicit input and login surfaces still block it.
-    return ordinary.equals(TicketControlCodeVisualClassifier.CONTROL_POPUP) ||
-      looksLikeLogin(geometryPixels);
   }
 
   private static boolean neutralProfileAndMenuProved(int[] pixels, int background, int top) {
