@@ -359,11 +359,13 @@ class TicketSelfRecoveryTest {
         proof.captureGeneration == generation && touchCount == 0L && inputFenceCurrent &&
           proof.detailValidityDay == currentDay
       val observer = TicketCaptureOnlyObservation(2L, ::now, { captureHeld }) {
-        lastCaptureUs = now() * 1_000L
-        detail(++probe).copy(captureStartUs = now() * 1_000L, atMillis = now() - 1L,
+        val first = detail(++probe).copy(captureStartUs = now() * 1_000L, atMillis = now() - 1L,
           currentAnchor = if (failure == "identity") "d_" + "b".repeat(28) else anchor,
           detailValidityDay = before.detailValidityDay!! - if (failure == "day") 1 else 0,
           captureGeneration = if (failure == "source") 3 else 2)
+        delay(100L)
+        lastCaptureUs = now() * 1_000L
+        first to first.copy(probeId = ++probe, captureStartUs = lastCaptureUs, atMillis = now() - 1L)
       }
       val h = Harness(next)
       h.finalizer = { chosen -> finalizeTicketSelfRecoveryObservation(chosen,

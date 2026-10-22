@@ -107,15 +107,22 @@ public final class TicketRootHardwareH264CaptureMain {
     if (hasFlag(args, "--monitor-once")) {
       Rect crop = sourceCropRect(cropLeftSource, cropTopSource, cropRightSource,
         cropBottomSource, sourceWidth, sourceHeight);
-      long capturedAtUs = monotonicTimeUs();
-      try (CapturedFrame source = capture.capture()) {
-        if (source == null || !frameLooksVisible(source.bitmap, crop)) return;
-        boolean action = hasFlag(args, "--ticket-action-once");
-        VisualProbeClassification current = classifyControlCodeVisualState(
-          source.bitmap, crop, false, false, true, !action);
-        System.out.println("MONITOR_OBSERVATION capture_start_us=" + capturedAtUs +
-          " result=" + current.state + (action
-            ? " method=ticket_action_visual_probe " + current.extraDiagnostic : ""));
+      int samples = hasFlag(args, "--capture-only-detail-salt") ? 2 : 1;
+      for (int index = 0; index < samples; index++) {
+        if (index > 0) Thread.sleep(100L);
+        long capturedAtUs = monotonicTimeUs();
+        String observation;
+        try (CapturedFrame source = capture.capture()) {
+          if (source == null || !frameLooksVisible(source.bitmap, crop)) return;
+          boolean action = hasFlag(args, "--ticket-action-once");
+          VisualProbeClassification current = classifyControlCodeVisualState(
+            source.bitmap, crop, false, false, true, !action);
+          observation = "MONITOR_OBSERVATION capture_start_us=" + capturedAtUs +
+            " result=" + current.state + (action
+              ? " method=ticket_action_visual_probe " + current.extraDiagnostic : "");
+        }
+        System.out.println(observation + (samples == 2
+          ? " sample_complete_us=" + monotonicTimeUs() : ""));
       }
       return;
     }

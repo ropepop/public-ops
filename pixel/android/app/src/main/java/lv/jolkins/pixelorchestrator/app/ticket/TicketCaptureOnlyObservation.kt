@@ -3,12 +3,12 @@ package lv.jolkins.pixelorchestrator.app.ticket
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeoutOrNull
 
-/** One protected display source; these requested samples never grant public control readiness. */
+/** Native completion freshness is decoder-proved; the newest frame still expires here. No public readiness. */
 internal class TicketCaptureOnlyObservation(
   private val generation: Long,
   private val nowMillis: () -> Long,
   private val allowed: () -> Boolean,
-  private val capture: suspend () -> TicketVisualActionObservation?
+  private val capture: suspend () -> Pair<TicketVisualActionObservation, TicketVisualActionObservation>?
 ) {
   private var lastProbe = 0L
   private var lastCaptureUs = 0L
@@ -31,29 +31,34 @@ internal class TicketCaptureOnlyObservation(
     var waitingForCapture = false
     try {
       val result = withTimeoutOrNull(timeoutMillis) {
-        val consensus = TicketVisualObservationConsensus()
         while (allowed()) {
           attempts++
           waitingForCapture = true
-          val sample = capture().also { waitingForCapture = false }
+          val pair = capture().also { waitingForCapture = false }
             ?: run { failure = "capture_missing"; return@withTimeoutOrNull null }
-          samples++
-          failure = when {
-            !allowed() -> "authority_changed"
-            sample.captureGeneration != generation -> "source_changed"
-            sample.probeId <= lastProbe || sample.captureStartUs <= lastCaptureUs -> "capture_replayed"
-            !ticketVisualObservationIsFreshForDispatch(sample, nowMillis(), 3_000L) -> "capture_stale"
-            else -> ""
+          samples += 2
+          for (sample in listOf(pair.first, pair.second)) {
+            failure = when {
+              !allowed() -> "authority_changed"
+              sample.captureGeneration != generation -> "source_changed"
+              sample.probeId <= lastProbe || sample.captureStartUs <= lastCaptureUs -> "capture_replayed"
+              else -> ""
+            }
+            if (failure.isNotBlank()) return@withTimeoutOrNull null
+            lastProbe = sample.probeId
+            lastCaptureUs = sample.captureStartUs
           }
-          if (failure.isNotBlank()) return@withTimeoutOrNull null
-          lastProbe = sample.probeId
-          lastCaptureUs = sample.captureStartUs
-          consensus.offer(sample, allowUnknown = true)?.let {
+          if (!ticketVisualObservationIsFreshForDispatch(pair.second, nowMillis(), 3_000L)) {
+            failure = "capture_stale"
+            return@withTimeoutOrNull null
+          }
+          val consensus = TicketVisualObservationConsensus()
+          consensus.offer(pair.first, allowUnknown = true)
+          consensus.offer(pair.second, allowUnknown = true)?.let {
             failure = if (it.state == TicketVisualPhoneState.UNKNOWN) "screen_unknown" else ""
             return@withTimeoutOrNull it
           }
-          failure = if (sample.state == TicketVisualPhoneState.UNKNOWN) "screen_unknown"
-            else if (samples == 1) "capture_unpaired" else "capture_disagreed"
+          failure = if (pair.second.state == TicketVisualPhoneState.UNKNOWN) "screen_unknown" else "capture_disagreed"
           delay(100L)
         }
         failure = "authority_changed"
@@ -61,7 +66,6 @@ internal class TicketCaptureOnlyObservation(
       }
       if (waitingForCapture && failure != "screen_unknown") failure = when (samples) {
         0 -> "capture_timeout"
-        1 -> "capture_unpaired"
         else -> "capture_disagreed"
       }
       return result
