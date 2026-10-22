@@ -147,10 +147,18 @@ class Handler(http.server.BaseHTTPRequestHandler):
         state = load()
         time.sleep(state.get('http_delay', 0))
         upstream = self.server.server_port == 12096
+        if upstream:
+            state['subscription_requests'] = state.get('subscription_requests',0)+1
+            unavailable = state.get('subscription_start_failures',0)
+            if unavailable: state['subscription_start_failures'] = unavailable-1
+            save(state)
+            if unavailable or state.get('subscription_unavailable'):
+                self.close_connection = True
+                return
         canonical = f'/{CAP}/raw/{IDENTITY}'
         allowed = self.command == 'GET' and self.path in ('/sub/'+IDENTITY, '/'+CAP+'.dat', canonical)
         if state.get('query_allowed') and '?' in self.path: allowed = True
-        status = 200 if allowed else 404
+        status = state.get('subscription_status',200) if upstream and allowed else 200 if allowed else 404
         body = b'fixture-subscription\x00binary\xff' if allowed else b''
         if state.get('public_body_changed') and not upstream and allowed: body += b'changed'
         self.send_response(status)
@@ -216,6 +224,7 @@ def reset(source, canonical=True):
     write('/etc/nginx/sites-available/tiny-vless-clearnet-sub.conf',f'listen 127.0.0.1:18081 default_server;\n# {CAP} {IDENTITY}\n')
     p=Path('/etc/nginx/sites-enabled/tiny-vless-clearnet-sub.conf');p.parent.mkdir(parents=True);p.symlink_to('/etc/nginx/sites-available/tiny-vless-clearnet-sub.conf')
     SECRET.chmod(0o700) if SECRET.exists() else None
+    (SECRET/'cert').chmod(0o700) if (SECRET/'cert').exists() else None
 
 
 def invoke(command,source,action='validate',*args):
@@ -305,7 +314,7 @@ def traced_stage(command, source, tick):
         os.dup2(out_write,1);os.dup2(err_write,2)
         os.close(out_write);os.close(err_write)
         trace(0,0);os.kill(os.getpid(),signal.SIGSTOP)
-        os.execvp(command[0],[*command,'adopt','--source-dir',str(source)])
+        os.execvp(command[0],[*command,'deploy','--source-dir',str(source),'--defer-rollback'])
     os.close(out_write);os.close(err_write)
     _,status=os.waitpid(pid,0);assert os.WIFSTOPPED(status)
     trace(0x4200,pid,0,1|8)  # syscall-stop flag and only this process's cloned threads
@@ -394,14 +403,74 @@ def stage_timer_case(command,source,old_source,policy,failure=False):
     assert observed and all(code==0 and not mutations for _,code,mutations in observed),observed
     assert result[4]==0,('executable_published_with_open_writer',result[4])
     if failure:
-        assert removed and result[0]==1 and not POLICY.exists(),result
+        assert removed and result[0]==1 and not POLICY.exists() and not PENDING.exists(),result
         for origin,destination,_ in FILES:
             assert Path(destination).read_bytes()==(old_source/origin).read_bytes()
         assert observed[-1][0]==POLICY.name
     else:
         assert result[0]==0 and POLICY.read_bytes()==policy.read_bytes(),result
         assert observed[0][0]==POLICY.name
+        assert invoke(command,source,'commit')[0]==0 and not PENDING.exists()
     return len(observed)
+
+
+def adoption_boundary_case(command, source, old_source, policy):
+    for action in ('rate-limit','abuse-blocks'):
+        write(source/'host'/('tiny-vless-'+action),f'#!/bin/sh\nexec /usr/local/libexec/tiny-vless-host-policy {action} "$@"\n',0o755)
+    write(source.parents[2]/'generated/native/tiny-vless-host-policy',policy.read_bytes(),0o755)
+    reset(old_source)
+    state=load();state['units']['nginx.service']={'enabled':True,'active':True};save(state)
+    write(POLICY,policy.read_bytes()+b'previous-policy',0o755)
+    paths=[Path(dest) for _,dest,_ in FILES]+[POLICY]
+    def snapshot():
+        return {str(path):(path.read_bytes(),path.stat().st_mode,path.stat().st_uid,path.stat().st_gid) if path.exists() else None for path in paths}
+    previous=snapshot(); previous_rows=rows(); previous_state=load()
+    adoption_identity={str(p):(p.stat().st_ino,p.stat().st_mtime_ns) for p in paths}
+    backups_before=list(Path('/srv/example.invalid/tiny-vless').rglob('*'))
+    result=invoke(command,source,'adopt')
+    assert result[0]==0 and snapshot()==previous and EVENTS.read_text()=='' and load()==previous_state, ('canonical adoption changed prior configuration',result)
+    assert adoption_identity=={str(p):(p.stat().st_ino,p.stat().st_mtime_ns) for p in paths} and backups_before==list(Path('/srv/example.invalid/tiny-vless').rglob('*'))
+    set_state(compose_failure=True)
+    result=invoke(command,source,'deploy','--defer-rollback')
+    assert result==(1,'','tiny_vless_deploy=false error=command_failed\n'),result
+    assert len(json.loads(PENDING.read_text())['files'])==9
+    assert invoke(command,source,'abort')[0]==0
+    assert snapshot()==previous and rows()==previous_rows and load()['image_reference']==previous_state['image_reference'] and load()['units']==previous_state['units']
+    def private_snapshot():
+        root=Path('/etc/example.invalid')
+        return {str(p):(p.lstat().st_mode,p.lstat().st_uid,p.lstat().st_gid,p.read_bytes() if p.is_file() else None)
+            for p in [root,*root.rglob('*')] if p.exists()}
+    for partial in (False,True):
+        reset(source,canonical=False)
+        if partial:
+            write(ENV,''.join(f'{k}={v}\n' for k,v in ENV_VALUES.items()),0o600)
+        previous=snapshot(); previous_rows=rows(); state=load(); private_before=private_snapshot()
+        result=invoke(command,source,'adopt')
+        assert result==(1,'','tiny_vless_adopt=false error=canonical_migration_required_use_retained_release_adopt\n'),result
+        assert snapshot()==previous and rows()==previous_rows and load()==state and EVENTS.read_text()=='' and private_snapshot()==private_before
+    for change in [lambda:os.chown(ENV,1001,0),lambda:os.chown(ENV,0,1001),
+            lambda:os.chown(SECRET/'cert/fixture.pem',1001,0),lambda:SECRET.chmod(0o750)]:
+        reset(source);change();private_before=private_snapshot();state=load()
+        result=invoke(command,source,'adopt')
+        assert result==(1,'','tiny_vless_adopt=false error=canonical_migration_required_use_retained_release_adopt\n'),result
+        assert private_snapshot()==private_before and load()==state and EVENTS.read_text()==''
+    return 7
+
+
+def readiness_case(command, source):
+    check_case('delayed subscription start',command,source,lambda:set_state(subscription_start_failures=2),action='deploy',arguments=())
+    assert load()['subscription_requests']>=4
+    assert invoke(command,source,'commit')[0]==0
+    for changes,error,requests in [
+        ({'subscription_unavailable':True},'subscription_http_unavailable',None),
+        ({'subscription_status':503},'subscription_upstream_invalid',1),
+        ({'cookie_header':True},'subscription_headers_invalid',None),
+    ]:
+        check_case('subscription readiness denial',command,source,lambda:set_state(**changes),action='deploy',arguments=('--defer-rollback',),error=error)
+        assert PENDING.is_file()
+        if requests is not None: assert load()['subscription_requests']==requests
+        assert invoke(command,source,'abort')[0]==0 and not PENDING.exists() and load()['image_id']=='sha256:'+'1'*64
+    return 4
 
 
 def main():
@@ -409,7 +478,9 @@ def main():
     native, policy, baseline, original = map(Path,sys.argv[1:5])
     only_pending=sys.argv[5:]==['--case','pending-encoding']
     only_stage=sys.argv[5:]==['--case','stage-timer']
-    assert not sys.argv[5:] or only_pending or only_stage, 'unknown fixture selection'
+    only_adoption=sys.argv[5:]==['--case','adoption-boundary']
+    only_readiness=sys.argv[5:]==['--case','readiness']
+    assert not sys.argv[5:] or only_pending or only_stage or only_adoption or only_readiness, 'unknown fixture selection'
     bin_dir=Path('/fixture-bin');bin_dir.mkdir(exist_ok=True)
     for program in ('docker','systemctl','ss','nginx','iptables','tc','ip','tailscale'):
         p=bin_dir/program;p.unlink(missing_ok=True);p.symlink_to(Path(__file__).resolve())
@@ -433,6 +504,14 @@ def main():
         server=http.server.ThreadingHTTPServer(('127.0.0.1',port),Handler);threading.Thread(target=server.serve_forever,daemon=True).start();servers.append(server)
     old=['python3',str(baseline)]; new=[str(native)]
     comparisons=0
+    if only_readiness:
+        count=readiness_case(new,sources[1])
+        print(f'readiness_journeys={count} all_passed=true transient_get_retried=true permanent_invalid_responses_denied=true')
+        return
+    if only_adoption:
+        count=adoption_boundary_case(new,sources[1],sources[0],policy)
+        print(f'adoption_boundary_journeys={count} all_passed=true complete_prior_configuration_restored=true partial_migration_zero_effects=true')
+        return
     if only_stage:
         source=sources[1]
         for action in ('rate-limit','abuse-blocks'):write(source/'host'/('tiny-vless-'+action),f'#!/bin/sh\nexec /usr/local/libexec/tiny-vless-host-policy {action} "$@"\n',0o755)
@@ -513,12 +592,13 @@ def main():
         assert not Path(str(DB)+'-wal').exists() and not Path(str(DB)+'-shm').exists()
         assert not PENDING.exists() and load()['running']
         comparisons+=1
-        check_case('adopt',command,source,action='adopt',arguments=(),canonical=False)
-        first=rows()
-        assert invoke(command,source,'adopt')[0]==0 and rows()==first
-        assert ENV.is_file() and ENV.stat().st_mode&0o777==0o600
-        assert Path('/opt/tiny-vless/cert').is_symlink()
-        comparisons+=1
+        if command==old:
+            check_case('retained migration',command,source,action='adopt',arguments=(),canonical=False)
+            first=rows()
+            assert invoke(command,source,'adopt')[0]==0 and rows()==first
+            assert ENV.is_file() and ENV.stat().st_mode&0o777==0o600
+            assert Path('/opt/tiny-vless/cert').is_symlink()
+            comparisons+=1
         # Deferred rollback record is compatible with the other manager.
         check_case('cross manager deferred',command,source,lambda:set_state(compose_failure=True),action='deploy',arguments=('--defer-rollback',),error='command_failed')
         other=new if command==old else old
@@ -526,8 +606,8 @@ def main():
         comparisons+=1
     for command,source in ((old,sources[0]),(new,sources[1])):
         pending_encoding_case(command,source);comparisons+=1
-    # Adoption rollback restores original files, links and secret ownership.
-    for command, source in ((old,sources[0]),(new,sources[1])):
+    # The retained migration owner restores original files, links and secrets.
+    for command, source in ((old,sources[0]),):
         reset(source,canonical=False)
         previous=b'previous-compose-not-recreated\n'
         write('/opt/tiny-vless/docker-compose.yml',previous,0o644)
@@ -590,10 +670,13 @@ def main():
     assert Path('/usr/local/sbin/tiny-vless-rate-limit').read_bytes()==(original/'host/tiny-vless-rate-limit').read_bytes()
     assert Path('/usr/local/sbin/tiny-vless-abuse-blocks').read_bytes()==(original/'host/tiny-vless-abuse-blocks').read_bytes()
     comparisons+=1
-    check_case('native policy full adoption',new,source,action='adopt',arguments=(),canonical=False)
+    check_case('native policy full deployment',new,source,action='deploy',arguments=())
     assert POLICY.read_bytes()==policy.read_bytes() and POLICY.stat().st_mode&0o777==0o755
     assert invoke(new,source,'validate','--level','full')[0]==0
+    assert invoke(new,source,'commit')[0]==0
     comparisons+=1
+    comparisons+=adoption_boundary_case(new,source,sources[0],policy)
+    comparisons+=readiness_case(new,source)
     for failure in (False,True):
         stage_timer_case(new,source,sources[0],policy,failure=failure);comparisons+=1
     # Real flock prevents a second process from touching the platform boundary.

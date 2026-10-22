@@ -99,6 +99,18 @@ back to a legacy vendor image, run the targeted `tiny_vless` security deployment
 again before a new-source unscoped deployment; an early read-only check rejects
 that case before host changes and prints the repair command.
 
+New native image releases require the canonical environment, secrets and legacy
+links to exist already. Their `adopt` action only checks that state and preserves
+all current managed files until `deploy` captures its rollback snapshot. First
+or partial migrations stop before configuration changes; run the retained
+release's admitted `adopt` owner first. That migration remains separate until it
+can share the deployment transaction.
+
+After recreation, deployment waits briefly for the private subscription GET to
+become available. It retries only connection, timeout, empty-reply and receive
+failures, then runs every existing status, body, header and concealment check.
+Invalid responses and permanent failures still stop deployment and use rollback.
+
 ## Host integrations
 
 A clean target needs Docker with the Compose plugin, Python 3, SQLite tooling,

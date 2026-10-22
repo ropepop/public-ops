@@ -7,6 +7,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"time"
 )
 
 func curlString(value string) string {
@@ -39,7 +40,15 @@ func httpProbe(address string, port uint16, path, method string) response {
 		_ = cmd.Wait()
 		panic(failure("subscription_http_probe_failed"))
 	}
-	require(cmd.Wait() == nil, "subscription_http_probe_failed")
+	if err := cmd.Wait(); err != nil {
+		if exit, ok := err.(*exec.ExitError); ok {
+			switch exit.ExitCode() {
+			case 7, 28, 52, 56:
+				panic(failure("subscription_http_unavailable"))
+			}
+		}
+		panic(failure("subscription_http_probe_failed"))
+	}
 	raw := buffer.Bytes()
 	split := bytes.LastIndexByte(raw, '\n')
 	require(split >= 0, "subscription_http_probe_failed")
@@ -72,6 +81,24 @@ func httpProbe(address string, port uint16, path, method string) response {
 	}
 	return response{uint16(status), headers, append([]byte(nil), payload...)}
 }
+func waitSubscription() {
+	route, id := subscriptionRoute()
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		code := attempt(func() {
+			r := httpProbe("127.0.0.1", 12096, route+id, "GET")
+			require(r.status == 200 && len(r.body) > 0, "subscription_upstream_invalid")
+		})
+		if code == "" {
+			return
+		}
+		if code != "subscription_http_unavailable" || !time.Now().Before(deadline) {
+			panic(failure(code))
+		}
+		time.Sleep(250 * time.Millisecond)
+	}
+}
+
 func validateResponse(address string, port uint16) {
 	route, id := subscriptionRoute()
 	cap := strings.TrimSpace(text(capability))

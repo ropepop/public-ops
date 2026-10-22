@@ -227,61 +227,13 @@ func actionError(code, fallback string) string {
 func adopt(source string) {
 	requireRoot()
 	validateSource(source)
-	checked(os.MkdirAll(secrets, 0777))
-	owner(secrets, 0, 0, true)
-	mode(secrets, 0700)
-	checked(os.MkdirAll(filepath.Dir(envPath), 0777))
-	var created []string
-	var swaps []swap
-	var saved []savedFile
-	states := captureUnits()
-	code := attempt(func() {
-		for _, link := range links {
-			made := false
-			if link[1] == certPath {
-				made = copyCert(link[0], link[1])
-			} else {
-				made = copySecret(link[0], link[1])
-			}
-			if made {
-				created = append(created, link[1])
-			}
-		}
-		for _, link := range links {
-			swaps = append(swaps, beginSwap(link[0], link[1]))
-		}
-		backupDatabase()
-		var changed map[string]bool
-		saved, changed = stage(source)
-		refreshNginx(changed[nginxLimits])
-		activatePolicies()
+	// shortcut: native image releases require canonical migration by the retained owner until migration joins the deployment transaction.
+	ready := attempt(func() {
 		canonicalReady()
 		require(linksValid(), "compatibility_links_invalid")
-		for i := range swaps {
-			swaps[i].commit()
-		}
 	})
-	if code != "" {
-		restoration := attempt(func() {
-			restoreManaged(saved)
-			for i := len(swaps) - 1; i >= 0; i-- {
-				swaps[i].rollback()
-			}
-			for i := len(created) - 1; i >= 0; i-- {
-				remove(created[i])
-			}
-			restoreUnits(states)
-			for _, s := range saved {
-				if s.Path == nginxLimits {
-					restoreNginx()
-					break
-				}
-			}
-		})
-		require(restoration == "", "adopt_rollback_failed")
-		panic(failure(actionError(code, "adopt_failed")))
-	}
-	printLine("tiny_vless_adopted=true\ncanonical_items_created=%d\ncompatibility_links_ready=true\ndatabase_backup_created=true\ncontainer_recreated=false\nmanaged_file_count=%d\nfirewall_unit_enabled=true\nrate_limit_timer_enabled=true", len(created), len(managedFiles(source)))
+	require(ready == "", "canonical_migration_required_use_retained_release_adopt")
+	printLine("tiny_vless_adopted=true\ncanonical_items_created=0\ncompatibility_links_ready=true\ncontainer_recreated=false\nalready_canonical=true")
 }
 func deploy(source string, requested uint16, deferRollback bool) {
 	requireRoot()
@@ -316,6 +268,7 @@ func deploy(source string, requested uint16, deferRollback bool) {
 		recreate("")
 		waitRunning("")
 		activatePolicies()
+		waitSubscription()
 		validateComponent(source, "standard", requested)
 		require(semanticFingerprint(backup) == before, "profile_state_changed")
 	})

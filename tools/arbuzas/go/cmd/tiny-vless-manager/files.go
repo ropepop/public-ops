@@ -13,10 +13,6 @@ func isSymlink(path string) bool {
 	info, err := os.Lstat(path)
 	return err == nil && info.Mode()&os.ModeSymlink != 0
 }
-func isFile(path string) bool {
-	info, err := os.Stat(path)
-	return err == nil && info.Mode().IsRegular()
-}
 func isDir(path string) bool { info, err := os.Stat(path); return err == nil && info.IsDir() }
 func metadata(path string) *syscall.Stat_t {
 	info, err := os.Stat(path)
@@ -155,33 +151,30 @@ func certificateManifest(path string) map[string][]byte {
 	}
 	return values
 }
-func hardenTree(path string) {
-	owner(path, 0, 0, true)
-	mode(path, 0700)
-	entries, err := os.ReadDir(path)
-	checked(err)
-	for _, entry := range entries {
-		p := filepath.Join(path, entry.Name())
-		info, err := os.Lstat(p)
-		checked(err)
-		if info.IsDir() {
-			hardenTree(p)
-		} else if info.Mode().IsRegular() {
-			owner(p, 0, 0, true)
-			mode(p, 0600)
-		}
-	}
-}
 func canonicalReady() {
+	safe := func(path string, mode uint32) bool {
+		info := metadata(path)
+		return info.Uid == 0 && info.Gid == 0 && uint32(info.Mode)&07777 == mode
+	}
+	require(!isSymlink(secrets) && isDir(secrets) && safe(secrets, 0700), "canonical_secret_directory_invalid")
 	loadEnv()
-	require(uint32(metadata(envPath).Mode)&07777 == 0600, "canonical_environment_mode_invalid")
+	require(safe(envPath, 0600), "canonical_environment_mode_invalid")
 	for _, path := range []string{capability, legacyID} {
 		require(regular(path) && len(read(path)) > 0, "canonical_secret_missing")
-		require(uint32(metadata(path).Mode)&07777 == 0600, "canonical_secret_mode_invalid")
+		require(safe(path, 0600), "canonical_secret_mode_invalid")
 	}
-	for relative := range certificateManifest(certPath) {
-		require(uint32(metadata(filepath.Join(certPath, relative)).Mode)&07777 == 0600, "canonical_certificate_mode_invalid")
-	}
+	require(!isSymlink(certPath), "canonical_certificate_mode_invalid")
+	certificateManifest(certPath)
+	checked(filepath.WalkDir(certPath, func(path string, entry os.DirEntry, err error) error {
+		checked(err)
+		require(entry.Type()&os.ModeSymlink == 0, "certificate_tree_contains_symlink")
+		mode := uint32(0600)
+		if entry.IsDir() {
+			mode = 0700
+		}
+		require(safe(path, mode), "canonical_certificate_mode_invalid")
+		return nil
+	}))
 }
 func linksValid() bool {
 	for _, link := range links {
@@ -195,89 +188,4 @@ func linksValid() bool {
 		}
 	}
 	return true
-}
-func copySecret(source, dest string) bool {
-	require(isFile(source), "legacy_secret_missing")
-	raw := read(source)
-	require(len(raw) > 0, "legacy_secret_empty")
-	require(!isSymlink(dest), "canonical_secret_is_symlink")
-	if exists(dest) {
-		require(isFile(dest) && bytes.Equal(read(dest), raw), "canonical_secret_conflict")
-		owner(dest, 0, 0, true)
-		mode(dest, 0600)
-		return false
-	}
-	atomic(dest, raw, 0600, 0, 0)
-	return true
-}
-func copyCert(source, dest string) bool {
-	manifest := certificateManifest(source)
-	require(!isSymlink(dest), "canonical_certificate_is_symlink")
-	if exists(dest) {
-		other := certificateManifest(dest)
-		require(len(other) == len(manifest), "canonical_certificate_conflict")
-		for name, raw := range manifest {
-			require(bytes.Equal(other[name], raw), "canonical_certificate_conflict")
-		}
-		hardenTree(dest)
-		return false
-	}
-	staging := filepath.Join(filepath.Dir(dest), ".cert."+randomHex(16))
-	checked(os.Mkdir(staging, 0777))
-	defer func() {
-		if exists(staging) {
-			_ = removeDirectory(staging)
-		}
-	}()
-	for _, relative := range sortedKeys(manifest) {
-		atomic(filepath.Join(staging, relative), manifest[relative], 0600, 0, 0)
-	}
-	hardenTree(staging)
-	checked(os.Rename(staging, dest))
-	return true
-}
-
-type swap struct {
-	path, backup string
-	changed      bool
-}
-
-func beginSwap(path, target string) swap {
-	checked(os.MkdirAll(filepath.Dir(path), 0777))
-	if isSymlink(path) {
-		a, ea := canonical(path)
-		b, eb := canonical(target)
-		if ea == nil && eb == nil && a == b {
-			return swap{path: path}
-		}
-	}
-	s := swap{path: path, changed: true}
-	if exists(path) {
-		s.backup = filepath.Join(filepath.Dir(path), "."+filepath.Base(path)+".arbuzas-pre-adopt-"+randomHex(16))
-		checked(os.Rename(path, s.backup))
-	}
-	code := attempt(func() { checked(os.Symlink(target, path)); owner(path, 0, 0, false) })
-	if code != "" {
-		_ = attempt(func() { remove(path) })
-		if s.backup != "" {
-			_ = os.Rename(s.backup, path)
-		}
-		panic(failure(code))
-	}
-	return s
-}
-func (s swap) rollback() {
-	if !s.changed {
-		return
-	}
-	remove(s.path)
-	if s.backup != "" {
-		checked(os.Rename(s.backup, s.path))
-	}
-}
-func (s *swap) commit() {
-	if s.backup != "" {
-		remove(s.backup)
-	}
-	s.backup = ""
 }
