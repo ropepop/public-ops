@@ -56,6 +56,7 @@ Key roles:
 - `RuntimeInstaller` syncs bundled runtime assets and installs component releases.
 - `SupervisorEngine` starts, stops, restarts, and health-checks runtime components.
 - Manual restart starts only after a successful stop. A failed stop saves the existing failed/degraded state and reaches the caller as a failure; an old healthy listener cannot mask it. Cancellation propagates without a normal failure receipt.
+- Readiness starts acquire the same runtime mutation lock as deployment before writing configuration or starting a component, and retain it through health confirmation. They defer while another mutation owns the runtime; deployment cannot interrupt a readiness start. Standard Ticket redeployment requires healthy Ticket module evidence, alongside the existing cross-component policy.
 - `RuntimeHealthChecker` synthesizes component health from runtime probes.
 - `runtime_cleanup` is a scheduled/manual job component. It runs through the Android cleanup action, uses the runtime mutation lock, and reports health from cleanup reports.
 - `StackStore` persists app-private config and state.

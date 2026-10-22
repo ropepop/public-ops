@@ -51,7 +51,9 @@ class OrchestratorFacadeRedeployPolicyTest {
   @Test
   fun redeployWaitsForMaintenanceThenExecutesOnce() = runTest {
     for (component in listOf("ticket_screen", "ssh")) {
-      val harness = buildHarness(testConfig(4, 1, 0), listOf(health()), manifestComponent = component)
+      val harness = buildHarness(testConfig(4, 1, 0),
+        listOf(health(moduleHealth = mapOf("ticket_screen" to ModuleHealthState(healthy = true)))),
+        manifestComponent = component)
       val entered = CompletableDeferred<Unit>()
       val release = CompletableDeferred<Unit>()
       harness.runtimeInstaller.beforeMutation = { entered.complete(Unit); release.await() }
@@ -146,6 +148,89 @@ class OrchestratorFacadeRedeployPolicyTest {
         redeploy.cancelAndJoin()
       }
     }
+  }
+
+  @Test
+  fun readinessStartCannotRewriteOrStartTicketWhileRedeployOwnsItsStop() = runTest {
+    val healthy = health(moduleHealth = mapOf("ticket_screen" to ModuleHealthState(healthy = true)))
+    val harness = buildHarness(testConfig(1, 1, 0), listOf(healthy))
+    val entered = CompletableDeferred<Unit>()
+    val release = CompletableDeferred<Unit>()
+    harness.runtimeInstaller.beforeMutation = { entered.complete(Unit); release.await() }
+    val redeploy = async { harness.facade.redeployComponent("ticket_screen") }
+    entered.await()
+    try {
+      val configSaves = harness.store.configSaves
+      val scripts = harness.rootExecutor.scripts.size
+      val readiness = harness.facade.startComponent("ticket_screen")
+      assertFalse(readiness.success)
+      assertEquals(configSaves, harness.store.configSaves)
+      assertEquals(scripts, harness.rootExecutor.scripts.size)
+      assertTrue(harness.supervisor.startCalls.isEmpty())
+      assertTrue(harness.rootExecutor.mutationLockHeld)
+      release.complete(Unit)
+      assertTrue(redeploy.await().success)
+      assertFalse(harness.rootExecutor.mutationLockHeld)
+    } finally {
+      release.complete(Unit)
+      redeploy.cancelAndJoin()
+    }
+  }
+
+  @Test
+  fun redeployCannotStopOrSyncTicketWhileReadinessOwnsItsStart() = runTest {
+    val healthy = health(moduleHealth = mapOf("ticket_screen" to ModuleHealthState(healthy = true)))
+    val harness = buildHarness(testConfig(1, 1, 0), listOf(healthy))
+    val entered = CompletableDeferred<Unit>()
+    val release = CompletableDeferred<Unit>()
+    harness.supervisor.beforeStart = { entered.complete(Unit); release.await() }
+    val readiness = async { harness.facade.startComponent("ticket_screen") }
+    entered.await()
+    try {
+      val configSaves = harness.store.configSaves
+      val scripts = harness.rootExecutor.scripts.size
+      val redeploy = harness.facade.redeployComponent("ticket_screen")
+      assertFalse(redeploy.success)
+      assertEquals(configSaves, harness.store.configSaves)
+      assertEquals(scripts, harness.rootExecutor.scripts.size)
+      assertTrue(harness.runtimeInstaller.syncedComponents.isEmpty())
+      assertTrue(harness.supervisor.restartCalls.isEmpty())
+      assertTrue(harness.rootExecutor.mutationLockHeld)
+      release.complete(Unit)
+      assertTrue(readiness.await().success)
+      assertFalse(harness.rootExecutor.mutationLockHeld)
+    } finally {
+      release.complete(Unit)
+      readiness.cancelAndJoin()
+    }
+  }
+
+  @Test
+  fun cancelledReadinessStartReleasesOnlyItsRuntimeOwnership() = runTest {
+    val healthy = health(moduleHealth = mapOf("ticket_screen" to ModuleHealthState(healthy = true)))
+    val harness = buildHarness(testConfig(1, 1, 0), listOf(healthy))
+    val entered = CompletableDeferred<Unit>()
+    val release = CompletableDeferred<Unit>()
+    harness.supervisor.beforeStart = { entered.complete(Unit); release.await() }
+    val readiness = async { harness.facade.startComponent("ticket_screen") }
+    entered.await()
+    assertTrue(harness.rootExecutor.mutationLockHeld)
+    readiness.cancelAndJoin()
+    assertTrue(readiness.isCancelled)
+    assertFalse(harness.rootExecutor.mutationLockHeld)
+    assertTrue(harness.supervisor.startCalls.isEmpty())
+    assertTrue(harness.facade.redeployComponent("ticket_screen").success)
+    assertFalse(harness.rootExecutor.mutationLockHeld)
+  }
+
+  @Test
+  fun standardTicketRedeployCannotPassWithHealthyNeighborsButFailedTicket() = runBlocking {
+    val unhealthy = health(moduleHealth = mapOf("ticket_screen" to ModuleHealthState(healthy = false, status = "degraded")))
+    val harness = buildHarness(testConfig(1, 1, 0), listOf(unhealthy))
+    val result = harness.facade.redeployComponent("ticket_screen")
+    assertFalse(result.success)
+    assertTrue(result.message.contains("[post_deploy_failed]"))
+    assertEquals(listOf("ticket_screen"), harness.supervisor.restartCalls)
   }
 
   @Test
@@ -337,9 +422,10 @@ class OrchestratorFacadeRedeployPolicyTest {
 
   @Test
   fun standardTicketRedeployKeepsTheFullCrossComponentHealthPolicy() = runBlocking {
+    val healthy = health(moduleHealth = mapOf("ticket_screen" to ModuleHealthState(healthy = true)))
     val harness = buildHarness(
       config = testConfig(healthWaitSeconds = 4, healthRetrySeconds = 1, neighborGraceSeconds = 0),
-      healthSnapshots = listOf(health(), health())
+      healthSnapshots = listOf(healthy, healthy)
     )
 
     val result = harness.facade.redeployComponent("ticket_screen")
@@ -709,6 +795,7 @@ class OrchestratorFacadeRedeployPolicyTest {
     val startCalls = mutableListOf<String>()
     var startAllCalls = 0
     var restartFailure: IllegalStateException? = null
+    var beforeStart: (suspend () -> Unit)? = null
 
     override suspend fun startAll() { startAllCalls++ }
     override suspend fun resumeSupervision() = Unit
@@ -716,6 +803,7 @@ class OrchestratorFacadeRedeployPolicyTest {
     override suspend fun stopAll() = Unit
 
     override suspend fun startComponent(component: String) {
+      beforeStart?.invoke()
       startCalls += component
     }
 

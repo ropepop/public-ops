@@ -67,11 +67,12 @@ class TicketNativePolicyInstrumentedTest {
     assertTrue(retained.terminal);assertTrue(retained.ok)
     assertEquals("complete",retained.phase)
     assertFalse(retainedTicketVisualTerminalSnapshot(journal.copy(terminalView="unknown"),request,1L,1L)!!.ok)
-    val observation = TicketVisualActionObservation(1L,TicketVisualPhoneState.UNACTIVATED_DETAIL,"synthetic",atMillis=1000L,captureStartUs=1000000L)
+    val observation = TicketVisualActionObservation(1L,TicketVisualPhoneState.UNACTIVATED_DETAIL,"synthetic",atMillis=1000L,captureStartUs=1000000L,captureGeneration=7L)
     val consensus = TicketVisualObservationConsensus()
     assertNull(consensus.offer(observation))
     assertNull(consensus.offer(observation))
-    assertEquals(observation.copy(probeId=2L),consensus.offer(observation.copy(probeId=2L)))
+    val next = observation.copy(probeId=2L,captureStartUs=1001000L)
+    assertEquals(next,consensus.offer(next))
     assertFalse(ticketVisualObservationIsFreshForDispatch(observation,4001L,3000L))
   }
 

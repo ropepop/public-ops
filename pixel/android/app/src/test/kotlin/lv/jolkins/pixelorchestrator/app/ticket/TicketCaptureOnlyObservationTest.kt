@@ -5,6 +5,27 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class TicketCaptureOnlyObservationTest {
+  @Test fun sharedConsensusRequiresDistinctAdvancingCapturesInsideOneSource() {
+    val before = TicketVisualActionObservation(2L, TicketVisualPhoneState.VIVI_HOME,
+      captureGeneration = 7L, atMillis = 10_000L, captureStartUs = 10_000_000L)
+    val after = before.copy(probeId = 3L, atMillis = 10_001L, captureStartUs = 10_001_000L)
+    for (invalid in listOf(after.copy(captureGeneration = 8L),
+        after.copy(captureStartUs = before.captureStartUs),
+        after.copy(captureStartUs = before.captureStartUs - 1L),
+        after.copy(probeId = before.probeId), after.copy(probeId = 1L), after.copy(probeId = 0L),
+        after.copy(captureGeneration = 0L))) {
+      val consensus = TicketVisualObservationConsensus()
+      assertNull(consensus.offer(before))
+      assertNull(consensus.offer(invalid))
+    }
+    val consensus = TicketVisualObservationConsensus()
+    assertNull(consensus.offer(before))
+    val replacement = after.copy(captureGeneration = 8L)
+    assertNull(consensus.offer(replacement))
+    val next = replacement.copy(probeId = 4L, captureStartUs = 10_002_000L)
+    assertEquals(next, consensus.offer(next))
+  }
+
   @Test fun requestedConsensusRejectsReplayedStaleAndChangedSourceOrAuthority() = runBlocking {
     for (fault in listOf("none", "probe", "time", "stale", "generation", "authority", "missing")) {
       var now = 10_000L

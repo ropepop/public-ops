@@ -699,7 +699,9 @@ internal class TicketVisualObservationConsensus {
   ): TicketVisualActionObservation? {
     if (current.state == TicketVisualPhoneState.UNKNOWN && !allowUnknown) return null
     val prior = previous
-    val agrees = prior != null && prior.probeId != current.probeId &&
+    val agrees = prior != null && prior.probeId > 0L && current.probeId > prior.probeId &&
+      prior.captureGeneration > 0L && current.captureGeneration == prior.captureGeneration &&
+      prior.captureStartUs > 0L && current.captureStartUs > prior.captureStartUs &&
       ticketVisualObservationsAgree(prior, current)
     if (!agrees) {
       previous = current

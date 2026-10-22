@@ -259,16 +259,29 @@ class OrchestratorFacade(
       return runCleanup(trigger = CleanupTrigger.MANUAL, dryRun = false)
     }
     requireRootAccess(operation = "start_component:$normalized")?.let { return it }
-    if (normalized == CPU_FREQUENCY_COMPONENT) {
-      cpuFrequencyController?.setEnabled(true)
+    if (!tryAcquireMutationLock(owner = "start:$normalized")) {
+      return FacadeOperationResult(false, "Start is blocked because another runtime mutation is active")
     }
-    val config = loadExternalConfig()
-    stackStore.saveConfig(config)
-    if (componentSupportsRuntimeInputs(normalized)) {
-      writeTargetRuntimeInputs(config, normalized)
+    var result = FacadeOperationResult(false, "Start interrupted")
+    try {
+      if (normalized == CPU_FREQUENCY_COMPONENT) {
+        cpuFrequencyController?.setEnabled(true)
+      }
+      val config = loadExternalConfig()
+      stackStore.saveConfig(config)
+      if (componentSupportsRuntimeInputs(normalized)) {
+        writeTargetRuntimeInputs(config, normalized)
+      }
+      supervisor.startComponent(normalized)
+      result = waitForMutatedComponentHealth(action = "start_component", component = normalized)
+    } finally {
+      withContext(kotlinx.coroutines.NonCancellable) {
+        if (!releaseMutationLock()) {
+          result = result.copy(success = false, message = "${result.message}; mutation lock release failed")
+        }
+      }
     }
-    supervisor.startComponent(normalized)
-    return waitForMutatedComponentHealth(action = "start_component", component = normalized)
+    return result
   }
 
   suspend fun stopComponent(component: String): FacadeOperationResult {
@@ -1540,7 +1553,7 @@ class OrchestratorFacade(
         releaseInstallComponent = null,
         runtimeAction = "restart_component",
         runtimeActionComponent = "ticket_screen",
-        healthGateComponents = emptyList(),
+        healthGateComponents = listOf("ticket_screen"),
         targetComponents = setOf("ticket_screen")
       )
       "remote" -> RedeploySpec(
