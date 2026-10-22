@@ -52,6 +52,7 @@ internal suspend fun refreshCurrentTicket(
   var before = initial
   fun nowMillis() = System.nanoTime() / 1_000_000L
   var pendingTarget: TicketViviNavigationTarget? = null
+  var provisionalUnused = false
   val dispatched = mutableSetOf<TicketViviNavigationKind>()
   // Home -> Tickets -> Time tickets -> exact detail: at most three navigation taps.
   repeat(4) { step ->
@@ -74,7 +75,8 @@ internal suspend fun refreshCurrentTicket(
     }
     val current = observation ?: return failed("ticket_action_visual_transition_unproved")
     if (ticketViviReauthRestoredTarget(original, current) &&
-      current.detailCardAnchor == initial.detailCardAnchor
+      current.detailCardAnchor == initial.detailCardAnchor &&
+      (!provisionalUnused || ticketVisualDiscoveryDetailAnchor(current) == initial.detailCardAnchor)
     ) return TicketIdleRefreshResult("ticket_action_current_ticket_refreshed", current, true)
     if (current.state in setOf(TicketVisualPhoneState.ACTIVATED_DETAIL,
         TicketVisualPhoneState.UNACTIVATED_DETAIL)) {
@@ -82,8 +84,12 @@ internal suspend fun refreshCurrentTicket(
     }
     val target = if (current.state == TicketVisualPhoneState.TICKET_LIST) {
       val card = ticketIdleRefreshCard(initial, current)
-        ?: return failed("ticket_action_visual_target_ambiguous")
-      if (original.state == TicketVisualPhoneState.ACTIVATED_DETAIL) {
+      if (card == null) {
+        val bounds = current.discoveryBounds.takeIf { original.state == TicketVisualPhoneState.UNACTIVATED_DETAIL }
+          ?: return failed("ticket_action_visual_target_ambiguous")
+        provisionalUnused = true
+        TicketViviNavigationTarget(TicketViviNavigationKind.UNUSED_DETAIL, bounds, initial.detailCardAnchor)
+      } else if (original.state == TicketVisualPhoneState.ACTIVATED_DETAIL) {
         TicketViviNavigationTarget(TicketViviNavigationKind.ACTIVATED_DETAIL,
           requireNotNull(card.activatedDetailBounds), card.anchor)
       } else TicketViviNavigationTarget(TicketViviNavigationKind.UNUSED_DETAIL,

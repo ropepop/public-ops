@@ -71,6 +71,49 @@ class TicketIdleRefreshTest {
     assertEquals("ticket_action_idle_refresh_cancelled", result.reason)
   }
 
+  @Test fun exactUnusedRefreshMayProbeOneOpenerButNeverSubstituteItsDetail() = runBlocking {
+    val today = java.time.LocalDate.now(java.time.ZoneId.of("Europe/Riga")).toEpochDay()
+    val before = detail().copy(detailValidityCurrent = true, detailValidityDay = today)
+    val candidateList = list().copy(discoveryBounds = unused)
+    val exact = before.copy(probeId = 3)
+    val endings = listOf(exact, exact.copy(currentAnchor = "d_" + "b".repeat(28)),
+      exact.copy(detailCardAnchor = "other"), exact.copy(state = TicketVisualPhoneState.ACTIVATED_DETAIL, sliderBounds = null),
+      exact.copy(detailValidityCurrent = null), exact.copy(detailValidityCurrent = false),
+      exact.copy(detailValidityDay = today - 1), exact.copy(detailValidityDay = today + 1))
+    for ((index, ending) in endings.withIndex()) {
+      val observations = ArrayDeque(listOf(candidateList, ending))
+      val taps = mutableListOf<TicketVisualProbeBounds>()
+      var restarts = 0
+      var prepared = false
+      val result = refreshCurrentTicket(before, false, { true }, { restarts++; true },
+        dispatch = { _, bounds, expected ->
+          assertTrue(prepared)
+          assertEquals(before.detailCardAnchor, expected)
+          taps += bounds
+          true
+        }, observe = { observations.removeFirstOrNull() },
+        prepare = { observed, _, expected ->
+          if (observed.state == TicketVisualPhoneState.TICKET_LIST) {
+            assertEquals(before.detailCardAnchor, expected)
+            prepared = true
+          }
+          true
+        })
+      assertEquals(result.reason, index == 0, result.ok)
+      assertEquals(1, restarts)
+      assertEquals(listOf(unused), taps)
+    }
+    for (initial in listOf(before.copy(state = TicketVisualPhoneState.ACTIVATED_DETAIL, sliderBounds = null), before)) {
+      val result = refreshCurrentTicket(initial, false, { true }, { true },
+        { _, _, _ -> fail("Unproved opener must not dispatch"); false },
+        { if (initial.state == TicketVisualPhoneState.ACTIVATED_DETAIL) candidateList else list() })
+      assertFalse(result.ok)
+    }
+    assertFalse(refreshCurrentTicket(before, true, { error("Retained dispatch cannot restart") },
+      { error("Retained dispatch cannot restart") }, { _, _, _ -> error("Retained dispatch cannot replay") },
+      { error("Retained dispatch cannot observe a replacement") }).ok)
+  }
+
   @Test fun viewerReturnAfterRestartStillFinishesButTouchProtectionCanStopReopen() = runBlocking {
     for (physicalTouch in listOf(false, true)) {
       var viewerPresent = false
