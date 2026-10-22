@@ -138,6 +138,9 @@ Its setup also prepares Go. This file-package producer needs no local Docker
 daemon; the server receives completed files and retains its pinned Node runtime.
 Mac and cloud runtime changes retain the existing [spending protection](../../workloads/tuvuma/README.md#spending-protection)
 and per-operation `TUVUMA_ACCOUNT_ENERGY_CAP_VERIFIED=40000` attestation after provider verification.
+When upgrading the shared Node pin, select `ticket_remote_spacetime_sidecar`,
+`ticket_remote`, `ticket_remote_tunnel`, `tuvuma` and `tuvuma_tunnel` together;
+the two Node packages and their consumers must pass the same release admission.
 
 Local image builds require Docker, Buildx and an accessible Unix-socket engine for
 Linux amd64. A Ticket-only Go release can build without Docker when its public
@@ -455,9 +458,11 @@ Tuvumā always builds a fresh local application and complete manifest. It omits
 only dependencies whose exact rows and pinned runtime match a verified retained
 receipt; otherwise it sends the full package. Receiver checks still cover every
 declared file, including reused dependencies.
-Missing or changed inputs take the normal local build path; invalid retained
-artifacts stop deployment. Component admission and private configuration use
-their existing Go owners; Bash retains deployment sequencing.
+Missing or changed inputs take the normal local build path; a different retained
+Tuvumā runtime sends fresh dependencies. Malformed retained metadata stops
+deployment even on a cache miss. Matching candidates must pass complete byte
+and runtime checks before reuse; invalid matching artifacts stop deployment.
+Component admission and private configuration use their existing Go owners; Bash retains deployment sequencing.
 
 Temporary operator staging uploads its fresh validator once. That verified copy
 also checks the following tools archive, which omits the duplicate validator.

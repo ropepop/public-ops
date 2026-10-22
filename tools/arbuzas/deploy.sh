@@ -4950,14 +4950,7 @@ prepare_component_artifact_reuse() {
     [[ \"\${retained_id}\" =~ ^[A-Za-z0-9._-]+$ && \"\${retained_id}\" != . && \"\${retained_id}\" != .. ]] || exit 1
     application=\"\${retained}/generated/artifacts/${component}\"
     [[ -e \"\${application}\" || -L \"\${application}\" ]] || exit 0
-    '${DEPLOYMENT_VALIDATE_REMOTE_TOOL}' artifact-component-check '${component}' \"\${application}\" || exit \$?
-    original=\$(python3 - \"\${application}/manifest.json\" '${ARBUZAS_RELEASE_SOURCE_SHA256}' '${inputs}' <<'PY'
-import json, sys
-manifest = json.load(open(sys.argv[1]))
-matches = manifest.get('inputs') == sys.argv[3] if sys.argv[3] else manifest['source'] == sys.argv[2]
-if matches: print(manifest['release'] + '\\t' + manifest['source'])
-PY
-    ) || exit \$?
+    original=\$('${DEPLOYMENT_VALIDATE_REMOTE_TOOL}' artifact-component-reuse '${component}' \"\${application}\" '${ARBUZAS_RELEASE_SOURCE_SHA256}' '${inputs}') || exit \$?
     [[ -n \"\${original}\" ]] || exit 0
     IFS=\$'\\t' read -r original original_source <<< \"\${original}\"
     '${DEPLOYMENT_VALIDATE_REMOTE_TOOL}' artifact-component-check '${component}' \"\${application}\" \"\${original}\" \"\${original_source}\" ${inputs:+$(shell_quote "${inputs}")} || exit \$?
