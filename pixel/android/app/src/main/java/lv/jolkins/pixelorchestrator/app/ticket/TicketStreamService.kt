@@ -4581,7 +4581,7 @@ class TicketStreamService : Service() {
     if (finalized != true) {
       recordTicketEvent("recovery_background_finalization_unproved")
     } else if (result == null) {
-      recordTicketEvent("recovery_background_$failure")
+      recordTicketEvent("recovery_background_$failure", observer.failureDetail())
     } else recordTicketEvent("recovery_background_${result?.reason}")
     return ticketMonitoringAfterRecovery(initial, result, finalized == true, SystemClock.elapsedRealtime())
   }

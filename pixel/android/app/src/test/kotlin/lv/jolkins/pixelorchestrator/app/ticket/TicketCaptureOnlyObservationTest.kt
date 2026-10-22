@@ -7,6 +7,32 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class TicketCaptureOnlyObservationTest {
+  @OptIn(ExperimentalCoroutinesApi::class)
+  @Test fun initialBudgetDistinguishesOneUnpairedCaptureFromActualDisagreement() = runTest {
+    for (fault in listOf("slow_pair", "different", "no_capture")) {
+      val started = testScheduler.currentTime
+      fun now() = 10_000L + testScheduler.currentTime - started
+      var requests = 0
+      val observer = TicketCaptureOnlyObservation(7L, ::now, { true }) {
+        requests++
+        delay(when { fault == "slow_pair" -> 3_100L
+          fault == "no_capture" || requests > 2 -> 6_000L
+          else -> 10L })
+        TicketVisualActionObservation(requests.toLong(),
+          if (fault == "different" && requests == 2) TicketVisualPhoneState.TICKET_LIST else TicketVisualPhoneState.VIVI_HOME,
+          captureGeneration = 7L, atMillis = now(), captureStartUs = now() * 1_000L)
+      }
+      assertNull(observer.stable(5_000L))
+      assertEquals(5_000L, testScheduler.currentTime - started)
+      assertEquals(when (fault) { "slow_pair" -> "capture_unpaired"; "no_capture" -> "capture_timeout"
+        else -> "capture_disagreed" }, observer.failure)
+      assertEquals(mapOf("count" to requests.toString(), "private_samples" to when (fault) {
+        "slow_pair" -> "1"; "no_capture" -> "0"; else -> "2" },
+        "elapsed_ms" to "5000", "timeout_ms" to "5000"),
+        TicketTracePrivacy.allowlistedFields(observer.failureDetail()))
+    }
+  }
+
   @Test fun sharedConsensusRequiresDistinctAdvancingCapturesInsideOneSource() {
     val before = TicketVisualActionObservation(2L, TicketVisualPhoneState.VIVI_HOME,
       captureGeneration = 7L, atMillis = 10_000L, captureStartUs = 10_000_000L)
