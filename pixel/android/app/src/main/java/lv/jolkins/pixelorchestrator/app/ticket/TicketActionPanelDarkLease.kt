@@ -541,14 +541,11 @@ internal class TicketActionPanelDarkLease(
     // safety window instead of starting a second full tail after proof has completed.
     val convergenceStartedAtMillis =
       lastMutationMayHaveDispatchedAtUptimeMillis ?: releaseStartedAtMillis
-    val elapsedMillis = (releaseStartedAtMillis - convergenceStartedAtMillis).coerceAtLeast(0L)
-    var remainingMillis = (PANEL_DARK_FINAL_CONVERGENCE_MILLIS - elapsedMillis)
-      .coerceAtLeast(0L)
-    while (remainingMillis > 0L) {
+    val convergenceDeadlineMillis = convergenceStartedAtMillis + PANEL_DARK_FINAL_CONVERGENCE_MILLIS
+    while (uptimeClock() < convergenceDeadlineMillis) {
       if (!beforeMutationAllowed()) return false
-      val stepMillis = minOf(PHYSICAL_TOUCH_POLL_MILLIS, remainingMillis)
-      delay(stepMillis)
-      remainingMillis -= stepMillis
+      val remainingMillis = (convergenceDeadlineMillis - uptimeClock()).coerceAtLeast(0L)
+      delay(minOf(PHYSICAL_TOUCH_POLL_MILLIS, remainingMillis))
     }
     if (!beforeMutationAllowed()) return false
     if (snapshot().protectionMode != "dark") return false

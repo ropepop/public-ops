@@ -24,6 +24,31 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class TicketActionPanelDarkLeaseTest {
+  @Test fun successfulSafetyVerificationCountsTowardTheFullConvergenceWindow() = runTest {
+    var verificationTime = 0L
+    var releaseStarted = false
+    val verifier = ZeroRootExecutor {
+      if (releaseStarted && verificationTime == 0L) verificationTime = 600L
+    }
+    fun now() = testScheduler.currentTime + verificationTime + 1_000L
+    val lease = TicketActionPanelDarkLease(
+      actionId = "absolute-convergence", scope = backgroundScope,
+      clampRootExecutor = SuccessfulLaunchRootExecutor(), verifyRootExecutor = verifier,
+      physicalTouchState = { readyNoTouch(now()) }, onSnapshotChanged = {}, ownerProcessId = 4321,
+      uptimeClock = ::now)
+    assertTrue(lease.acquire())
+    lease.markMutationMayHaveDispatched()
+    val mutationAt = now()
+    releaseStarted = true
+    val released = lease.releaseAfterFinalConvergence("complete")
+    assertEquals(600L, verificationTime)
+    assertTrue(released.toString(), released.safe)
+    assertTrue(released.freshDarkProven)
+    assertEquals(2_500L, now() - mutationAt)
+    assertTrue(released.snapshot.lastZeroConfirmedAtUptimeMillis >= mutationAt + 2_500L)
+    assertEquals(1, verifier.stopCalls)
+  }
+
   @Test fun initialPictureProofIsRecheckedAfterTheLastSuspendedPanelVerification() = runTest {
     for (changedFocus in listOf(false, true)) {
       var window = TicketPhysicalVisibleWindow(90_000L, 1L)
