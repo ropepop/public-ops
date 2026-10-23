@@ -244,6 +244,7 @@ Production currently depends on one example.invalid host and one physical Pixel.
 - The Ticket Cloudflare tunnel runs as the owner of its read-only credential file, with a read-only root filesystem, all Linux capabilities dropped, no privilege escalation, and a 64-process ceiling. The production cloudflared image is pinned by digest. If credential ownership changes, update `ARBUZAS_TICKET_TUNNEL_UID` and `ARBUZAS_TICKET_TUNNEL_GID` together after a mirror pull and ownership check.
 - Authenticated browser sockets are capped at four per browser session, eight per member identity, and 64 across the service. Closed sockets immediately release their capacity.
 - The existing private sidecar event stream supplies complete membership and control-code delivery snapshots on connection and change. Member admission is fenced against concurrent revocation; a committed HTTP removal closes its streams before the response snapshot is refreshed. Missing authority, invalid events or fifteen seconds without a complete event/heartbeat closes member streams until a fresh snapshot arrives. Guest trial access keeps its existing independent owner. Private grants never enter browser configuration, cold-restart state, reports or logs.
+- Browser stream admission requests a fresh membership-only private snapshot, retaining the same authentication timeout and revocation fences. It never replaces or refreshes the full page snapshot cache; older sidecars returning a full snapshot remain compatible.
 
 ## Required Production Configuration
 

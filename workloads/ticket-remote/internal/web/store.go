@@ -142,6 +142,13 @@ func (s *Store) Snapshot(ctx context.Context) (Snapshot, error) {
 	}
 	return Snapshot(row), nil
 }
+func (s *Store) MembershipSnapshot(ctx context.Context) (Snapshot, error) {
+	value, err := s.Get(ctx, "/snapshot", url.Values{"ticketId": {s.ticket}, "projection": {"membership"}})
+	if err != nil {
+		return nil, err
+	}
+	return Snapshot(object(value)), nil
+}
 func (s *Store) request(ctx context.Context, method, path string, query url.Values, body []byte) (any, error) {
 	if len(body) > requestMax {
 		return nil, localError("Spacetime sidecar request exceeded 65536 bytes")

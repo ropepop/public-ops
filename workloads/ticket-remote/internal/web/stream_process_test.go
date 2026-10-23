@@ -185,6 +185,9 @@ func (f *processFixture) sidecar(w http.ResponseWriter, r *http.Request) {
 			case <-time.After(time.Duration(delay) * time.Millisecond):
 			}
 		}
+		if r.URL.Query().Get("projection") == "membership" {
+			snapshot = map[string]any{"members": snapshot["members"]}
+		}
 		reply(200, snapshot)
 	case "/internal/v1/reducers/remove-member":
 		f.mu.Lock()

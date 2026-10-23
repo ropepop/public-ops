@@ -75,6 +75,10 @@ func decodeCurrentJSON(raw []byte, target any) error {
 	if err := finiteNumbers(value); err != nil {
 		return err
 	}
+	if target, ok := target.(*any); ok && target != nil && *target == nil {
+		*target = value
+		return nil
+	}
 	decoder = json.NewDecoder(bytes.NewReader(raw))
 	decoder.UseNumber()
 	return decoder.Decode(target)

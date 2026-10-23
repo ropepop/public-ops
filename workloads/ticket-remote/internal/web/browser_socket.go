@@ -66,7 +66,7 @@ func (a *App) upgrade(w http.ResponseWriter, req *requestContext) {
 	generation := a.authority.generation
 	a.authorityMu.Unlock()
 	membershipStarted := time.Now()
-	m, denied := a.member(req, memberOptions{requireFresh: true})
+	m, denied := a.member(req, memberOptions{requireFresh: true, membershipOnly: true})
 	membershipMillis := min(max(time.Since(membershipStarted).Milliseconds(), 0), 120000)
 	email, session := "", ""
 	var trial *TrialMeter

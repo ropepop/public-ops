@@ -148,7 +148,7 @@ func (a *App) freshSnapshot(ctx context.Context) (Snapshot, error) {
 	return s, nil
 }
 
-type memberOptions struct{ cachedFirst, requireFresh, writeSession bool }
+type memberOptions struct{ cachedFirst, requireFresh, writeSession, membershipOnly bool }
 type Member struct {
 	identity  auth.Identity
 	sessionID string
@@ -173,7 +173,12 @@ func (a *App) member(req *requestContext, opts memberOptions) (*Member, *Respons
 	}
 	ctx, cancel := context.WithTimeout(req.r.Context(), 1200*time.Millisecond)
 	defer cancel()
-	s, err := a.freshSnapshot(ctx)
+	var s Snapshot
+	if opts.membershipOnly {
+		s, err = a.store.MembershipSnapshot(ctx)
+	} else {
+		s, err = a.freshSnapshot(ctx)
+	}
 	fresh := true
 	if err != nil {
 		a.logError("ticket_state_lookup_failed", session, err.Error(), nil)
