@@ -714,6 +714,42 @@ installed_apk_matches_local() {
   [[ "${remote_hash}" == "${local_hash}" ]]
 }
 
+installed_apk_compilation_filter() {
+  local status=""
+  status="$(pixel_transport_root_exec cmd package art dump "${PKG}")" || return 2
+  ART_COMPILE_STATUS="${status}" python3 - "${device_apk_path}" <<'PY_ART_STATUS'
+import os, re, sys
+lines = os.environ["ART_COMPILE_STATUS"].splitlines()
+if not lines or lines[0].strip() != "[lv.jolkins.pixelorchestrator]":
+    sys.exit(2)
+path = None
+filters = []
+for line in lines[1:]:
+    value = line.strip()
+    if value.startswith("path: "):
+        path = value[6:]
+    elif value.startswith("arm64:") and path == sys.argv[1]:
+        match = re.fullmatch(r"arm64: \[status=([a-z-]+)\] \[reason=[^]\n]+\] \[primary-abi\]", value)
+        if match:
+            filters.append(match.group(1))
+if len(filters) != 1 or filters[0] not in {"speed", "speed-profile", "verify", "quicken", "run-from-apk", "extract"}:
+    sys.exit(2)
+print(filters[0])
+PY_ART_STATUS
+}
+
+installed_apk_is_debuggable() {
+  local state=""
+  state="$(pixel_transport_root_exec dumpsys package "${PKG}")" || return 1
+  APK_PACKAGE_STATE="${state}" python3 - <<'PY_APK_FLAGS'
+import os, re, sys
+text = os.environ["APK_PACKAGE_STATE"]
+packages = re.findall(r"^\s*Package \[([^]]+)\] \(", text, re.M)
+flags = re.findall(r"^\s*(?:pkgFlags|flags)=\[([^]\n]*)\]", text, re.M)
+sys.exit(0 if packages == ["lv.jolkins.pixelorchestrator"] and len(flags) == 1 and "DEBUGGABLE" in flags[0].split() else 1)
+PY_APK_FLAGS
+}
+
 install_started_ms="$(now_ms)"
 if device_apk_path="$(installed_apk_path)"; then
   :
@@ -756,7 +792,15 @@ else
       bash "${PIXEL_ROOT}/tools/verify_apk_signer.sh" "${APK_PATH}"
       SELECTED_APK_SIGNED=1
     fi
-    echo "Skipping APK install (installed APK matches local artifact)"
+    if (( INSTALL_APK == 1 )); then
+      compilation_filter="$(installed_apk_compilation_filter)" || { echo "Installed APK compilation status is unproved" >&2; exit 1; }
+      if [[ "${compilation_filter}" != speed ]]; then
+        install_reason="optimization_required"
+      fi
+    fi
+    if [[ -z "${install_reason}" ]]; then
+      echo "Skipping APK install (installed APK matches local artifact)"
+    fi
   else
     install_reason="artifact_changed"
   fi
@@ -767,7 +811,7 @@ if [[ -n "${install_reason}" ]]; then
   bash "${PIXEL_ROOT}/tools/verify_apk_signer.sh" "${APK_PATH}"
   SELECTED_APK_SIGNED=1
   echo "Installing orchestrator APK (reason=${install_reason})"
-  "${adb_cmd[@]}" install -r "${APK_PATH}"
+  pixel_transport_install_apk "${APK_PATH}" --dexopt-compiler-filter speed
   APK_INSTALLED_THIS_RUN=1
   package_query_exit=0
   device_apk_path="$(installed_apk_path)" || package_query_exit=$?
@@ -786,6 +830,24 @@ if [[ -n "${install_reason}" ]]; then
   }
 fi
 record_phase_timing install_apk "${install_started_ms}"
+
+if (( DRY_RUN == 0 )) && [[ "${ACTION}" != health && "${ACTION}" != health_component ]]; then
+  if (( SELECTED_APK_SIGNED == 0 )); then
+    bash "${PIXEL_ROOT}/tools/verify_apk_signer.sh" "${APK_PATH}"
+    SELECTED_APK_SIGNED=1
+  fi
+  installed_apk_matches_local "${device_apk_path}" || { echo "Compilation proof requires verified installed APK bytes" >&2; exit 1; }
+  compilation_filter="$(installed_apk_compilation_filter)" || { echo "Installed APK compilation status is unproved" >&2; exit 1; }
+  installed_apk_matches_local "${device_apk_path}" || { echo "Installed APK changed during compilation proof" >&2; exit 1; }
+  if [[ "${compilation_filter}" == speed ]]; then
+    echo "Installed APK primary ARM64 code is compiled with speed"
+  elif [[ "${PROFILE}" == fast ]] && installed_apk_is_debuggable; then
+    echo "UNOPTIMIZED_LEGACY: signed debuggable APK restored; compilation filter=${compilation_filter} (no performance acceptance)"
+  else
+    echo "Installed APK primary ARM64 compilation filter is ${compilation_filter}, not speed; use --install-apk to request one optimized installation" >&2
+    exit 1
+  fi
+fi
 
 # Keep app alive under battery optimizations whitelist when possible.
 whitelist_started_ms="$(now_ms)"

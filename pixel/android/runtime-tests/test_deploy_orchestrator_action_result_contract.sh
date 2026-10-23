@@ -222,6 +222,21 @@ case "${cmd}" in
       shell_cmd="$(cat)"
     fi
     case "${shell_cmd}" in
+      *'"cmd" "package" "art" "dump" "lv.jolkins.pixelorchestrator"'*)
+        printf 'art-status\n' >> "${state_dir}/commands"
+        if [[ "${FAKE_ART_DUMP_EXIT:-0}" != 0 ]]; then exit "${FAKE_ART_DUMP_EXIT}"; fi
+        if [[ -n "${FAKE_ART_DUMP_OVERRIDE+x}" ]]; then
+          printf '%s\n' "${FAKE_ART_DUMP_OVERRIDE}"
+        else
+          filter="${FAKE_COMPILATION_FILTER:-speed}"
+          if [[ -f "${state_dir}/apk-installed" ]]; then filter="${FAKE_POST_COMPILATION_FILTER:-${filter}}"; fi
+          printf '[lv.jolkins.pixelorchestrator]\n  path: /data/app/base.apk\n    arm64: [status=%s] [reason=install] [primary-abi]\n' "${filter}"
+        fi
+        ;;
+      *'"dumpsys" "package" "lv.jolkins.pixelorchestrator"'*)
+        printf 'package-flags\n' >> "${state_dir}/commands"
+        printf '  Package [lv.jolkins.pixelorchestrator] (fixture):\n    flags=[ HAS_CODE %s ]\n' "${FAKE_PACKAGE_DEBUGGABLE:-}"
+        ;;
       "id -u"|*"id -u"*)
         printf '0\n'
         ;;
@@ -453,7 +468,7 @@ for action in health health_component; do
     guard_exit=$?
     set -e
     if (( guard_exit != expected_exit )) ||
-      rg -q '^(signer$|install |dispatch$)' "${TMP_ROOT}/state/commands" ||
+      rg -q '^(signer$|install |dispatch$|art-status$|package-flags$)' "${TMP_ROOT}/state/commands" ||
       rg -Fq 'synthetic-private-pm-error' "${guard_log}"; then
       echo "FAIL: ${action} ${observation} lost package status or reached installation/dispatch" >&2
       exit 1
@@ -481,7 +496,7 @@ for action in health health_component; do
     artifact_exit=$?
     set -e
     if (( artifact_exit != 1 )) ||
-      rg -q '^(signer$|install |apk-hash$)' "${TMP_ROOT}/state/commands" ||
+      rg -q '^(signer$|install |apk-hash$|art-status$|package-flags$)' "${TMP_ROOT}/state/commands" ||
       [[ "$(rg -c '^dispatch$' "${TMP_ROOT}/state/commands")" != 1 ]]; then
       echo "FAIL: ${action} inspected/installed a differing or unverifiable APK instead of only dispatching health" >&2
       exit 1
@@ -496,7 +511,7 @@ for action in health health_component; do
   set -e
   build_count="$(rg -c '^build$' "${TMP_ROOT}/state/commands" || true)"
   if (( built_exit != 1 )) || [[ -n "${build_count}" ]] || \
-    rg -q '^(signer$|install |apk-hash$)' "${TMP_ROOT}/state/commands" || \
+    rg -q '^(signer$|install |apk-hash$|art-status$|package-flags$)' "${TMP_ROOT}/state/commands" || \
     [[ "$(rg -c '^dispatch$' "${TMP_ROOT}/state/commands")" != 1 ]]; then
     echo "FAIL: ${action} built, hashed, or installed instead of only dispatching health" >&2
     cat "${TMP_ROOT}/state/commands" >&2
@@ -512,7 +527,7 @@ for action in health health_component; do
   health_no_apk_rc=$?
   set -e
   mv "${TMP_ROOT}/hidden-debug.apk" "${TEST_ROOT}/android/app/build/outputs/apk/debug/app-debug.apk"
-  if [[ "${health_no_apk_rc}" == 0 ]] || rg -q '^(build$|signer$|install |apk-hash$)' "${TMP_ROOT}/state/commands" || \
+  if [[ "${health_no_apk_rc}" == 0 ]] || rg -q '^(build$|signer$|install |apk-hash$|art-status$|package-flags$)' "${TMP_ROOT}/state/commands" || \
     [[ "$(rg -c '^dispatch$' "${TMP_ROOT}/state/commands")" != 1 ]]; then
     echo "FAIL: ${action} without a local APK built, hashed, or installed" >&2
     cat "${TMP_ROOT}/state/commands" >&2
@@ -547,8 +562,8 @@ for observation in present absent failed failed-path malformed; do
   fi
   case "${observation}" in
     present)
-      if rg -q '^(signer$|install )' "${TMP_ROOT}/state/commands"; then
-        echo "FAIL: matching installed bytes were installed again" >&2
+      if rg -q '^install ' "${TMP_ROOT}/state/commands" || [[ "$(rg -c '^signer$' "${TMP_ROOT}/state/commands")" != 1 ]]; then
+        echo "FAIL: matching installed bytes were reinstalled or lacked pinned signer proof" >&2
         cat "${TMP_ROOT}/state/commands" >&2
         exit 1
       fi
@@ -914,6 +929,10 @@ if [[ "$(rg -c '^install -r ' "${TMP_ROOT}/state/commands")" != 1 ]] || [[ "$(rg
   cat "${TMP_ROOT}/state/commands" >&2
   exit 1
 fi
+if ! rg -Fq 'install -r --dexopt-compiler-filter speed ' "${TMP_ROOT}/state/commands"; then
+  echo "FAIL: replacement did not request native installation compilation" >&2
+  exit 1
+fi
 
 : > "${TMP_ROOT}/state/commands"
 rm -f "${TMP_ROOT}/state/apk-installed"
@@ -1183,3 +1202,67 @@ for sig, expected in ((signal.SIGINT, 130), (signal.SIGTERM, 143)):
 PY
 
 echo "PASS: selected APK install is observed once and cleaned up with the original status"
+
+# A successful native install is not proof that ART produced usable compiled code.
+for art_case in speed verify wrong-path wrong-abi wrong-package duplicate-abi unknown legacy-fast legacy-standard fast-nondebug repair repair-failed repair-current status-failed; do
+  : > "${TMP_ROOT}/state/commands"
+  rm -f "${TMP_ROOT}/state/apk-installed"
+  filter=speed; post_filter=speed; debug_flag=''; art_dump_exit=0; profile=standard; expected_rc=0; expected_installs=0
+  extra_args=(); extra_env=()
+  case "${art_case}" in
+    verify) filter=verify; post_filter=verify; expected_rc=1 ;;
+    wrong-path) extra_env+=(FAKE_ART_DUMP_OVERRIDE=$'[lv.jolkins.pixelorchestrator]\n  path: /data/app/another.apk\n    arm64: [status=speed] [reason=install] [primary-abi]'); expected_rc=1 ;;
+    wrong-abi) extra_env+=(FAKE_ART_DUMP_OVERRIDE=$'[lv.jolkins.pixelorchestrator]\n  path: /data/app/base.apk\n    arm: [status=speed] [reason=install] [primary-abi]'); expected_rc=1 ;;
+    wrong-package) extra_env+=(FAKE_ART_DUMP_OVERRIDE=$'[another.package]\n  path: /data/app/base.apk\n    arm64: [status=speed] [reason=install] [primary-abi]'); expected_rc=1 ;;
+    duplicate-abi) extra_env+=(FAKE_ART_DUMP_OVERRIDE=$'[lv.jolkins.pixelorchestrator]\n  path: /data/app/base.apk\n    arm64: [status=speed] [reason=install] [primary-abi]\n    arm64: [status=speed] [reason=install] [primary-abi]'); expected_rc=1 ;;
+    unknown) filter=unknown; post_filter=unknown; expected_rc=1 ;;
+    legacy-fast) filter=run-from-apk; post_filter=run-from-apk; debug_flag=DEBUGGABLE; profile=fast ;;
+    legacy-standard) filter=run-from-apk; post_filter=run-from-apk; debug_flag=DEBUGGABLE; expected_rc=1 ;;
+    fast-nondebug) filter=run-from-apk; post_filter=run-from-apk; profile=fast; expected_rc=1 ;;
+    repair) filter=verify; extra_args+=(--install-apk); expected_installs=1 ;;
+    repair-failed) filter=verify; post_filter=verify; extra_args+=(--install-apk); expected_installs=1; expected_rc=1 ;;
+    repair-current) extra_args+=(--install-apk) ;;
+    status-failed) art_dump_exit=9; expected_rc=1 ;;
+  esac
+  art_log="${TMP_ROOT}/art-${art_case}.log"
+  set +e
+  FAKE_COMPILATION_FILTER="${filter}" FAKE_POST_COMPILATION_FILTER="${post_filter}" \
+    FAKE_PACKAGE_DEBUGGABLE="${debug_flag}" FAKE_ART_DUMP_EXIT="${art_dump_exit}" \
+    FAKE_APK_HASH="${selected_hash}" FAKE_ACTION_RESULT_MODE=success \
+    FAKE_DISPATCH_OUTPUT='Starting service: owned acceptance witness' \
+    run_script env ${extra_env[@]+"${extra_env[@]}"} "${TEST_ROOT}/tools/deploy_orchestrator_apk.sh" \
+      --device fake-device --skip-build --profile "${profile}" --apk "${selected_apk}" \
+      --action redeploy_component --component ssh --component-release-dir "${TEST_ROOT}/release" \
+      ${extra_args[@]+"${extra_args[@]}"} > "${art_log}" 2>&1
+  art_rc=$?
+  set -e
+  if [[ "${art_rc}" != "${expected_rc}" ]]; then
+    echo "FAIL: ART ${art_case}: expected ${expected_rc}, got ${art_rc}" >&2
+    cat "${art_log}" >&2
+    exit 1
+  fi
+  install_count="$(rg -c '^install ' "${TMP_ROOT}/state/commands" || true)"
+  if [[ "${install_count:-0}" != "${expected_installs}" ]]; then
+    echo "FAIL: ART ${art_case} did not use at most its one admitted install" >&2
+    cat "${TMP_ROOT}/state/commands" >&2
+    exit 1
+  fi
+  if [[ "${expected_rc}" != 0 ]]; then
+    if rg -q '^dispatch$' "${TMP_ROOT}/state/commands"; then
+      echo "FAIL: ART ${art_case} dispatched without effective compiled-code proof" >&2
+      exit 1
+    fi
+  else
+    python3 - "${TMP_ROOT}/state/commands" <<'PY_ART_ORDER'
+import pathlib, sys
+commands = pathlib.Path(sys.argv[1]).read_text().splitlines()
+assert commands.count("dispatch") == 1
+assert commands.index("art-status") < commands.index("dispatch")
+PY_ART_ORDER
+  fi
+  if [[ "${art_case}" == legacy-fast ]] && ! rg -Fq 'UNOPTIMIZED_LEGACY' "${art_log}"; then
+    echo "FAIL: legacy rollback claimed optimization" >&2
+    exit 1
+  fi
+done
+echo "PASS: installed primary ARM64 ART status gates dispatch and one native optimization repair"

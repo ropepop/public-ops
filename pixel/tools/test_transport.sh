@@ -86,6 +86,10 @@ cat > "${FAKE_SSH}" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
 printf 'SSH_CALL %s\n' "$*" >> "${PIXEL_TEST_SSH_LOG}"
+if [[ "${PIXEL_TEST_SSH_MONITOR:-0}" == 1 && "$*" == *"cat /data/user/0/lv.jolkins.pixelorchestrator/files/stack-store/orchestrator-state-v1.json"* ]]; then
+  printf '%s\n' '{"services":{"ssh":{"status":"healthy","pid":123,"detail":"fixture-private-detail"},"vpn":{"status":"running"}}}'
+  exit 0
+fi
 if [[ "${PIXEL_TEST_SSH_DRAIN_STDIN:-0}" == 1 ]]; then cat >/dev/null; fi
 if [[ -n "${PIXEL_TEST_SSH_SLEEP:-}" ]]; then
   sleep "${PIXEL_TEST_SSH_SLEEP}" &
@@ -169,7 +173,7 @@ test_adb_transport_contract() {
   pixel_transport_root_shell "echo hi" >/dev/null
   pixel_transport_push "${local_file}" "/data/local/tmp/artifact.bin" >/dev/null
   pixel_transport_pull "/data/local/tmp/artifact.bin" "${pulled_file}" >/dev/null
-  pixel_transport_install_apk "${local_file}" >/dev/null
+  pixel_transport_install_apk "${local_file}" --dexopt-compiler-filter speed >/dev/null
 
   assert_contains "${ADB_LOG}" "-s SER123 shell su -c '/system/bin/sh -s'"
   assert_contains "${ADB_LOG}" "stdin=echo hi"
@@ -178,7 +182,7 @@ test_adb_transport_contract() {
   assert_contains "${ADB_LOG}" "mv -f"
   assert_contains "${ADB_LOG}" "pixel-transport-push-"
   assert_contains "${ADB_LOG}" "-s SER123 pull /data/local/tmp/pixel-transport-pull-"
-  assert_contains "${ADB_LOG}" "-s SER123 install -r ${local_file}"
+  assert_contains "${ADB_LOG}" "-s SER123 install -r --dexopt-compiler-filter speed ${local_file}"
 }
 
 test_ssh_transport_contract() {
@@ -196,14 +200,44 @@ test_ssh_transport_contract() {
   pixel_transport_root_shell "echo ssh" >/dev/null
   pixel_transport_push "${local_file}" "/data/local/tmp/artifact.apk" >/dev/null
   pixel_transport_pull "/data/local/tmp/artifact.apk" "${pulled_file}" >/dev/null
-  pixel_transport_install_apk "${local_file}" >/dev/null
+  pixel_transport_install_apk "${local_file}" --dexopt-compiler-filter speed >/dev/null
 
   assert_contains "${EXPECT_LOG}" "program=ssh args=-o LogLevel=ERROR"
   assert_contains "${EXPECT_LOG}" "192.0.2.1"
   assert_contains "${EXPECT_LOG}" "program=scp args=-O -o LogLevel=ERROR"
   assert_contains "${EXPECT_LOG}" "artifact.apk"
   assert_contains "${EXPECT_LOG}" "install"
+  assert_contains "${EXPECT_LOG}" 'dexopt-compiler-filter'
+  assert_contains "${EXPECT_LOG}" 'speed'
 }
+
+test_non_debuggable_monitor_read() {
+  local output="${TMP_DIR}/monitor-output"
+  PIXEL_DEVICE_SSH_PASSWORD='' PIXEL_TEST_SSH_MANAGEMENT=1 PIXEL_TEST_SSH_MONITOR=1 \
+    bash "${SCRIPT_DIR}/ssh_monitor_smoke.sh" --transport ssh --ssh-host 192.0.2.1 > "${output}"
+  assert_contains "${output}" 'ssh=healthy pid=123'
+  assert_contains "${output}" 'vpn=running'
+  if rg -Fq 'fixture-private-detail' "${output}"; then
+    fail 'monitor leaked unprojected private state'
+  fi
+}
+
+test_ssh_install_failure() (
+  PIXEL_TRANSPORT_RESOLVED=ssh
+  pixel_transport_require_device() { return 0; }
+  pixel_transport_push() { return 0; }
+  pixel_transport_root_exec() {
+    if [[ "$1" == pm ]]; then
+      [[ "$*" == 'pm install -r --dexopt-compiler-filter speed /data/local/tmp/artifact.apk' ]] || return 19
+      return 17
+    fi
+    printf 'upload-cleaned\n' >> "${SSH_LOG}"
+  }
+  local rc=0
+  pixel_transport_install_apk "${TMP_DIR}/artifact.apk" --dexopt-compiler-filter speed || rc=$?
+  [[ "${rc}" == 17 ]] || fail 'SSH installation lost the native failure status or compiler filter'
+  assert_contains "${SSH_LOG}" 'upload-cleaned'
+)
 
 test_auto_transport_selection() {
   local auto_log="${TMP_DIR}/auto.log"
@@ -461,6 +495,8 @@ quoted_command="$(pixel_transport_shell_join printf '%s' "${quoted_value}")"
 [[ "$(sh -c "${quoted_command}")" == "${quoted_value}" ]] || fail "remote shell quoting changed literal data"
 test_adb_transport_contract
 test_ssh_transport_contract
+test_non_debuggable_monitor_read
+test_ssh_install_failure
 test_auto_transport_selection
 test_transport_resolution_cache
 test_adb_commands_are_bounded

@@ -742,17 +742,21 @@ pixel_transport_pull() {
 
 pixel_transport_install_apk() {
   local apk_path="$1"
+  shift
   pixel_transport_require_device || return 1
 
   case "${PIXEL_TRANSPORT_RESOLVED}" in
     adb)
-      pixel_transport_adb_run "${PIXEL_TRANSPORT_TRANSFER_TIMEOUT_SEC}" install -r "${apk_path}" < /dev/null
+      pixel_transport_adb_run "${PIXEL_TRANSPORT_TRANSFER_TIMEOUT_SEC}" install -r "$@" "${apk_path}" < /dev/null
       ;;
     ssh)
       local remote_apk="/data/local/tmp/$(basename "${apk_path}")"
       pixel_transport_push "${apk_path}" "${remote_apk}" >/dev/null
-      pixel_transport_root_exec pm install -r "${remote_apk}"
+      local rc=0
+      PIXEL_TRANSPORT_COMMAND_TIMEOUT_SEC="${PIXEL_TRANSPORT_TRANSFER_TIMEOUT_SEC}" \
+        pixel_transport_root_exec pm install -r "$@" "${remote_apk}" || rc=$?
       pixel_transport_root_exec rm -f "${remote_apk}" >/dev/null 2>&1 || true
+      return "${rc}"
       ;;
   esac
 }

@@ -84,14 +84,14 @@ process_summary="$(
 
 state_json="$(
   pixel_transport_root_shell \
-    "run-as lv.jolkins.pixelorchestrator cat files/stack-store/orchestrator-state-v1.json"
+    "cat /data/user/0/lv.jolkins.pixelorchestrator/files/stack-store/orchestrator-state-v1.json"
 )"
 
 printf 'management_report:\n%s\n' "${management_report}"
 printf '\nlisteners:\n%s\n' "${listeners}"
 printf '\nprocesses:\n%s\n' "${process_summary}"
 printf '\nservices:\n'
-printf '%s\n' "${state_json}" | python3 - <<'PY'
+printf '%s\n' "${state_json}" | python3 -c '
 import json
 import sys
 
@@ -112,4 +112,4 @@ for key in (
     pid = entry.get("pid")
     detail = f" pid={pid}" if pid not in (None, "", 0) else ""
     print(f"{key}={status}{detail}")
-PY
+'
