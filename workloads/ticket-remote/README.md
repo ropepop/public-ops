@@ -185,6 +185,9 @@ path. A picture loses freshness at three seconds. The unavailable panel waits
 for 30 visible seconds without a valid frame receipt, excluding hidden or
 cold-paused time. Media and command connections recover independently through
 their existing bounded attempt/retry owners.
+For in-place recovery timing, the page keeps the latest distinct presented stream
+epoch, sequence and its first confirmed post-paint time; navigation startup
+measurements remain fixed.
 A live stream configuration change keeps its socket while a new clock and
 picture become fresh. This uses the existing ten-second progress deadline;
 further configuration changes cannot extend it or make the old picture fresh.
