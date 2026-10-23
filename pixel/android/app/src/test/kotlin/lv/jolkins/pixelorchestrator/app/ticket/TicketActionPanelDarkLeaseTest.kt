@@ -5,6 +5,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.advanceTimeBy
@@ -24,6 +25,74 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class TicketActionPanelDarkLeaseTest {
+  @Test fun cancelledCommandKeepsTheFullConvergenceWindowAfterItsCleanup() = runTest {
+    fun now() = testScheduler.currentTime + 1_000L
+    val verifier = ZeroRootExecutor()
+    val lease = TicketActionPanelDarkLease(
+      actionId = "cancelled-command", scope = backgroundScope,
+      clampRootExecutor = SuccessfulLaunchRootExecutor(), verifyRootExecutor = verifier,
+      physicalTouchState = { readyNoTouch(now()) }, onSnapshotChanged = {}, ownerProcessId = 4321,
+      uptimeClock = ::now)
+    assertTrue(lease.acquire())
+    val entered = CompletableDeferred<Unit>()
+    var cleanupFinishedAt: Long? = null
+    val runner = TicketPanelDarkCommandRunner({ lease }, { error("borrow owner") }, {})
+    val running = async {
+      runner.run("command") {
+        entered.complete(Unit)
+        try { awaitCancellation() } finally {
+          withContext(NonCancellable) {
+            delay(600L)
+            cleanupFinishedAt = now()
+          }
+        }
+      }
+    }
+    entered.await()
+    val cancelledAt = now()
+    running.cancel()
+    running.join()
+    assertEquals(600L, requireNotNull(cleanupFinishedAt) - cancelledAt)
+    val released = lease.releaseAfterFinalConvergence("cancelled")
+    assertTrue(released.toString(), released.safe)
+    assertEquals(2_500L, now() - requireNotNull(cleanupFinishedAt))
+    assertTrue(released.snapshot.lastZeroConfirmedAtUptimeMillis >= requireNotNull(cleanupFinishedAt) + 2_500L)
+    assertEquals(1, verifier.stopCalls)
+  }
+
+  @Test fun postCommandVerificationCannotRestartTheFullConvergenceWindow() = runTest {
+    var clockAdvance = 0L
+    var commandFinishedAt: Long? = null
+    var postCommandVerification = false
+    fun now() = testScheduler.currentTime + clockAdvance + 1_000L
+    val verifier = ZeroRootExecutor {
+      if (commandFinishedAt != null && !postCommandVerification) {
+        postCommandVerification = true
+        clockAdvance += 600L
+      }
+    }
+    val lease = TicketActionPanelDarkLease(
+      actionId = "command-convergence", scope = backgroundScope,
+      clampRootExecutor = SuccessfulLaunchRootExecutor(), verifyRootExecutor = verifier,
+      physicalTouchState = { readyNoTouch(now()) }, onSnapshotChanged = {}, ownerProcessId = 4321,
+      uptimeClock = ::now)
+    assertTrue(lease.acquire())
+    val runner = TicketPanelDarkCommandRunner({ lease }, { error("borrow owner") }, {})
+    val result = runner.run("command") {
+      // The root command completed after the last zero proof; its post-return check must refresh it.
+      clockAdvance += 2_100L
+      commandFinishedAt = now()
+      RootResult(0, "", "", "input", 0L)
+    }
+    assertTrue(result.ok)
+    assertTrue(postCommandVerification)
+    val released = lease.releaseAfterFinalConvergence("complete")
+    assertTrue(released.toString(), released.safe)
+    assertEquals(2_500L, now() - requireNotNull(commandFinishedAt))
+    assertTrue(released.snapshot.lastZeroConfirmedAtUptimeMillis >= requireNotNull(commandFinishedAt) + 2_500L)
+    assertEquals(1, verifier.stopCalls)
+  }
+
   @Test fun successfulSafetyVerificationCountsTowardTheFullConvergenceWindow() = runTest {
     var verificationTime = 0L
     var releaseStarted = false

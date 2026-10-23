@@ -23,7 +23,6 @@ internal class TicketPanelDarkCommandRunner(
     val owned = borrowed == null
     var acquired = !owned
     var finalizationSafe = !owned
-    var mutationMayHaveDispatched = false
     var result: RootResult
     try {
       if (owned) {
@@ -38,9 +37,11 @@ internal class TicketPanelDarkCommandRunner(
           val work = async {
             currentCoroutineContext().ensureActive()
             if (!beforeDispatch()) blocked() else {
-              mutationMayHaveDispatched = true
               lease.markMutationMayHaveDispatched()
-              command()
+              try { command() } finally {
+                // Command return or cancellation cleanup bounds its last possible input effect.
+                lease.markMutationMayHaveDispatched()
+              }
             }
           }
           while (!work.isCompleted) {
@@ -55,9 +56,6 @@ internal class TicketPanelDarkCommandRunner(
         }
       }
     } finally {
-      // The last effect of a multi-input script can occur immediately before it exits. Its
-      // children have now quiesced, including on cancellation; start convergence from that bound.
-      if (mutationMayHaveDispatched) lease.markMutationMayHaveDispatched()
       if (owned) {
         withContext(NonCancellable) {
           try {
