@@ -88,7 +88,7 @@ func (a *App) activeBackend() config.PhoneBackend {
 	return a.backend
 }
 func (a *App) withActiveBackend(s Snapshot) Snapshot {
-	s = cloneSnapshot(s)
+	// Callers own their snapshot; cache reads and writes already copy it.
 	b := a.activeBackend()
 	h := a.relay.Snapshot()
 	if b.ID == "" {
