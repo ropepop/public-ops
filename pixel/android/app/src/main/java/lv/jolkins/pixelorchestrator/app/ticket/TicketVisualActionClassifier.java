@@ -259,10 +259,11 @@ public final class TicketVisualActionClassifier {
       boolean hasListRegistrationGeometry = cards.stream()
         .anyMatch(card -> card.registrationBounds != null);
       EmptyTicketsDetection listTabs = detectTicketsTabs(geometryPixels, false);
+      // A registered card's separate next-journey button can match the coarse popup boxes.
+      // The undimmed list/tab chrome, rather than those body colors, owns this route.
       boolean tabChromeSafe = listTabs != null && !hasTicketDetailBase &&
         (back == null || isTimeTicketsLabelCloseAlias(pixels, back, listTabs)) &&
         !looksLikeLogin(geometryPixels) &&
-        !ordinary.equals(TicketControlCodeVisualClassifier.CONTROL_POPUP) &&
         !ordinary.equals(TicketControlCodeVisualClassifier.GENERATED);
       Bounds discovery = tabChromeSafe && registrationBands.size() == 1
         ? registrationBands.get(0) : null;

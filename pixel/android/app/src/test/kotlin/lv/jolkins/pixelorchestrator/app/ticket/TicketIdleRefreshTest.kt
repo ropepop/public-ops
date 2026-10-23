@@ -507,6 +507,50 @@ class TicketIdleRefreshTest {
       TicketVisualActionClassifier.classify(partial).wire().contains(" discovery="))
   }
 
+  @Test fun registeredJourneyListKeepsItsSeparateUnusedOpenerDespitePopupLikeCardBody() {
+    val pixels = oldTimeListPixels()
+    // Synthetic registered-status row, a lower next-journey opener, and partial old card.
+    paintProbe(pixels, 6, 59, 185, 212, -1)
+    for (x in 24 until 140 step 4) paintProbe(pixels, x, 102, x + 1, 104, 0xffc0c0c0.toInt())
+    paintProbe(pixels, 156, 124, 179, 142, 0xffffa000.toInt())
+    paintProbe(pixels, 24, 132, 116, 134, 0xff707070.toInt())
+    paintProbe(pixels, 12, 148, 180, 167, 0xffffa000.toInt())
+    paintProbe(pixels, 8, 220, 184, 228, 0xffbf4020.toInt())
+    val compact = IntArray(48 * 72) { index ->
+      pixels[(index / 48 * 8 + 4) * 384 + index % 48 * 8 + 4]
+    }
+    assertEquals(TicketControlCodeVisualClassifier.CONTROL_POPUP,
+      TicketControlCodeVisualClassifier.classify(compact))
+    val sample = IntArray(192 * 288) { pixels[(it / 192 * 2) * 384 + it % 192 * 2] }
+    for (frame in listOf(pixels, sample)) {
+      assertEquals("ticket_list", TicketVisualActionClassifier.classifyCurrent(frame).state)
+      val result = TicketVisualActionClassifier.classify(frame)
+      assertEquals("ticket_list", result.state)
+      assertTrue(result.cards.isEmpty())
+      assertTrue(result.wire().contains(" discovery="))
+      assertNull(result.sliderBounds)
+      assertNull(result.controlCodeBounds)
+    }
+    val coveredTickets = pixels.copyOf()
+    paintProbe(coveredTickets, 46, 262, 84, 284, 0xff30353a.toInt())
+    assertNotEquals("ticket_list", TicketVisualActionClassifier.classify(coveredTickets).state)
+    val popup = pixels.copyOf()
+    for (index in popup.indices) {
+      val color = popup[index]
+      popup[index] = (0xff000000.toInt() or
+        (((color ushr 16 and 255) * 0.45).toInt() shl 16) or
+        (((color ushr 8 and 255) * 0.45).toInt() shl 8) or
+        ((color and 255) * 0.45).toInt())
+    }
+    paintProbe(popup, 32, 120, 160, 180, -1)
+    paintProbe(popup, 48, 128, 112, 132, 0xff303030.toInt())
+    paintProbe(popup, 48, 148, 144, 150, 0xff505050.toInt())
+    paintProbe(popup, 124, 156, 168, 176, 0xffffa000.toInt())
+    val blocked = TicketVisualActionClassifier.classify(popup)
+    assertNotEquals("ticket_list", blocked.state)
+    assertFalse(blocked.wire().contains(" discovery="))
+  }
+
   private fun oldTimeListPixels(): IntArray {
     val pixels = homePixels()
     for (y in 262 until 284) for (x in 8 until 84) {
