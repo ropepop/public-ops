@@ -339,7 +339,10 @@ it no longer duplicates capture settings or keeps separate startup stopwatches.
 Capture admission, unused-arm cleanup and scheduling follow one ordered path.
 The admitted capture owner proves fresh pictures and handles encoder failures;
 historical exits do not require a separate one-frame capture probe on reopening.
-Public opening reuses its current foreground proof and
+Public opening first requests fresh ViVi focus proof from the existing native
+focused-window owner; absent proof or an ordinary failure retains the rooted
+focus lookup, while cancellation leaves the owner without fallback.
+It reuses its current foreground proof and
 waits directly for two fresh typed observations; it does not repeat a focus
 probe through another readiness adapter.
 

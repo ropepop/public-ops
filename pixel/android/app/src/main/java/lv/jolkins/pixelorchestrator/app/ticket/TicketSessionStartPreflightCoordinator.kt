@@ -42,6 +42,22 @@ internal fun shouldReleaseSessionStartSecureLease(
   secureCapture: TicketSecureWindowCaptureBypassEnsureResult
 ): Boolean = !portraitVerified && secureCapture.acquiredLease && secureCapture.lease != null
 
+internal suspend fun ticketViviFocusedForFastPublicOpen(
+  interactive: Boolean,
+  nativeFocused: suspend () -> Boolean,
+  rootFocused: suspend () -> Boolean
+): Boolean {
+  if (!interactive) return false
+  val focused = try {
+    nativeFocused()
+  } catch (cancelled: CancellationException) {
+    throw cancelled
+  } catch (_: Exception) {
+    false
+  }
+  return focused || rootFocused()
+}
+
 private suspend fun <T> capturePreflightResult(block: suspend () -> T): Result<T> = try {
   Result.success(block())
 } catch (cancelled: CancellationException) {

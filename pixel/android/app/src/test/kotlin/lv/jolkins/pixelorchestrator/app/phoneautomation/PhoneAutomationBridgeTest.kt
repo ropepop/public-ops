@@ -1,6 +1,7 @@
 package lv.jolkins.pixelorchestrator.app.phoneautomation
 
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.take
@@ -12,12 +13,62 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
+import lv.jolkins.pixelorchestrator.app.ticket.ticketViviFocusedForFastPublicOpen
 import java.nio.file.Files
 import java.nio.file.Path
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class PhoneAutomationBridgeTest {
+  @Test
+  fun freshNativeFocusAvoidsRootAndEveryMissingProofKeepsTheRootFallback() = runTest {
+    data class Case(val interactive: Boolean = true, val window: PhoneAutomationFocusedInputWindow? = null,
+      val failure: Exception? = null, val root: Boolean = true, val expected: Boolean,
+      val nativeCalls: Int = 1, val rootCalls: Int = 1, val bound: Boolean = true,
+      val remembered: PhoneAutomationFocusedInputWindow? = window)
+    val vivi = PhoneAutomationFocusedInputWindow("com.pv.vivi", 17)
+    for (case in listOf(
+      Case(window = vivi, root = false, expected = true, rootCalls = 0),
+      Case(expected = true),
+      Case(bound = false, expected = true, nativeCalls = 0),
+      Case(window = vivi, remembered = null, expected = true),
+      Case(window = PhoneAutomationFocusedInputWindow("android", 18), root = false, expected = false),
+      Case(failure = IllegalStateException("synthetic"), expected = true),
+      Case(interactive = false, window = vivi, expected = false, nativeCalls = 0, rootCalls = 0)
+    )) {
+      PhoneAutomationServiceBridge.resetForTests()
+      val host = FakeAccessibilityHost().apply {
+        focusedInputWindow = case.window
+        focusedInputFailure = case.failure
+      }
+      if (case.bound) PhoneAutomationServiceBridge.bindAccessibilityService(host)
+      PhoneAutomationServiceBridge.recordFocusedInputWindow(case.remembered)
+      var rootCalls = 0
+      try {
+        assertEquals(case.expected, ticketViviFocusedForFastPublicOpen(case.interactive,
+          nativeFocused = { PhoneAutomationServiceBridge.captureTicketInputFence("com.pv.vivi") != null },
+          rootFocused = { rootCalls++; case.root }))
+        assertEquals(case.nativeCalls, host.focusedInputCalls)
+        assertEquals(case.rootCalls, rootCalls)
+      } finally { PhoneAutomationServiceBridge.unbindAccessibilityService(host) }
+    }
+    PhoneAutomationServiceBridge.resetForTests()
+    val host = FakeAccessibilityHost().apply { focusedInputFailure = CancellationException("synthetic") }
+    PhoneAutomationServiceBridge.bindAccessibilityService(host)
+    var rootCalls = 0
+    try {
+      try {
+        ticketViviFocusedForFastPublicOpen(true,
+          nativeFocused = { PhoneAutomationServiceBridge.captureTicketInputFence("com.pv.vivi") != null },
+          rootFocused = { rootCalls++; true })
+        fail("Cancellation must leave the focus owner")
+      } catch (_: CancellationException) { }
+      assertEquals(1, host.focusedInputCalls)
+      assertEquals(0, rootCalls)
+    } finally { PhoneAutomationServiceBridge.unbindAccessibilityService(host) }
+  }
+
   @Test
   fun physicalRevealWaitsForEveryExactHelperOwner() = runTest {
     PhoneAutomationServiceBridge.resetForTests()
@@ -1073,6 +1124,8 @@ private class FakeAccessibilityHost : PhoneAutomationAccessibilityHost {
   var ticketSliderFullStrokeCalls = 0
   val ticketSliderFullStrokeRequests = mutableListOf<RecordedTicketSliderFullStroke>()
   var focusedInputWindow: PhoneAutomationFocusedInputWindow? = null
+  var focusedInputFailure: Exception? = null
+  var focusedInputCalls = 0
 
   override fun syncBlackoutOverlayVisibility(visible: Boolean): Boolean {
     syncedVisibility += visible
@@ -1110,7 +1163,11 @@ private class FakeAccessibilityHost : PhoneAutomationAccessibilityHost {
 
   override suspend fun snapshotFocusedInputWindow(
     expectedPackageName: String
-  ): PhoneAutomationFocusedInputWindow? = focusedInputWindow
+  ): PhoneAutomationFocusedInputWindow? {
+    focusedInputCalls++
+    focusedInputFailure?.let { throw it }
+    return focusedInputWindow
+  }
 
   override suspend fun setTextInFocusedInput(
     expectedPackageName: String,

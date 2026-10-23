@@ -6514,12 +6514,27 @@ class TicketStreamService : Service() {
   }
 
   private suspend fun viviFocusedForFastPublicOpen(reason: String): Boolean {
-    if (!ticketScreenInteractive()) {
-      return false
-    }
-    val focused = focusedWindowSnapshot()
-    val focusedVivi = focused?.contains(TicketScreenConfig.VIVI_PACKAGE) == true
-    return focusedVivi
+    return ticketViviFocusedForFastPublicOpen(
+      interactive = ticketScreenInteractive(),
+      nativeFocused = {
+        val started = SystemClock.elapsedRealtime()
+        var focused = false
+        try {
+          focused = PhoneAutomationServiceBridge.captureTicketInputFence(TicketScreenConfig.VIVI_PACKAGE) != null
+          focused
+        } finally {
+          recordTicketEvent("fast_public_open_focus_native",
+            "duration_ms=${SystemClock.elapsedRealtime() - started} ok=$focused")
+        }
+      },
+      rootFocused = {
+        val started = SystemClock.elapsedRealtime()
+        val focused = focusedWindowSnapshot()?.contains(TicketScreenConfig.VIVI_PACKAGE) == true
+        recordTicketEvent("fast_public_open_focus_root",
+          "duration_ms=${SystemClock.elapsedRealtime() - started} ok=$focused")
+        focused
+      }
+    )
   }
 
   private suspend fun prepareViviForRootHardwareH264FastOpen(
