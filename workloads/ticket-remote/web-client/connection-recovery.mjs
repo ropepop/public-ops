@@ -89,6 +89,14 @@ export class ConnectionRecovery {
     if (this.phase === 'waiting') this.nextAt = now;
   }
 
+  reconfigure(generation, now) {
+    if (!this.accepts(generation) || this.phase !== 'live') return;
+    this.advance(now);
+    this.phase = 'connecting';
+    this.usable = false;
+    this.startedAt = now;
+  }
+
   step(now, { visible, healthy, paused = false }) {
     this.advance(now);
     this.visible = visible;

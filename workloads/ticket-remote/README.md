@@ -185,6 +185,9 @@ path. A picture loses freshness at three seconds. The unavailable panel waits
 for 30 visible seconds without a valid frame receipt, excluding hidden or
 cold-paused time. Media and command connections recover independently through
 their existing bounded attempt/retry owners.
+A live stream configuration change keeps its socket while a new clock and
+picture become fresh. This uses the existing ten-second progress deadline;
+further configuration changes cannot extend it or make the old picture fresh.
 
 The registration control snapshots observation, layout and gesture on pointer
 down. A rightward gesture of at least 8 px with less vertical travel submits one
