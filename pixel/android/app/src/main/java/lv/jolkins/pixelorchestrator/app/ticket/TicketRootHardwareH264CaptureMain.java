@@ -204,10 +204,9 @@ public final class TicketRootHardwareH264CaptureMain {
             boolean proofBypass =
               sent == 0 || syncFrameRequested.get() || controlCodeVisualProbeActive;
             boolean navigationProof = controlCodeVisualProbeActive && visualProbeRequest.navigationProof;
-            long ordinaryReservationUntilMillis = visualProbeRequest.navigationProof ? visualProbeRequest.deadlineMillis : 0L;
-            long waitMillis = cadenceScheduler.waitMillis(started, proofBypass, navigationProof, ordinaryReservationUntilMillis);
+            long waitMillis = cadenceScheduler.waitMillis(started, proofBypass, navigationProof);
             if (waitMillis == 0L) {
-              mediaEligible = cadenceScheduler.beginCapture(started, proofBypass, navigationProof, ordinaryReservationUntilMillis);
+              mediaEligible = cadenceScheduler.beginCapture(started, proofBypass, navigationProof);
               break;
             }
             if (waitMillis == TicketCaptureCadenceScheduler.WAIT_UNTIL_SIGNAL_MILLIS) {

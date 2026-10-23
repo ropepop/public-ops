@@ -9,37 +9,34 @@ import java.util.concurrent.atomic.AtomicReference
 import org.junit.Test
 
 class TicketCaptureCadenceSchedulerTest {
-  @Test fun completedNavigationReservesOrdinaryWorkUntilTheNextProofOrItsOriginalDeadline() {
+  @Test fun completedNavigationReleasesOrdinaryWorkAtItsExistingDeadline() {
+    val main = TicketRootHardwareH264CaptureMain::class.java
+    val requestType = Class.forName(main.name + "\$ControlCodeVisualProbeRequest")
+    val parse = main.getDeclaredMethod("visualProbeRequest", String::class.java, java.lang.Long.TYPE)
+      .apply { isAccessible = true }
+    val complete = main.getDeclaredMethod("completeNavigationProbe", AtomicReference::class.java,
+      requestType, java.lang.Long.TYPE).apply { isAccessible = true }
+    fun field(value: Any, name: String): Any = requireNotNull(requestType.getDeclaredField(name)
+      .apply { isAccessible = true }.get(value))
+    val first = requireNotNull(parse.invoke(null, "ticket_navigation_visual_probe_pair:1:2", 1_000L))
+    val current = AtomicReference(first)
     val cadence = TicketCaptureCadenceScheduler(1_000L)
     cadence.parkOrdinaryCapture()
-    assertTrue(cadence.beginCapture(1_000L, true, true, 3_500L))
-    assertFalse(cadence.beginCapture(1_500L, true, true, 3_500L))
-    assertTrue(cadence.enableDemandGateAndLatchOrdinaryCapture(6_000L, 1_700L))
-    // Ordinary work used to take 2,000, delaying the next post-input proof until 2,500.
-    assertEquals(1_501L, cadence.waitMillis(2_000L, false, false, 3_500L))
-    try {
-      cadence.beginCapture(2_000L, false, false, 3_500L)
-      throw AssertionError("ordinary capture stole the navigation slot")
-    } catch (_: IllegalStateException) { }
-    assertEquals(0L, cadence.waitMillis(2_050L, true, true, 4_550L))
-    assertTrue(cadence.beginCapture(2_050L, true, true, 4_550L))
-    assertEquals(500L, cadence.waitMillis(2_050L, true, true, 4_550L))
-    assertFalse(cadence.beginCapture(2_550L, true, true, 4_550L))
-    assertEquals(-1L, cadence.waitMillis(3_050L, false, false, 4_550L))
-    assertTrue(cadence.enableDemandGateAndLatchOrdinaryCapture(6_000L, 3_050L))
-    assertEquals(1_501L, cadence.waitMillis(3_050L, false, false, 4_550L))
-    assertEquals(0L, cadence.waitMillis(4_551L, false, false, 4_550L))
-    assertTrue(cadence.beginCapture(4_551L, false, false, 4_550L))
-    // Startup/keyframe and replacement non-navigation proof keep their original admission.
-    assertEquals(1_000L, cadence.waitMillis(4_551L, true, false, 7_051L))
-    assertTrue(cadence.beginCapture(5_551L, true, false, 7_051L))
-    assertTrue(cadence.enableDemandGateAndLatchOrdinaryCapture(9_000L, 5_552L))
-    assertEquals(0L, cadence.waitMillis(6_551L, false, false, 0L))
-    assertTrue(cadence.beginCapture(6_551L, false, false, 0L))
-    assertTrue(cadence.enableDemandGateAndLatchOrdinaryCapture(7_000L, 6_552L))
-    assertEquals(-1L, cadence.waitMillis(9_000L, false, false, 9_051L))
-    val replacement = TicketCaptureCadenceScheduler(9_000L)
-    assertTrue(replacement.beginCapture(9_000L, true, false))
+    assertEquals(3_500L, field(first, "deadlineMillis"))
+    assertTrue(cadence.beginCapture(1_000L, true, true))
+    complete.invoke(null, current, first, 1_200L)
+    val sibling = current.get()
+    assertEquals(2L, field(sibling, "id"))
+    assertEquals(3_500L, (field(sibling, "untilMillis") as AtomicLong).get())
+    assertEquals(1L, cadence.waitMillis(1_499L, true, true))
+    assertFalse(cadence.beginCapture(1_500L, true, true))
+    complete.invoke(null, current, sibling, 1_800L)
+    assertEquals(0L, (field(current.get(), "untilMillis") as AtomicLong).get())
+    assertTrue(cadence.enableDemandGateAndLatchOrdinaryCapture(6_000L, 1_800L))
+    assertTrue(cadence.waitMillis(1_999L, false, false) > 0L)
+    assertEquals(0L, cadence.waitMillis(2_000L, false, false))
+    assertTrue(cadence.beginCapture(2_000L, false, false))
+    assertEquals(-1L, cadence.waitMillis(2_001L, false, false))
   }
 
   @Test fun aReservedSiblingOwnsTheNextCaptureBeforeTheHostCanRequestIt() {
@@ -74,9 +71,8 @@ class TicketCaptureCadenceSchedulerTest {
         complete.invoke(null, current, sibling, 2_420L)
         assertEquals(0L, until(current.get()))
         assertTrue(cadence.enableDemandGateAndLatchOrdinaryCapture(6_000L, 2_420L))
-        val retainedDeadline = field(current.get(), "deadlineMillis") as Long
-        assertEquals(1_001L, cadence.waitMillis(3_000L, false, false, retainedDeadline))
-        assertEquals(0L, cadence.waitMillis(4_001L, false, false, retainedDeadline))
+        assertEquals(0L, cadence.waitMillis(3_000L, false, false))
+        assertTrue(cadence.beginCapture(3_000L, false, false))
         return 2_000L
       }
       // The host's next request arrives after ordinary work has already taken the slot.
