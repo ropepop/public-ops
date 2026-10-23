@@ -137,9 +137,64 @@ class TicketSelfRecoveryTest {
     assertFalse(h.run(home(2), ticketSelfRecoveryEpisode(retained, null)).ok)
     assertTrue(h.taps.isEmpty())
     assertFalse(retainTicketSelfRecoveryBeforeExternalTerminal(saved, journal, terminal) { false })
+    assertTrue("A failed uncertainty transfer still fences other owners through the original journal",
+      ticketExternalPhoneInputUncertain(saved, journal))
     assertTrue(retainTicketSelfRecoveryBeforeExternalTerminal(saved, journal, terminal.copy(ok = true)) {
       fail("A proved terminal does not create uncertainty"); false
     })
+
+    // Model terminal-journal retirement; the actual Android preferences ACK remains an integration gate.
+    val terminalJournal = journal.copy(commandId = "command", commandRevision = "revision", phase = "terminal",
+      target = "open_latest_unactivated", terminalStatus = terminal.status, terminalReason = terminal.reason,
+      completedAt = "2026-10-24T00:00:00Z")
+    assertNotNull(ticketActionFinalizationEnvelope(terminalJournal))
+    val retiredJournal = TicketVisualActionJournalState()
+    assertNull(ticketActionFinalizationEnvelope(retiredJournal))
+    retained = Json.decodeFromString(Json.encodeToString(retained))
+    assertTrue(ticketSelfRecoveryInputUncertain(retained))
+    assertTrue("The register-current pending exception cannot bypass external uncertainty",
+      ticketSelfRecoveryInputUncertain(retained, allowPendingRegistration = true))
+
+    fun agreeingCurrent(first: Long): TicketVisualActionObservation {
+      val consensus = TicketVisualObservationConsensus()
+      assertNull(consensus.offer(detail(first)))
+      return requireNotNull(consensus.offer(detail(first + 5)))
+    }
+    for (failure in listOf("cleanup", "missing_proof", "authority")) {
+      val recovery = Harness().apply {
+        finalizer = { before -> finalizeTicketSelfRecoveryObservation(before,
+          releasePanel = { failure != "cleanup" },
+          observeStable = { agreeingCurrent(20).takeUnless { failure == "missing_proof" } },
+          current = { failure != "authority" }) }
+      }
+      assertFalse(recovery.run(agreeingCurrent(10), retained).ok)
+      val reconnected = Json.decodeFromString<TicketSelfRecoveryState>(Json.encodeToString(requireNotNull(recovery.stored)))
+      assertEquals("ticket_action_navigation_dispatch_uncertain", reconnected.reason)
+      assertTrue(ticketSelfRecoveryInputUncertain(reconnected))
+      assertTrue(ticketSelfRecoveryInputUncertain(reconnected, allowPendingRegistration = true))
+      assertTrue(recovery.taps.isEmpty())
+      assertEquals(0, recovery.restarts)
+    }
+    for (reason in listOf("ticket_action_visual_unproved", "ticket_action_recovery_timeout", "ticket_action_recovery_failed")) {
+      val failedWrite = ticketSelfRecoveryStateForWrite(retained, retained.copy(attention = false, reason = reason))
+      assertTrue(ticketSelfRecoveryInputUncertain(Json.decodeFromString(Json.encodeToString(failedWrite))))
+      assertFalse(ticketSelfRecoveryCanRearm(failedWrite))
+    }
+    val reconciled = Harness().apply {
+      finalizer = { before -> finalizeTicketSelfRecoveryObservation(before, releasePanel = { true },
+        observeStable = { agreeingCurrent(20) }, current = { true }) }
+    }
+    assertTrue(reconciled.run(agreeingCurrent(10), retained).ok)
+    assertFalse(ticketSelfRecoveryInputUncertain(requireNotNull(reconciled.stored)))
+    assertTrue(reconciled.taps.isEmpty())
+    assertEquals(0, reconciled.restarts)
+
+    val pending = TicketSelfRecoveryPending(TicketSelfRecoveryStep.NAVIGATION, home(1), tickets, TicketViviNavigationKind.TICKETS_TAB)
+    assertTrue(ticketSelfRecoveryInputUncertain(state().copy(pending = pending)))
+    assertFalse(ticketSelfRecoveryInputUncertain(state().copy(pending = pending), allowPendingRegistration = true))
+    assertFalse(ticketSelfRecoveryInputUncertain(state().copy(pending = pending, attention = true,
+      reason = "ticket_action_navigation_dispatch_uncertain"), allowPendingRegistration = true))
+    assertTrue(ticketSelfRecoveryInputUncertain(state().copy(interruptedNavigation = pending), allowPendingRegistration = true))
   }
 
   @Test fun alreadyOpenCurrentTicketDoesNotNeedToMatchRememberedTicket() = runBlocking {
@@ -222,7 +277,7 @@ class TicketSelfRecoveryTest {
       dismissOnly: Boolean = false): TicketSelfRecoveryResult = recoverTicket(initial, retained,
       persist = {
         if (!persistAllowed) false else {
-          stored = Json.decodeFromString<TicketSelfRecoveryState>(Json.encodeToString(it))
+          stored = Json.decodeFromString<TicketSelfRecoveryState>(Json.encodeToString(ticketSelfRecoveryStateForWrite(stored ?: retained, it)))
           if (crashAfterNoProgress && it.pending == null && it.interruptedNavigation == null &&
             it.navigationCount > 0 && !it.completed) {
             throw InterruptedException("process ended after no-progress was saved")

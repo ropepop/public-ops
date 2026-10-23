@@ -243,7 +243,7 @@ class TicketStreamService : Service() {
         otherWork || ticketVisualActionJobOwnershipActive || activeTicketActionPanelDarkLease != null,
         registrationEvidenceFence().takeIf { mayPrepare },
         inputAvailable = PhoneAutomationServiceBridge.isAccessibilityServiceConnected(),
-        recoveryPending = loadTicketSelfRecovery().pending != null
+        recoveryPending = ticketExternalPhoneInputUncertain(loadTicketSelfRecovery(), loadTicketVisualActionJournal())
       )
       if (ticketVisualActionJobOwnershipActive && observation.probeId > 0L &&
         ticketSelfRecoveryIdentity(observation) != null) {
@@ -1061,7 +1061,7 @@ class TicketStreamService : Service() {
     request: TicketViviReauthRequest,
     credentials: TicketSpacetimeViviCredentials
   ): TicketViviReauthSnapshot {
-    if (loadTicketSelfRecovery().pending != null) {
+    if (ticketExternalPhoneInputUncertain(loadTicketSelfRecovery(), loadTicketVisualActionJournal())) {
       return persistViviReauthTerminal(reauthSnapshot(request, "needs_attention", "complete", "visual_proof_failed"))
     }
     val panelLease = newTicketPanelDarkLease("vivi_reauth:${request.requestId}")
@@ -2347,12 +2347,8 @@ class TicketStreamService : Service() {
       streamEpoch,
       frameSequence
     )?.let { return it }
-    if (loadTicketSelfRecovery().pending != null &&
-      !ticketRegisterCurrentCanPassPendingRecovery(
-        request.target,
-        receivedRegistrationIdentity
-      )
-    ) {
+    if (ticketSelfRecoveryInputUncertain(loadTicketSelfRecovery(), allowPendingRegistration =
+        ticketRegisterCurrentCanPassPendingRecovery(request.target, receivedRegistrationIdentity))) {
       return request.terminal("ticket_action_navigation_dispatch_uncertain", status = "needs_attention")
     }
     if (ticketActionV3Generation != generation) {
@@ -3529,11 +3525,12 @@ class TicketStreamService : Service() {
     }).also { selfRecoveryState = it }
   }
 
-  private fun persistTicketSelfRecovery(value: TicketSelfRecoveryState): Boolean {
+  private fun persistTicketSelfRecovery(proposed: TicketSelfRecoveryState): Boolean {
     if (currentTicketAdoptionSaveUnproved) return false
     val preferences = getSharedPreferences("ticket_self_recovery", Context.MODE_PRIVATE)
-    val encoded = json.encodeToString(value)
     val prior = loadTicketSelfRecovery()
+    val value = ticketSelfRecoveryStateForWrite(prior, proposed)
+    val encoded = json.encodeToString(value)
     if (prior.pending?.step == TicketSelfRecoveryStep.NAVIGATION &&
       value.copy(attention = prior.attention, reason = prior.reason) == prior) return true
     val superseded = if (value.completed && value.reason == "ticket_action_current_adopted" &&
@@ -3887,7 +3884,7 @@ class TicketStreamService : Service() {
         ticketProofStreamAutomationOwnershipActive() || activeTicketActionPanelDarkLease != null ||
         controlCodeSignatureCleanupRequired || activeControlCodeKeyboardClamp != null ||
         touch.active || !touch.available,
-      recoveryPending = loadTicketSelfRecovery().pending != null,
+      recoveryPending = ticketExternalPhoneInputUncertain(loadTicketSelfRecovery(), loadTicketVisualActionJournal()),
       capturedThroughUs = SystemClock.elapsedRealtime() * 1_000L)
     if (cleanupSafe && streamActive) rootHardwareH264CaptureEngine.requestImmediateRefresh("ticket_recovery_owner_released")
   }
@@ -7185,7 +7182,7 @@ class TicketStreamService : Service() {
       refreshRequested = rootHardwareH264CaptureEngine.requestImmediateRefresh("control_code_browser_dispatch")
       controlCodePhoneMutationLane.withOwnership {
         if (controlCodeRequestDuplicateActiveOrCompleted(cleanRequestId)) return@withOwnership
-        if (loadTicketSelfRecovery().pending != null) {
+        if (ticketExternalPhoneInputUncertain(loadTicketSelfRecovery(), loadTicketVisualActionJournal())) {
           sendControlCodeFailure(cleanRequestId, TICKET_PENDING_RECOVERY_REASON, startedAtMillis, cleanupPending = false)
           return@withOwnership
         }
@@ -8194,7 +8191,7 @@ class TicketStreamService : Service() {
     beforeDispatch: () -> Boolean = { true },
     command: suspend () -> RootResult
   ): RootResult {
-    if (!selfRecoveryExecuting && loadTicketSelfRecovery().pending != null) {
+    if (!selfRecoveryExecuting && ticketSelfRecoveryInputUncertain(loadTicketSelfRecovery())) {
       updateTicketSessionState(TICKET_SESSION_NEEDS_ATTENTION, "ticket_action_navigation_dispatch_uncertain")
       throw CancellationException("unreconciled recovery input")
     }

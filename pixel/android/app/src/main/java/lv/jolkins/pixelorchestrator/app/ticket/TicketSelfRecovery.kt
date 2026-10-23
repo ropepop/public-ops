@@ -111,6 +111,28 @@ internal fun retainTicketSelfRecoveryBeforeExternalTerminal(
     reason = "ticket_action_navigation_dispatch_uncertain"))
 }
 
+private fun ticketExternalNavigationUncertain(saved: TicketSelfRecoveryState): Boolean =
+  saved.pending == null && saved.interruptedNavigation == null && saved.attention && !saved.completed &&
+    saved.reason == "ticket_action_navigation_dispatch_uncertain"
+
+internal fun ticketSelfRecoveryInputUncertain(
+  saved: TicketSelfRecoveryState,
+  allowPendingRegistration: Boolean = false
+): Boolean = ticketExternalNavigationUncertain(saved) ||
+  saved.interruptedNavigation != null ||
+  saved.pending != null && !allowPendingRegistration
+
+internal fun ticketSelfRecoveryStateForWrite(
+  prior: TicketSelfRecoveryState,
+  next: TicketSelfRecoveryState
+): TicketSelfRecoveryState = if (ticketExternalNavigationUncertain(prior) && !next.completed)
+  next.copy(attention = true, reason = prior.reason) else next
+
+internal fun ticketExternalPhoneInputUncertain(
+  recovery: TicketSelfRecoveryState,
+  action: TicketVisualActionJournalState
+): Boolean = ticketSelfRecoveryInputUncertain(recovery) || action.navigationDispatchUncertain
+
 internal class TicketSelfRecoveryObservationGate {
   private var key = ""
   private var nextObservationAt = 0L
