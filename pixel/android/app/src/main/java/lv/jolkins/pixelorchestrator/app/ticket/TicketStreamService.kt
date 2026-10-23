@@ -225,6 +225,7 @@ class TicketStreamService : Service() {
       phoneControlState.invalidate("capture_unavailable", capturedThroughUs = SystemClock.elapsedRealtime() * 1_000L)
     },
     onObservation = { observation ->
+      ticketActionTiming?.observeProbe(observation)
       if (observation.detailValidityDay != null) {
         monitoringFullObservation = observation
       }
@@ -337,7 +338,7 @@ class TicketStreamService : Service() {
   @Volatile private var ticketActionV3Generation: Long = 0L
   /** Advances before every mutating V3 action so read-only visual proofs cannot cross a mutation. */
   @Volatile private var ticketActionV3MutationGeneration: Long = 0L
-  private var ticketActionTiming: TicketActionTiming? = null
+  @Volatile private var ticketActionTiming: TicketActionTiming? = null
   @Volatile private var ticketVisualSwitchAnchors = TicketVisualSwitchAnchors()
   @Volatile private var ticketVisualSwitchAnchorsLoaded = false
   @Volatile private var controlCodeCaptureWait: ControlCodeCaptureWait? = null
@@ -3374,6 +3375,7 @@ class TicketStreamService : Service() {
     var consensusRestartCount = baselineRestartCount
     var pendingNavigationProbeId: Long? = null
     var navigationRequestedAtMillis = 0L
+    var firstObserved: TicketVisualActionObservation? = null
     while (true) {
       val nowMillis = SystemClock.elapsedRealtime()
       if (nowMillis >= deadline.until) {
@@ -3466,6 +3468,7 @@ class TicketStreamService : Service() {
       // boundary to reject an older capture; actual picture age uses the helper's capture start.
       val current = probe?.ticketActionObservation?.copy(atMillis = started)
       if (current != null && current.probeId == probeId) {
+        if (firstObserved == null) firstObserved = current
         typedProbes++
         if (current.state == TicketVisualPhoneState.UNKNOWN) unknownProbes++
         consensus.offer(current, allowUnknown, acceptStable)?.let {
@@ -3476,7 +3479,8 @@ class TicketStreamService : Service() {
             else -> null
           } else null
           if (stage != null) consensus.acceptedPairStartUs?.let { firstCapture ->
-            ticketActionTiming?.proof(stage, startedAtMillis, firstCapture, it.captureStartUs, it.captureCompleteUs, requestedProbes)
+            ticketActionTiming?.proof(stage, startedAtMillis, firstCapture, it.captureStartUs, it.captureCompleteUs,
+              requestedProbes, firstObserved, it, pendingNavigationProbeId)
           }
           if (it.detailValidityDay != null) monitoringFullObservation = it
           return it

@@ -150,20 +150,25 @@ class TicketVisualTerminalOwnershipTest {
     val consensus = TicketVisualObservationConsensus()
     fun frame(id: Long, captured: Long) = TicketVisualActionObservation(id, TicketVisualPhoneState.TICKET_LIST,
       captureGeneration = 7, captureStartUs = captured * 1_000L, atMillis = captured - 100L)
-    assertEquals(null, consensus.offer(frame(1, 1_600)))
+    val first = frame(1, 1_600)
+    assertEquals(null, consensus.offer(first))
     val last = requireNotNull(consensus.offer(frame(2, 2_100)))
     now = 2_275L
-    timing.proof(TicketActionTiming.ProofStage.LIST, 1_000L, requireNotNull(consensus.acceptedPairStartUs), last.captureStartUs, 2_140_000L, 2)
+    timing.proof(TicketActionTiming.ProofStage.LIST, 1_000L, requireNotNull(consensus.acceptedPairStartUs), last.captureStartUs,
+      2_140_000L, 2, firstObserved = first, accepted = last)
     val expected = mapOf("list_proof_wait_ms" to "1275", "list_proof_span_ms" to "500", "list_proof_age_ms" to "175",
-      "list_proof_capture_ms" to "40", "list_proof_probes" to "2")
+      "list_proof_capture_ms" to "40", "list_proof_probes" to "2",
+      "list_proof_pending_sibling" to "0", "list_proof_unused_sibling_captured" to "0",
+      "list_proof_first_capture_offset_ms" to "600", "list_proof_first_unknown" to "0", "list_proof_first_matches_accepted" to "1")
+    assertEquals("0", TicketTracePrivacy.allowlistedFields(timing.detail())["list_proof_pending_sibling"])
     assertEquals(expected, TicketTracePrivacy.allowlistedFields(timing.detail()))
     now = 2_500L
     timing.proof(TicketActionTiming.ProofStage.LIST, 1_000L, 1_600_000L, 2_100_000L)
     assertEquals(expected, TicketTracePrivacy.allowlistedFields(timing.detail()))
-    for ((start, first, latest) in listOf(Triple(1_000L, 900_000L, 2_100_000L),
+    for ((start, firstCapture, latest) in listOf(Triple(1_000L, 900_000L, 2_100_000L),
         Triple(1_000L, 2_100_000L, 2_100_000L), Triple(1_000L, 2_100_000L, 2_600_000L),
         Triple(1_000L, 2_100_000L, 70_000_000L))) {
-      timing.proof(TicketActionTiming.ProofStage.DETAIL, start, first, latest)
+      timing.proof(TicketActionTiming.ProofStage.DETAIL, start, firstCapture, latest)
       assertEquals(expected, TicketTracePrivacy.allowlistedFields(timing.detail()))
     }
     timing.proof(TicketActionTiming.ProofStage.INITIAL, 1_000L, 1_600_000L, 2_100_000L)
@@ -187,6 +192,64 @@ class TicketVisualTerminalOwnershipTest {
       val unavailable = TicketActionTiming({ 3_000L })
       unavailable.proof(TicketActionTiming.ProofStage.LIST, 1_000L, 1_600_000L, 2_100_000L, requestedProbes = count)
       assertFalse(TicketTracePrivacy.allowlistedFields(unavailable.detail()).containsKey("list_proof_probes"))
+    }
+  }
+
+  @Test fun firstRequestedCaptureAndUnusedSiblingAreSeparateFromTheAcceptedPair() {
+    for (firstState in listOf(TicketVisualPhoneState.TICKET_LIST, TicketVisualPhoneState.UNKNOWN, TicketVisualPhoneState.VIVI_HOME)) {
+      val requiresThird = firstState != TicketVisualPhoneState.TICKET_LIST
+      var now = 1_000L
+      val timing = TicketActionTiming({ now })
+      val consensus = TicketVisualObservationConsensus()
+      fun frame(id: Long, captured: Long, state: TicketVisualPhoneState = TicketVisualPhoneState.TICKET_LIST) =
+        TicketVisualActionObservation(id, state, currentAnchor = "private_ticket_anchor",
+          captureGeneration = 77, captureStartUs = captured * 1_000L, atMillis = 1_000L)
+      val first = frame(10, 1_100, firstState)
+      assertEquals(null, consensus.offer(first))
+      val second = frame(11, 1_600)
+      val third = frame(12, 2_100)
+      val accepted = if (requiresThird) {
+        assertEquals(null, consensus.offer(second))
+        requireNotNull(consensus.offer(third))
+      } else requireNotNull(consensus.offer(second))
+      now = accepted.captureStartUs / 1_000L + 175L
+      val pending = if (requiresThird) 13L else null
+      timing.proof(TicketActionTiming.ProofStage.LIST, 1_000L, requireNotNull(consensus.acceptedPairStartUs),
+        accepted.captureStartUs, requestedProbes = if (requiresThird) 3 else 2,
+        firstObserved = first, accepted = accepted, pendingSiblingId = pending)
+      fun fields() = TicketTracePrivacy.allowlistedFields(timing.detail())
+      assertEquals("100", fields()["list_proof_first_capture_offset_ms"])
+      assertEquals(if (firstState == TicketVisualPhoneState.UNKNOWN) "1" else "0", fields()["list_proof_first_unknown"])
+      assertEquals(if (requiresThird) "0" else "1", fields()["list_proof_first_matches_accepted"])
+      assertEquals(if (requiresThird) 600L else 100L, fields()["list_proof_wait_ms"]!!.toLong() -
+        fields()["list_proof_span_ms"]!!.toLong() - fields()["list_proof_age_ms"]!!.toLong())
+      assertEquals(if (requiresThird) "1" else "0", fields()["list_proof_pending_sibling"])
+      assertEquals("0", fields()["list_proof_unused_sibling_captured"])
+      timing.observeProbe(frame(13, 2_600).copy(captureGeneration = 78))
+      timing.observeProbe(frame(14, 2_600))
+      assertEquals("0", fields()["list_proof_unused_sibling_captured"])
+      timing.observeProbe(frame(13, 2_600))
+      assertEquals(if (requiresThird) "1" else "0", fields()["list_proof_unused_sibling_captured"])
+      assertFalse(timing.detail().contains("private_ticket_anchor"))
+      assertFalse(timing.detail().contains("probe_id"))
+      assertFalse(timing.detail().contains("generation"))
+      assertEquals(fields(), TicketTracePrivacy.allowlistedFields(timing.detail() +
+        " probe_id=13 pending_sibling_id=13 capture_generation=77 ticket_anchor=private_ticket_anchor"))
+      fields().forEach { (field, value) -> assertEquals(value.toLong(), TicketTracePrivacy.typedFieldValue(field, value)?.content?.toLong()) }
+      timing.discardProof(TicketActionTiming.ProofStage.LIST)
+      timing.observeProbe(frame(13, 3_100))
+      assertEquals(emptyMap<String, String>(), fields())
+      // A helper callback can arrive before consensus records the successful pair.
+      timing.proof(TicketActionTiming.ProofStage.DETAIL, 1_000L, requireNotNull(consensus.acceptedPairStartUs),
+        accepted.captureStartUs, firstObserved = first, accepted = accepted, pendingSiblingId = 13)
+      assertEquals("1", fields()["detail_proof_unused_sibling_captured"])
+      timing.proof(TicketActionTiming.ProofStage.INITIAL, 1_000L, requireNotNull(consensus.acceptedPairStartUs),
+        accepted.captureStartUs, firstObserved = first, accepted = accepted, pendingSiblingId = 15)
+      assertEquals("0", fields()["initial_proof_unused_sibling_captured"])
+      timing.mark(TicketActionTiming.Phase.TERMINAL)
+      val terminal = fields()
+      timing.observeProbe(frame(15, 3_600))
+      assertEquals(terminal, fields())
     }
   }
 

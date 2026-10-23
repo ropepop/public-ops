@@ -19,18 +19,24 @@ internal class TicketActionTiming(
   enum class ProofStage(val field: String) {
     INITIAL("initial_proof"), LIST("list_proof"), DETAIL("detail_proof");
 
-    val fields: List<String> get() = listOf("${this.field}_wait_ms", "${this.field}_span_ms", "${this.field}_age_ms", "${this.field}_capture_ms", "${this.field}_probes")
+    val fields: List<String> get() = listOf("wait_ms", "span_ms", "age_ms", "capture_ms", "probes",
+      "first_capture_offset_ms", "first_unknown", "first_matches_accepted", "pending_sibling", "unused_sibling_captured")
+      .map { "${this.field}_$it" }
   }
 
   private val phases = linkedMapOf<Phase, Long>()
   private val proofs = linkedMapOf<String, Long>()
+  private val pendingSiblings = mutableMapOf<ProofStage, Pair<Long, Long>>()
+  private val observedProbes = ArrayDeque<Pair<Long, Long>>()
 
   @Synchronized fun mark(phase: Phase) {
     phases.putIfAbsent(phase, (nowMillis() - startedAtMillis).coerceAtLeast(0L))
   }
 
   @Synchronized fun proof(stage: ProofStage, startedAt: Long, firstCaptureUs: Long, lastCaptureUs: Long,
-    captureCompleteUs: Long = 0L, requestedProbes: Int = 0) {
+    captureCompleteUs: Long = 0L, requestedProbes: Int = 0,
+    firstObserved: TicketVisualActionObservation? = null, accepted: TicketVisualActionObservation? = null,
+    pendingSiblingId: Long? = null) {
     if (stage.fields.first() in proofs) return
     val now = nowMillis()
     if (startedAt <= 0L || firstCaptureUs / 1_000L < startedAt || lastCaptureUs <= firstCaptureUs) return
@@ -42,9 +48,36 @@ internal class TicketActionTiming(
       proofs.putIfAbsent("${stage.field}_capture_ms", captureMillis)
     }
     if (requestedProbes in 2..128) proofs.putIfAbsent("${stage.field}_probes", requestedProbes.toLong())
+    if (firstObserved != null && accepted != null && firstObserved.captureStartUs / 1_000L >= startedAt &&
+      firstObserved.captureStartUs <= lastCaptureUs && accepted.captureStartUs == lastCaptureUs) {
+      proofs["${stage.field}_first_capture_offset_ms"] = firstObserved.captureStartUs / 1_000L - startedAt
+      proofs["${stage.field}_first_unknown"] = if (firstObserved.state == TicketVisualPhoneState.UNKNOWN) 1L else 0L
+      proofs["${stage.field}_first_matches_accepted"] = if (firstObserved.captureGeneration == accepted.captureGeneration &&
+        ticketVisualObservationsAgree(firstObserved, accepted)) 1L else 0L
+    }
+    if (accepted != null && accepted.captureGeneration > 0L && accepted.captureStartUs == lastCaptureUs) {
+      val sibling = pendingSiblingId?.takeIf { it > 0L }?.let { it to accepted.captureGeneration }
+      proofs["${stage.field}_pending_sibling"] = if (sibling != null) 1L else 0L
+      proofs["${stage.field}_unused_sibling_captured"] = if (sibling in observedProbes) 1L else 0L
+      if (sibling != null) pendingSiblings[stage] = sibling
+    }
   }
 
-  @Synchronized fun discardProof(stage: ProofStage) { stage.fields.forEach(proofs::remove) }
+  @Synchronized fun observeProbe(observation: TicketVisualActionObservation) {
+    if (Phase.TERMINAL in phases || observation.probeId <= 0L || observation.captureGeneration <= 0L ||
+      observation.captureStartUs <= 0L) return
+    val probe = observation.probeId to observation.captureGeneration
+    observedProbes.addLast(probe)
+    while (observedProbes.size > ProofStage.entries.size) observedProbes.removeFirst()
+    pendingSiblings.forEach { (stage, sibling) ->
+      if (sibling == probe) proofs["${stage.field}_unused_sibling_captured"] = 1L
+    }
+  }
+
+  @Synchronized fun discardProof(stage: ProofStage) {
+    stage.fields.forEach(proofs::remove)
+    pendingSiblings.remove(stage)
+  }
 
   @Synchronized fun detail(): String = (phases.map { (phase, elapsed) -> "${phase.field}=$elapsed" } +
     proofs.map { (field, value) -> "$field=$value" }).joinToString(" ")

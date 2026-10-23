@@ -381,6 +381,10 @@ duration; bitmap readback, recognition and reply delivery remain in the remainin
 Raw completion timestamps stay in the private helper reply. Missing proofs or completion
 timings remain absent; a live-pair cache hit discards the unused
 initial requested-proof timings. These measurements do not publish picture data or IDs.
+The same sample separates the first typed capture's offset, unknown result and agreement with
+the accepted picture from the accepted pair's timing. Each stage also reports whether an unused
+reserved sibling remained and was observed before terminal settlement. Exact probe/source IDs
+are correlated only in three stage records and three recent in-memory observations; they never enter the event.
 This does not change exact-result
 acknowledgement, keyboard restoration or final panel convergence requirements.
 Steady-state encoding waits at most three seconds after posting an input for its
