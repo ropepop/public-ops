@@ -2045,7 +2045,8 @@ class TicketStreamService : Service() {
         ) async {
           awaitStableTicketVisualActionObservation(
             "ticket_action_v3_initial", TICKET_ACTION_V3_VISUAL_TIMEOUT_MILLIS,
-            navigationProof = request.target.usesNavigationProofCadence
+            navigationProof = request.target.usesNavigationProofCadence,
+            proofStage = TicketActionTiming.ProofStage.INITIAL.takeIf { request.target.usesNavigationProofCadence }
           )
         } else null
         // Evidence acquisition is read-only and can overlap the owned display protection.
@@ -2086,11 +2087,13 @@ class TicketStreamService : Service() {
                   reusedNavigationEvidence = null
                   if (receivedNavigationEvidence != null) phoneControlState.clearRegistrationEvidence()
                   warmObservation?.cancelAndJoin()
+                  ticketActionTiming?.discardProof(TicketActionTiming.ProofStage.INITIAL)
                   null
                 } else receivedNavigationEvidence?.let {
                   phoneControlState.refreshNavigationEvidence(it, registrationEvidenceFence(), SystemClock.elapsedRealtime())
                 }?.takeIf(::liveNavigationEvidenceCurrent)?.also {
                   warmObservation?.cancelAndJoin()
+                  ticketActionTiming?.discardProof(TicketActionTiming.ProofStage.INITIAL)
                   reusedNavigationEvidence = it
                 }?.second ?: warmObservation?.await()?.takeIf {
                   streamEpoch == preparationEpoch &&
@@ -2102,6 +2105,8 @@ class TicketStreamService : Service() {
                     ) && ticketVisualObservationIsFreshForDispatch(
                       it, SystemClock.elapsedRealtime(), ROOT_KEYFRAME_CACHE_MAX_AGE_MILLIS
                     )
+                }.also { accepted ->
+                  if (accepted == null) ticketActionTiming?.discardProof(TicketActionTiming.ProofStage.INITIAL)
                 }
               }, initialObservationIsCurrent = {
                 reusedNavigationEvidence?.let(::liveNavigationEvidenceCurrent) ?: true
@@ -2462,6 +2467,7 @@ class TicketStreamService : Service() {
       "ticket_action_v3_initial",
       TICKET_ACTION_V3_VISUAL_TIMEOUT_MILLIS,
       navigationProof = request.target.usesNavigationProofCadence && !retainedJournal.navigationDispatchUncertain,
+      proofStage = TicketActionTiming.ProofStage.INITIAL.takeIf { request.target.usesNavigationProofCadence },
       captureRecoveryBudget = captureRecoveryBudget.takeIf {
         retainedJournal.navigationDispatchUncertain &&
           retainedJournal.actionId == request.actionId &&
@@ -2807,7 +2813,8 @@ class TicketStreamService : Service() {
         initialObservation(false)
         observation = awaitStableTicketVisualActionObservation(
           "ticket_action_v3_initial_expired", TICKET_ACTION_V3_VISUAL_TIMEOUT_MILLIS,
-          navigationProof = request.target.usesNavigationProofCadence
+          navigationProof = request.target.usesNavigationProofCadence,
+          proofStage = TicketActionTiming.ProofStage.INITIAL.takeIf { request.target.usesNavigationProofCadence }
         ) ?: return request.terminal("ticket_action_visual_unproved")
         continue
       }
@@ -3335,6 +3342,7 @@ class TicketStreamService : Service() {
     useLiveRegistrationEvidence: Boolean = false,
     captureRecoveryBudget: TicketVisualCaptureRecoveryBudget? = null,
     navigationProof: Boolean = false,
+    proofStage: TicketActionTiming.ProofStage? = null,
     acceptStable: (TicketVisualActionObservation) -> Boolean = { true }
   ): TicketVisualActionObservation? {
     val startedAtMillis = SystemClock.elapsedRealtime()
@@ -3451,6 +3459,15 @@ class TicketStreamService : Service() {
         typedProbes++
         if (current.state == TicketVisualPhoneState.UNKNOWN) unknownProbes++
         consensus.offer(current, allowUnknown, acceptStable)?.let {
+          val stage = proofStage ?: if (navigationProof) when (it.state) {
+            TicketVisualPhoneState.TICKET_LIST, TicketVisualPhoneState.TICKETS_SINGLE_USE_EMPTY,
+            TicketVisualPhoneState.TICKETS_TIME_EMPTY -> TicketActionTiming.ProofStage.LIST
+            TicketVisualPhoneState.UNACTIVATED_DETAIL, TicketVisualPhoneState.ACTIVATED_DETAIL -> TicketActionTiming.ProofStage.DETAIL
+            else -> null
+          } else null
+          if (stage != null) consensus.acceptedPairStartUs?.let { firstCapture ->
+            ticketActionTiming?.proof(stage, startedAtMillis, firstCapture, it.captureStartUs)
+          }
           if (it.detailValidityDay != null) monitoringFullObservation = it
           return it
         }

@@ -5,6 +5,7 @@ import kotlinx.serialization.json.JsonPrimitive
 /** Keeps durable Ticket traces useful without copying client identity or arbitrary runtime text. */
 internal object TicketTracePrivacy {
   private val numericFields = TicketActionTiming.Phase.entries.map { it.field }.toSet() +
+    TicketActionTiming.ProofStage.entries.flatMap { it.fields } +
     setOf("private_samples",
     "blocked_ms",
     "bytes",

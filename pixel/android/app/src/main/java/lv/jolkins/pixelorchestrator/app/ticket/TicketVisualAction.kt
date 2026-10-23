@@ -713,9 +713,12 @@ internal fun ticketVisualObservationsAgree(
  */
 internal class TicketVisualObservationConsensus {
   private var previous: TicketVisualActionObservation? = null
+  var acceptedPairStartUs: Long? = null
+    private set
 
   fun reset() {
     previous = null
+    acceptedPairStartUs = null
   }
 
   fun offer(
@@ -723,6 +726,7 @@ internal class TicketVisualObservationConsensus {
     allowUnknown: Boolean = false,
     acceptStable: (TicketVisualActionObservation) -> Boolean = { true }
   ): TicketVisualActionObservation? {
+    acceptedPairStartUs = null
     if (current.state == TicketVisualPhoneState.UNKNOWN && !allowUnknown) return null
     val prior = previous
     val agrees = prior != null && prior.probeId > 0L && current.probeId > prior.probeId &&
@@ -733,7 +737,9 @@ internal class TicketVisualObservationConsensus {
       previous = current
       return null
     }
-    return current.takeIf(acceptStable)
+    if (!acceptStable(current)) return null
+    acceptedPairStartUs = prior?.captureStartUs
+    return current
   }
 }
 

@@ -370,7 +370,12 @@ The command sends no phone input or restart; repeated or unproved run IDs cannot
 adopt again, and public health exposes only the receipt's run ID, status and reason.
 Detailed success-phase maps are removed from control-code input, observation and cleanup.
 Overall request duration and first-input initiation remain measured; action timing
-retains admission, input and completion. This does not change exact-result
+retains admission, input and completion. Non-consuming Open Latest and Redetect requested
+proofs additionally report bounded initial/list/detail stable-wait duration, the actual
+accepted pair's capture-start span, and newest-picture age at return in the same private
+timing event. Missing proofs remain absent; a live-pair cache hit discards the unused
+initial requested-proof timings. These measurements do not publish picture data or IDs.
+This does not change exact-result
 acknowledgement, keyboard restoration or final panel convergence requirements.
 Steady-state encoding waits at most three seconds after posting an input for its
 complete access unit and honors thread interruption. Timeout enters the encoder
