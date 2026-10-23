@@ -56,6 +56,7 @@ func startupRun(req *requestContext) string {
 	return ""
 }
 func (a *App) upgrade(w http.ResponseWriter, req *requestContext) {
+	handlerStarted := time.Now()
 	deny := func(out *Response) { req.finish(w, out) }
 	if !a.originAllowed(req.r.Header.Get("Origin")) {
 		deny(apiError(403, "bad_origin", "WebSocket origin is not allowed."))
@@ -64,7 +65,9 @@ func (a *App) upgrade(w http.ResponseWriter, req *requestContext) {
 	a.authorityMu.Lock()
 	generation := a.authority.generation
 	a.authorityMu.Unlock()
+	membershipStarted := time.Now()
 	m, denied := a.member(req, memberOptions{requireFresh: true})
+	membershipMillis := min(max(time.Since(membershipStarted).Milliseconds(), 0), 120000)
 	email, session := "", ""
 	var trial *TrialMeter
 	admitted := false
@@ -152,6 +155,7 @@ func (a *App) upgrade(w http.ResponseWriter, req *requestContext) {
 	for _, cookie := range req.cookies {
 		w.Header().Add("Set-Cookie", cookie)
 	}
+	handlerToAcceptMillis := min(max(time.Since(handlerStarted).Milliseconds(), 0), 120000)
 	socket, err := websocket.Accept(w, req.r, &websocket.AcceptOptions{Subprotocols: []string{"ticket.video.v1"}, InsecureSkipVerify: true, CompressionMode: websocket.CompressionDisabled})
 	if err != nil {
 		return
@@ -183,7 +187,7 @@ func (a *App) upgrade(w http.ResponseWriter, req *requestContext) {
 		closeSocket(socket, websocket.StatusPolicyViolation, "connection limit reached", 2*time.Second)
 		return
 	}
-	a.runSocket(r, c, opening)
+	a.runSocket(r, c, opening, membershipMillis, handlerToAcceptMillis)
 }
 func closeSocket(socket *websocket.Conn, code websocket.StatusCode, reason string, budget time.Duration) {
 	done := make(chan struct{})
@@ -198,7 +202,7 @@ func closeSocket(socket *websocket.Conn, code websocket.StatusCode, reason strin
 		<-done
 	}
 }
-func (a *App) runSocket(r *Runtime, c *Client, opening string) {
+func (a *App) runSocket(r *Runtime, c *Client, opening string, membershipMillis, handlerToAcceptMillis int64) {
 	generation := r.addViewer(c.sessionID)
 	if c.trial == nil {
 		r.retainOpening(c.sessionID, 30*time.Second, "public_open_grace", c.startupTrace)
@@ -209,7 +213,11 @@ func (a *App) runSocket(r *Runtime, c *Client, opening string) {
 	a.hub.lastClientAt = nowUS()
 	config, frame := a.hub.warmStart(nowUS())
 	a.hubMu.Unlock()
-	a.logRuntime("ticket_remote_relay", "info", "video_socket_open", traceID("browser", c.sessionID), map[string]any{"video": true, "version": ServerVersion, "visibility": c.video.visibility})
+	detail := map[string]any{"video": true, "version": ServerVersion, "visibility": c.video.visibility, "handlerToAcceptMillis": handlerToAcceptMillis}
+	if c.trial == nil {
+		detail["membershipMillis"] = membershipMillis
+	}
+	a.logRuntime("ticket_remote_relay", "info", "video_socket_open", traceID("browser", c.sessionID), detail)
 	r.ensureStarted("video_socket_open")
 	raw, _ := json.Marshal(map[string]string{"type": "opening", "openingClass": opening})
 	c.text(raw)

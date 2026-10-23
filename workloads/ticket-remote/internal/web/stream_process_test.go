@@ -1112,6 +1112,51 @@ func TestProcessDurableMembershipRevokesWithoutHTTPSnapshot(t *testing.T) {
 	}
 	mustMedia(t, close.Code == websocket.StatusPolicyViolation && close.Reason == "access_removed")
 }
+func TestProcessAdmissionTimingsUseExistingPrivateOpeningLog(t *testing.T) {
+	for _, member := range []bool{true, false} {
+		name := "guest"
+		if member {
+			name = "member"
+		}
+		t.Run(name, func(t *testing.T) {
+			r := startProcess(t)
+			r.fixture.snapshotDelay.Store(300)
+			cookie, query := processOwnerCookie(), ""
+			if !member {
+				cookie, query = processGuestCookie("guest-session"), "&trial_page="+strings.Repeat("a", 32)
+			}
+			if _, _, err := r.connectAs(cookie, query); err != nil {
+				t.Fatal(err)
+			}
+			var detail map[string]any
+			processWait(t, 2*time.Second, func() bool {
+				for _, call := range r.calls("append-safe-operational-log") {
+					if call["event"] == "stream_opened" {
+						if err := json.Unmarshal([]byte(text(call, "detailJson")), &detail); err != nil {
+							t.Fatal(err)
+						}
+						return true
+					}
+				}
+				return false
+			})
+			handler, ok := floatValue(detail["handlerToAcceptMillis"])
+			if !ok || handler < 0 || handler > 120000 {
+				t.Fatalf("missing or unbounded handler timing: %v", detail)
+			}
+			membership, measured := floatValue(detail["membershipMillis"])
+			if member && (!measured || membership < 300 || membership > handler) {
+				t.Fatalf("fresh membership delay was not measured: %v", detail)
+			}
+			if !member {
+				if _, exists := detail["membershipMillis"]; exists {
+					t.Fatalf("guest must not claim a member check: %v", detail)
+				}
+			}
+		})
+	}
+}
+
 func TestProcessMembershipFencesFailedSnapshotAdmissionRaceAndEventDisconnect(t *testing.T) {
 	t.Run("failed-final-snapshot", func(t *testing.T) {
 		r := startProcess(t)
