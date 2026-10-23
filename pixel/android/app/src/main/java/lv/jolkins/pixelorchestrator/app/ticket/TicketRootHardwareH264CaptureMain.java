@@ -355,6 +355,9 @@ public final class TicketRootHardwareH264CaptureMain {
           source.releaseReadableBitmap();
           source.close();
         }
+        if (controlCodeVisualProbeActive && visualProbeRequest.navigationProof) {
+          completeNavigationProbe(controlCodeVisualProbeRequest, visualProbeRequest, SystemClock.elapsedRealtime());
+        }
         // Primer posts are internal encoder work for one captured source picture. Keep --frames
         // probe semantics and the public frame count tied to captured pictures, not primer posts.
         sent += 1;
@@ -645,28 +648,12 @@ public final class TicketRootHardwareH264CaptureMain {
             cmd.startsWith("control_code_cleanup_visual_probe:") ||
             cmd.startsWith("ticket_action_visual_probe:") ||
             cmd.startsWith("ticket_navigation_visual_probe:") ||
+            cmd.startsWith("ticket_navigation_visual_probe_pair:") ||
             cmd.startsWith("ticket_current_visual_probe:")
           ) {
-            int separator = cmd.lastIndexOf(':');
-            long probeId = parseLong(cmd.substring(separator + 1), 0L);
-            if (probeId <= 0L) {
-              continue;
-            }
-            boolean cleanup = cmd.startsWith("control_code_cleanup_visual_probe:");
-            boolean submitLayout = cmd.startsWith("control_code_submit_visual_probe:");
-            boolean ticketCurrentOnly = cmd.startsWith("ticket_current_visual_probe:");
-            boolean navigationProof = cmd.startsWith("ticket_navigation_visual_probe:");
-            boolean ticketAction = cmd.startsWith("ticket_action_visual_probe:") || ticketCurrentOnly || navigationProof;
-            controlCodeVisualProbeRequest.set(new ControlCodeVisualProbeRequest(
-              probeId,
-              ticketAction ? "ticket_action" : (cleanup ? "control_code_cleanup" : (submitLayout ? "control_code_submit_layout" : "control_code_after_ok")),
-              cleanup,
-              submitLayout,
-              ticketAction,
-              ticketCurrentOnly,
-              navigationProof,
-              SystemClock.elapsedRealtime() + CONTROL_CODE_VISUAL_PROBE_MILLIS
-            ));
+            ControlCodeVisualProbeRequest requested = visualProbeRequest(cmd, SystemClock.elapsedRealtime());
+            if (requested == null) continue;
+            controlCodeVisualProbeRequest.set(requested);
             requestNextSyncFrame(syncFrameRequested, frameWaitLock);
           }
         }
@@ -679,6 +666,34 @@ public final class TicketRootHardwareH264CaptureMain {
     return thread;
   }
 
+  private static ControlCodeVisualProbeRequest visualProbeRequest(String command, long nowMillis) {
+    String[] parts = command.split(":", -1);
+    boolean pair = parts[0].equals("ticket_navigation_visual_probe_pair");
+    if (parts.length != (pair ? 3 : 2)) return null;
+    long id = parseLong(parts[1], 0L);
+    long nextId = pair ? parseLong(parts[2], 0L) : 0L;
+    if (id <= 0L || (pair && (nextId <= 0L || nextId != id + 1L))) return null;
+    boolean cleanup = parts[0].equals("control_code_cleanup_visual_probe");
+    boolean submit = parts[0].equals("control_code_submit_visual_probe");
+    boolean current = parts[0].equals("ticket_current_visual_probe");
+    boolean navigation = pair || parts[0].equals("ticket_navigation_visual_probe");
+    boolean action = parts[0].equals("ticket_action_visual_probe") || current || navigation;
+    if (!action && !cleanup && !submit && !parts[0].equals("control_code_visual_probe")) return null;
+    return new ControlCodeVisualProbeRequest(id,
+      action ? "ticket_action" : (cleanup ? "control_code_cleanup" : (submit ? "control_code_submit_layout" : "control_code_after_ok")),
+      cleanup, submit, action, current, navigation, nowMillis + CONTROL_CODE_VISUAL_PROBE_MILLIS, nextId);
+  }
+
+  private static void completeNavigationProbe(AtomicReference<ControlCodeVisualProbeRequest> current,
+    ControlCodeVisualProbeRequest completed, long nowMillis) {
+    completed.untilMillis.set(0L);
+    if (completed.nextId > 0L && nowMillis <= completed.deadlineMillis) {
+      // Reserve the next legal capture before returning to ordinary work, without reviving an overwritten batch.
+      current.compareAndSet(completed, new ControlCodeVisualProbeRequest(completed.nextId,
+        completed.reason, false, false, true, false, true, completed.deadlineMillis));
+    }
+  }
+
   private static final class ControlCodeVisualProbeRequest {
     final long id;
     final String reason;
@@ -687,6 +702,8 @@ public final class TicketRootHardwareH264CaptureMain {
     final boolean ticketAction;
     final boolean ticketCurrentOnly;
     final boolean navigationProof;
+    final long nextId;
+    final long deadlineMillis;
     final AtomicLong untilMillis;
     final AtomicLong lastReportMillis = new AtomicLong(0L);
     final AtomicBoolean generated = new AtomicBoolean(false);
@@ -701,6 +718,11 @@ public final class TicketRootHardwareH264CaptureMain {
       boolean navigationProof,
       long untilMillis
     ) {
+      this(id, reason, cleanup, submitLayout, ticketAction, ticketCurrentOnly, navigationProof, untilMillis, 0L);
+    }
+
+    ControlCodeVisualProbeRequest(long id, String reason, boolean cleanup, boolean submitLayout,
+      boolean ticketAction, boolean ticketCurrentOnly, boolean navigationProof, long untilMillis, long nextId) {
       this.id = id;
       this.reason = reason;
       this.cleanup = cleanup;
@@ -708,6 +730,8 @@ public final class TicketRootHardwareH264CaptureMain {
       this.ticketAction = ticketAction;
       this.ticketCurrentOnly = ticketCurrentOnly;
       this.navigationProof = navigationProof;
+      this.nextId = nextId;
+      this.deadlineMillis = untilMillis;
       this.untilMillis = new AtomicLong(untilMillis);
     }
 

@@ -3372,6 +3372,8 @@ class TicketStreamService : Service() {
     val consensus = TicketVisualObservationConsensus()
     var consensusStreamEpoch = baselineStreamEpoch
     var consensusRestartCount = baselineRestartCount
+    var pendingNavigationProbeId: Long? = null
+    var navigationRequestedAtMillis = 0L
     while (true) {
       val nowMillis = SystemClock.elapsedRealtime()
       if (nowMillis >= deadline.until) {
@@ -3386,6 +3388,7 @@ class TicketStreamService : Service() {
         if (streamEpoch != consensusStreamEpoch || health.restartCount != consensusRestartCount) {
           sourceChanged = true
           consensus.reset()
+          pendingNavigationProbeId = null
           consensusStreamEpoch = streamEpoch
           consensusRestartCount = health.restartCount
         }
@@ -3403,6 +3406,7 @@ class TicketStreamService : Service() {
       ) {
         sourceChanged = true
         consensus.reset()
+        pendingNavigationProbeId = null
         consensusStreamEpoch = beforeProbeStreamEpoch
         consensusRestartCount = beforeProbeRestartCount
       }
@@ -3415,11 +3419,16 @@ class TicketStreamService : Service() {
           registrationEvidenceFence(), SystemClock.elapsedRealtime()
         )?.let { return it.second }
       }
-      val started = SystemClock.elapsedRealtime()
-      val probeId = if (currentOnly) {
+      val started = if (pendingNavigationProbeId != null) navigationRequestedAtMillis else SystemClock.elapsedRealtime()
+      val probeId = if (navigationProof && !currentOnly) {
+        pendingNavigationProbeId?.also { pendingNavigationProbeId = null }
+          ?: rootHardwareH264CaptureEngine.requestTicketNavigationVisualProbePair(reason)?.let {
+            navigationRequestedAtMillis = started
+            pendingNavigationProbeId = it.second
+            it.first
+          }
+      } else if (currentOnly) {
         rootHardwareH264CaptureEngine.requestTicketCurrentVisualProbe(reason)
-      } else if (navigationProof) {
-        rootHardwareH264CaptureEngine.requestTicketNavigationVisualProbe(reason)
       } else {
         rootHardwareH264CaptureEngine.requestTicketActionVisualProbe(reason)
       }
@@ -3443,6 +3452,7 @@ class TicketStreamService : Service() {
         // Never combine evidence across a restarted capture source, even when both pictures look
         // alike. The next two probes must agree inside the replacement source generation.
         consensus.reset()
+        pendingNavigationProbeId = null
         consensusStreamEpoch = afterProbeStreamEpoch
         consensusRestartCount = afterProbeRestartCount
         delay(TICKET_ACTION_V3_PROBE_GAP_MILLIS)

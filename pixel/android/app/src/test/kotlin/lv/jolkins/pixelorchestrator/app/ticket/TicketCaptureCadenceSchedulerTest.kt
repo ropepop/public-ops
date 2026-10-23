@@ -2,9 +2,72 @@ package lv.jolkins.pixelorchestrator.app.ticket
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
 import org.junit.Test
 
 class TicketCaptureCadenceSchedulerTest {
+  @Test fun aReservedSiblingOwnsTheNextCaptureBeforeTheHostCanRequestIt() {
+    val main = TicketRootHardwareH264CaptureMain::class.java
+    val requestType = Class.forName(main.name + "\$ControlCodeVisualProbeRequest")
+    val parse = main.getDeclaredMethod("visualProbeRequest", String::class.java, java.lang.Long.TYPE)
+      .apply { isAccessible = true }
+    val complete = main.getDeclaredMethod("completeNavigationProbe", AtomicReference::class.java,
+      requestType, java.lang.Long.TYPE).apply { isAccessible = true }
+    fun request(command: String, at: Long = 1_500L): Any? = parse.invoke(null, command, at)
+    fun field(value: Any, name: String): Any = requireNotNull(requestType.getDeclaredField(name)
+      .apply { isAccessible = true }.get(value))
+    fun until(value: Any) = (field(value, "untilMillis") as AtomicLong).get()
+    fun secondCaptureAt(paired: Boolean): Long {
+      val cadence = TicketCaptureCadenceScheduler(1_000)
+      cadence.parkOrdinaryCapture()
+      assertTrue(cadence.beginCapture(1_000, true, false))
+      assertTrue(cadence.enableDemandGateAndLatchOrdinaryCapture(5_000, 1_500))
+      assertFalse(cadence.beginCapture(1_500, true, true))
+      val first = requireNotNull(request(if (paired) "ticket_navigation_visual_probe_pair:1:2"
+        else "ticket_navigation_visual_probe:1"))
+      val current = AtomicReference(first)
+      complete.invoke(null, current, first, 1_988L)
+      val sibling = current.get()
+      val reserved = until(sibling) >= 2_000L
+      assertEquals(paired, reserved)
+      assertEquals(0L, cadence.waitMillis(2_000, reserved, reserved))
+      assertTrue(cadence.beginCapture(2_000, reserved, reserved))
+      if (paired) {
+        assertEquals(2L, field(sibling, "id"))
+        assertEquals(4_000L, until(sibling))
+        complete.invoke(null, current, sibling, 2_420L)
+        assertEquals(0L, until(current.get()))
+        return 2_000L
+      }
+      // The host's next request arrives after ordinary work has already taken the slot.
+      assertEquals(472L, cadence.waitMillis(2_028, true, true))
+      assertFalse(cadence.beginCapture(2_500, true, true))
+      return 2_500L
+    }
+    assertEquals(1_000L, secondCaptureAt(false) - 1_500L)
+    assertEquals(500L, secondCaptureAt(true) - 1_500L)
+    for (command in listOf("ticket_navigation_visual_probe_pair:0:1", "ticket_navigation_visual_probe_pair:1:1",
+        "ticket_navigation_visual_probe_pair:1:3", "ticket_navigation_visual_probe_pair:1:2:3",
+        "ticket_navigation_visual_probe_pair:9223372036854775807:-9223372036854775808")) assertNull(request(command))
+    for (replacement in listOf(false, true)) {
+      val first = requireNotNull(request("ticket_navigation_visual_probe_pair:7:8"))
+      val other = requireNotNull(request("ticket_action_visual_probe:9"))
+      val current = AtomicReference(if (replacement) other else first)
+      complete.invoke(null, current, first, if (replacement) 1_988L else 4_001L)
+      assertTrue(current.get() === if (replacement) other else first)
+      assertEquals(if (replacement) 4_000L else 0L, until(current.get()))
+    }
+    for (command in listOf("control_code_visual_probe", "control_code_submit_visual_probe",
+        "control_code_cleanup_visual_probe", "ticket_action_visual_probe", "ticket_current_visual_probe")) {
+      val legacy = requireNotNull(request("$command:10"))
+      assertEquals(0L, field(legacy, "nextId"))
+      assertEquals(4_000L, until(legacy))
+    }
+  }
+
   @Test fun privateNavigationPicturesCannotEncodeEarlyOrConsumeViewerDemand() {
     val cadence = TicketCaptureCadenceScheduler(1_000)
     cadence.parkOrdinaryCapture()

@@ -9,8 +9,66 @@ import kotlinx.coroutines.cancel
 import lv.jolkins.pixelorchestrator.rootexec.RootExecutor
 import lv.jolkins.pixelorchestrator.rootexec.RootResult
 import kotlin.time.Duration
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 
 class TicketVisualTerminalOwnershipTest {
+  @Test fun navigationReservationsUseOneWriteAndLateAbandonedIdsCannotAnswerAnotherWait() {
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+    val root = object : RootExecutor {
+      override suspend fun isRootAvailable(): Boolean = error("No root operation expected")
+      override suspend fun run(command: String, timeout: Duration): RootResult = error("No root operation expected")
+      override suspend fun runScript(script: String, timeout: Duration): RootResult = error("No root operation expected")
+    }
+    val writes = ByteArrayOutputStream()
+    val process = object : Process() {
+      override fun getOutputStream() = writes
+      override fun getInputStream() = ByteArrayInputStream(byteArrayOf())
+      override fun getErrorStream() = ByteArrayInputStream(byteArrayOf())
+      override fun waitFor() = 0
+      override fun exitValue() = 0
+      override fun destroy() = Unit
+      override fun isAlive() = true
+    }
+    try {
+      val engine = TicketRootHardwareH264CaptureEngine(scope, root, onFrame = { error("No public media expected") })
+      engine.javaClass.getDeclaredField("encoderProcess").apply { isAccessible = true }.set(engine, process)
+      val generation = engine.advanceCaptureGeneration()
+      val abandoned = requireNotNull(engine.requestTicketNavigationVisualProbePair("initial"))
+      assertEquals(1L to 2L, abandoned)
+      assertEquals("ticket_navigation_visual_probe_pair:1:2\n", writes.toString("UTF-8"))
+      fun frame(id: Long, captured: Long, received: Long, source: Long = generation,
+        state: String = "ticket_list") = engine.ingestStderrLine(
+        "CONTROL_CODE_VISUAL result=$state probe_id=$id method=ticket_action_visual_probe " +
+          "capture_start_us=${captured * 1_000L}", received, source)
+      frame(abandoned.first, 1_100L, 1_500L)
+      assertEquals(null, engine.recentControlCodeVisualProbeAfter(abandoned.second, 1_000L))
+      // The initial waiter may have been cancelled for a guarded live-cache hit; the native read is bounded, not joined.
+      val next = requireNotNull(engine.requestTicketNavigationVisualProbePair("post_navigation"))
+      assertEquals(3L to 4L, next)
+      frame(abandoned.second, 1_600L, 2_100L, state = "vivi_home")
+      frame(next.first, 2_000L, 2_400L)
+      assertEquals(null, engine.recentControlCodeVisualProbeAfter(next.second, 1_900L))
+      frame(next.second, 2_500L, 2_900L)
+      val consensus = TicketVisualObservationConsensus()
+      for (id in listOf(next.first, next.second)) {
+        val raw = requireNotNull(engine.recentControlCodeVisualProbeAfter(id, 1_900L)).ticketActionObservation!!
+        val observation = raw.copy(atMillis = 1_900L)
+        assertEquals(true, ticketVisualObservationIsFreshForDispatch(observation, 2_900L, 3_000L))
+        val accepted = consensus.offer(observation)
+        assertEquals(if (id == next.second) next.second else null, accepted?.probeId)
+        assertEquals(if (id == next.first) 2_000_000L else 2_500_000L, observation.captureStartUs)
+      }
+      engine.advanceCaptureGeneration()
+      frame(next.second, 3_000L, 3_400L)
+      assertEquals(null, engine.recentControlCodeVisualProbeAfter(next.second, 1_900L))
+      assertEquals(5L, engine.requestTicketActionVisualProbe("legacy"))
+      assertEquals(6L to 7L, engine.requestTicketNavigationVisualProbePair("next_source"))
+      assertEquals("ticket_navigation_visual_probe_pair:1:2\nticket_navigation_visual_probe_pair:3:4\n" +
+        "ticket_action_visual_probe:5\nticket_navigation_visual_probe_pair:6:7\n", writes.toString("UTF-8"))
+    } finally { process.destroy(); writes.close(); scope.cancel() }
+  }
+
   @Test
   fun privateDiscoveryProbePreservesOldPayloadsAndRejectsMalformedOrOldSourceAuthority() {
     val observations = mutableListOf<TicketVisualActionObservation>()
@@ -79,6 +137,10 @@ class TicketVisualTerminalOwnershipTest {
       ticketVisualJournalReconciled(journal, request, it)
     })?.probeId)
     assertEquals(4_000_000L, consensus.acceptedPairStartUs)
+    consensus.reset()
+    assertEquals(null, offer(8, TicketVisualPhoneState.UNACTIVATED_DETAIL))
+    assertEquals(null, offer(9, TicketVisualPhoneState.TICKET_LIST))
+    assertEquals(10L, offer(10, TicketVisualPhoneState.TICKET_LIST)?.probeId)
   }
 
   @Test fun requestedProofTimingSeparatesWaitCaptureSpanAndReceiptAgeWithoutInventingCacheMetrics() {
