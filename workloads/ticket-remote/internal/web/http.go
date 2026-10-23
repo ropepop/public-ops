@@ -231,6 +231,15 @@ func staticAsset(req *requestContext, path string) *Response {
 	out.Header.Set("Content-Type", mime)
 	out.Header.Set("Accept-Ranges", "bytes")
 	noStore(out.Header)
+	// The fixed fallback version cannot identify immutable release bytes.
+	if current := assetVersion(); current != ServerVersion && req.q("v") == current && len(req.cookies) == 0 {
+		switch key {
+		case "static/app.js", "static/app.css", "static/spacetime-client.js", "static/page-activity.js", "static/ticket-slider-light.woff2", "static/ticket-slider-semibold.woff2":
+			out.Header.Set("Cache-Control", "private, max-age=3600, immutable")
+			out.Header.Del("Pragma")
+			out.Header.Del("Expires")
+		}
+	}
 	out.Header.Set("Content-Length", strconv.Itoa(len(data)))
 	if contentRange != "" {
 		out.Header.Set("Content-Range", contentRange)
