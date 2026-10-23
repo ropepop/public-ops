@@ -2041,8 +2041,7 @@ class TicketStreamService : Service() {
         val warmObservation = if (!request.target.activatesTicket &&
           !recoveringControlCodeCheckpointAtStart && preparationTouch != null &&
           streamActive && preparationEpoch > 0L &&
-          rootHardwareH264CaptureEngine.snapshot().active &&
-          receivedNavigationEvidence?.let(::liveNavigationEvidenceCurrent) != true
+          rootHardwareH264CaptureEngine.snapshot().active
         ) async {
           awaitStableTicketVisualActionObservation(
             "ticket_action_v3_initial", TICKET_ACTION_V3_VISUAL_TIMEOUT_MILLIS
@@ -2087,7 +2086,10 @@ class TicketStreamService : Service() {
                   if (receivedNavigationEvidence != null) phoneControlState.clearRegistrationEvidence()
                   warmObservation?.cancelAndJoin()
                   null
-                } else receivedNavigationEvidence?.takeIf(::liveNavigationEvidenceCurrent)?.also {
+                } else receivedNavigationEvidence?.let {
+                  phoneControlState.refreshNavigationEvidence(it, registrationEvidenceFence(), SystemClock.elapsedRealtime())
+                }?.takeIf(::liveNavigationEvidenceCurrent)?.also {
+                  warmObservation?.cancelAndJoin()
                   reusedNavigationEvidence = it
                 }?.second ?: warmObservation?.await()?.takeIf {
                   streamEpoch == preparationEpoch &&

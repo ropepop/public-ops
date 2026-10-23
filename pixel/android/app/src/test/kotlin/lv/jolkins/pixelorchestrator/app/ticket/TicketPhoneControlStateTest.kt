@@ -316,6 +316,39 @@ class TicketPhoneControlStateTest {
     }
   }
 
+  @Test fun protectionCanReplaceAnAgedAdmittedPairOnlyInsideItsOriginalContextAndFence() {
+    for (change in listOf("none", "focus", "touch", "source", "identity", "geometry")) {
+      val state = TicketPhoneControlState("pc-test")
+      fun picture(at: Long) = liveObservation(at).copy(backBounds = TicketVisualProbeBounds(170, 4, 187, 20))
+      state.observe(picture(1_000), false, evidenceFence)
+      state.observe(picture(2_000), false, evidenceFence)
+      val admitted = state.prepareVisualAction(TicketVisualActionTarget.OPEN_LATEST_UNACTIVATED, true, evidenceFence, 2_100)!!
+      val currentFence = when (change) {
+        "focus" -> evidenceFence.copy(windowId = 18)
+        "touch" -> evidenceFence.copy(touchGeneration = 1)
+        "source" -> evidenceFence.copy(captureGeneration = 8)
+        else -> evidenceFence
+      }
+      fun after(at: Long) = picture(at).copy(
+        captureGeneration = currentFence.captureGeneration,
+        currentAnchor = if (change == "identity") "different" else admitted.second.currentAnchor,
+        backBounds = if (change == "geometry") TicketVisualProbeBounds(150, 4, 165, 20) else admitted.second.backBounds)
+      val action = TicketVisualActionSnapshot(target = TicketVisualActionTarget.OPEN_LATEST_UNACTIVATED.wireName, phase = "starting_visual_stream")
+      for (at in listOf(3_000L, 4_000L)) state.observe(after(at), busy = true,
+        evidenceFence = currentFence.takeIf { ticketActionMayPrepareLiveEvidence(action, false) })
+      assertFalse(state.registrationEvidenceIsCurrent(admitted, currentFence, 4_200))
+      val refreshed = state.refreshNavigationEvidence(admitted, currentFence, 4_200)
+      if (change == "none") {
+        assertNotNull(refreshed)
+        assertEquals(3_000_000L, refreshed!!.first.captureStartUs)
+        assertEquals(4_000_000L, refreshed.second.captureStartUs)
+        assertEquals(0L, refreshed.first.probeId)
+        assertEquals(admitted.fence, refreshed.fence)
+        assertTrue(state.registrationEvidenceIsCurrent(refreshed, currentFence, 4_200))
+      } else assertNull(change, refreshed)
+    }
+  }
+
   @Test fun navigationAdmissionCannotKeepARestrictedOrIncompletePair() {
     for (restriction in listOf("consuming", "busy", "input", "recovery", "disallowed", "no_close", "null_fence", "changed_fence", "expired")) {
       val state = TicketPhoneControlState("pc-test")

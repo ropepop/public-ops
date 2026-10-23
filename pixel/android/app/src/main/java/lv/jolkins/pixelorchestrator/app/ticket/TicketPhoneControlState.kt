@@ -215,6 +215,13 @@ internal class TicketPhoneControlState(
   ): Boolean = evidence.contextRevision == updates.value.contextRevision &&
     evidence.fence == registrationFence && evidence.fence == fence && evidence.isFresh(nowMillis)
 
+  @Synchronized
+  fun refreshNavigationEvidence(admitted: TicketRegistrationVisualEvidence,
+    fence: TicketRegistrationEvidenceFence?, nowMillis: Long): TicketRegistrationVisualEvidence? =
+    registrationEvidence(admitted.contextRevision, fence, nowMillis)?.takeIf {
+      it.fence == admitted.fence && ticketVisualObservationsAgree(admitted.second, it.second)
+    }
+
   suspend fun awaitRegistrationEvidence(
     revision: String,
     fence: () -> TicketRegistrationEvidenceFence?,
