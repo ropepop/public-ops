@@ -593,13 +593,13 @@ public final class TicketVisualDateGlyphRecognizer {
         right = Math.max(right, x);
         bottom = Math.max(bottom, y);
         count += 1;
-        for (int dy = -1; dy <= 1; dy++) {
-          for (int dx = -1; dx <= 1; dx++) {
-            if (dx == 0 && dy == 0) continue;
-            int nextX = x + dx;
-            int nextY = y + dy;
-            if (nextX < 0 || nextX >= width || nextY < 0 || nextY >= height) continue;
-            int next = nextY * width + nextX;
+        int firstX = Math.max(0, x - 1), lastX = Math.min(width - 1, x + 1);
+        int firstY = Math.max(0, y - 1), lastY = Math.min(height - 1, y + 1);
+        for (int nextY = firstY; nextY <= lastY; nextY++) {
+          int rowBase = nextY * width;
+          for (int nextX = firstX; nextX <= lastX; nextX++) {
+            int next = rowBase + nextX;
+            if (next == current) continue;
             if (dark[next] && !seen[next]) {
               seen[next] = true;
               queue[tail++] = next;
