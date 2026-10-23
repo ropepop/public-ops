@@ -12,6 +12,10 @@ import lv.jolkins.pixelorchestrator.rootexec.RootResult
 import kotlin.time.Duration
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.put
 
 class TicketVisualTerminalOwnershipTest {
   @Test fun navigationReservationsUseOneWriteAndLateAbandonedIdsCannotAnswerAnotherWait() {
@@ -67,6 +71,8 @@ class TicketVisualTerminalOwnershipTest {
       assertEquals(6L to 7L, engine.requestTicketNavigationVisualProbePair("next_source"))
       assertEquals("ticket_navigation_visual_probe_pair:1:2\nticket_navigation_visual_probe_pair:3:4\n" +
         "ticket_action_visual_probe:5\nticket_navigation_visual_probe_pair:6:7\n", writes.toString("UTF-8"))
+      assertEquals(8L, engine.requestTicketNavigationVisualProbe("continuation"))
+      assertEquals("ticket_navigation_visual_probe:8", writes.toString("UTF-8").trimEnd().lineSequence().last())
     } finally { process.destroy(); writes.close(); scope.cancel() }
   }
 
@@ -157,10 +163,8 @@ class TicketVisualTerminalOwnershipTest {
     timing.proof(TicketActionTiming.ProofStage.LIST, 1_000L, requireNotNull(consensus.acceptedPairStartUs), last.captureStartUs,
       2_140_000L, 2, firstObserved = first, accepted = last)
     val expected = mapOf("list_proof_wait_ms" to "1275", "list_proof_span_ms" to "500", "list_proof_age_ms" to "175",
-      "list_proof_capture_ms" to "40", "list_proof_probes" to "2",
-      "list_proof_pending_sibling" to "0", "list_proof_unused_sibling_captured" to "0",
-      "list_proof_first_capture_offset_ms" to "600", "list_proof_first_unknown" to "0", "list_proof_first_matches_accepted" to "1")
-    assertEquals("0", TicketTracePrivacy.allowlistedFields(timing.detail())["list_proof_pending_sibling"])
+      "list_proof_capture_ms" to "40", "list_proof_probes" to "2")
+    assertEquals("0", TicketTracePrivacy.allowlistedFields(timing.proofDetail())["list_proof_pending_sibling"])
     assertEquals(expected, TicketTracePrivacy.allowlistedFields(timing.detail()))
     now = 2_500L
     timing.proof(TicketActionTiming.ProofStage.LIST, 1_000L, 1_600_000L, 2_100_000L)
@@ -217,7 +221,7 @@ class TicketVisualTerminalOwnershipTest {
       timing.proof(TicketActionTiming.ProofStage.LIST, 1_000L, requireNotNull(consensus.acceptedPairStartUs),
         accepted.captureStartUs, requestedProbes = if (requiresThird) 3 else 2,
         firstObserved = first, accepted = accepted, pendingSiblingId = pending)
-      fun fields() = TicketTracePrivacy.allowlistedFields(timing.detail())
+      fun fields() = TicketTracePrivacy.allowlistedFields(timing.detail() + " " + timing.proofDetail())
       assertEquals("100", fields()["list_proof_first_capture_offset_ms"])
       assertEquals(if (firstState == TicketVisualPhoneState.UNKNOWN) "1" else "0", fields()["list_proof_first_unknown"])
       assertEquals(if (requiresThird) "0" else "1", fields()["list_proof_first_matches_accepted"])
@@ -233,7 +237,7 @@ class TicketVisualTerminalOwnershipTest {
       assertFalse(timing.detail().contains("private_ticket_anchor"))
       assertFalse(timing.detail().contains("probe_id"))
       assertFalse(timing.detail().contains("generation"))
-      assertEquals(fields(), TicketTracePrivacy.allowlistedFields(timing.detail() +
+      assertEquals(fields(), TicketTracePrivacy.allowlistedFields(timing.detail() + " " + timing.proofDetail() +
         " probe_id=13 pending_sibling_id=13 capture_generation=77 ticket_anchor=private_ticket_anchor"))
       fields().forEach { (field, value) -> assertEquals(value.toLong(), TicketTracePrivacy.typedFieldValue(field, value)?.content?.toLong()) }
       timing.discardProof(TicketActionTiming.ProofStage.LIST)
@@ -250,6 +254,40 @@ class TicketVisualTerminalOwnershipTest {
       val terminal = fields()
       timing.observeProbe(frame(15, 3_600))
       assertEquals(terminal, fields())
+    }
+  }
+
+  @Test fun completeActionTimingsSurviveTheActualOperationalEnvelopeBounds() {
+    var now = 1_000L
+    val timing = TicketActionTiming({ now })
+    now = 60_000L
+    TicketActionTiming.Phase.entries.forEach(timing::mark)
+    val first = TicketVisualActionObservation(1, TicketVisualPhoneState.TICKET_LIST,
+      currentAnchor = "private_ticket_anchor", captureGeneration = 7, captureStartUs = 1_100_000L, atMillis = 1_000L)
+    val accepted = first.copy(probeId = 2, captureStartUs = 1_600_000L)
+    TicketActionTiming.ProofStage.entries.forEach {
+      timing.proof(it, 1_000L, first.captureStartUs, accepted.captureStartUs, 1_640_000L, 2,
+        first, accepted, 3)
+    }
+    val original = TicketTracePrivacy.allowlistedFields(timing.detail())
+    val diagnostic = TicketTracePrivacy.allowlistedFields(timing.proofDetail())
+    assertEquals(23, original.size)
+    assertEquals(15, diagnostic.size)
+    assertEquals(emptySet<String>(), original.keys.intersect(diagnostic.keys))
+    assertEquals("59000", original["terminal_ms"])
+    assertEquals("2", original["detail_proof_probes"])
+    assertEquals("1", diagnostic["detail_proof_pending_sibling"])
+    assertEquals("ticket_action_proof_timing", TicketTracePrivacy.eventName("ticket_action_proof_timing"))
+    for (fields in listOf(original, diagnostic)) {
+      val envelope = buildJsonObject {
+        put("eventAtEpochMillis", 1_792_786_500_000L)
+        put("eventAtPhoneUptimeMillis", 8_000_000_000L)
+        fields.forEach { (key, value) -> put(key, requireNotNull(TicketTracePrivacy.typedFieldValue(key, value))) }
+      }
+      assertEquals(envelope, Json.parseToJsonElement(boundedTicketOperationalDetailJson(envelope.toString())).jsonObject)
+      assertEquals(true, envelope.size <= 32)
+      assertEquals(true, envelope.toString().toByteArray(Charsets.UTF_8).size <= 1_024)
+      assertFalse(envelope.toString().contains("private_ticket_anchor"))
     }
   }
 

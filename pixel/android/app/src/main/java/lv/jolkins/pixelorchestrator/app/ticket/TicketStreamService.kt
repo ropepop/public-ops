@@ -1984,6 +1984,8 @@ class TicketStreamService : Service() {
       enqueueTicketSpacetimeTraceEvent(
         "ticket_action_timing", TicketTracePrivacy.allowlistedFields(timing.detail()), command.id
       )
+      val proofFields = TicketTracePrivacy.allowlistedFields(timing.proofDetail())
+      if (proofFields.isNotEmpty()) enqueueTicketSpacetimeTraceEvent("ticket_action_proof_timing", proofFields, command.id)
       if (ticketActionTiming === timing) ticketActionTiming = null
       withContext(NonCancellable) {
         sessionMutex.withLock { ticketVisualActionJobOwnershipActive = false }
@@ -3374,6 +3376,7 @@ class TicketStreamService : Service() {
     var consensusStreamEpoch = baselineStreamEpoch
     var consensusRestartCount = baselineRestartCount
     var pendingNavigationProbeId: Long? = null
+    var navigationPairIssued = false
     var navigationRequestedAtMillis = 0L
     var firstObserved: TicketVisualActionObservation? = null
     while (true) {
@@ -3391,6 +3394,7 @@ class TicketStreamService : Service() {
           sourceChanged = true
           consensus.reset()
           pendingNavigationProbeId = null
+          navigationPairIssued = false
           consensusStreamEpoch = streamEpoch
           consensusRestartCount = health.restartCount
         }
@@ -3409,6 +3413,7 @@ class TicketStreamService : Service() {
         sourceChanged = true
         consensus.reset()
         pendingNavigationProbeId = null
+        navigationPairIssued = false
         consensusStreamEpoch = beforeProbeStreamEpoch
         consensusRestartCount = beforeProbeRestartCount
       }
@@ -3424,7 +3429,9 @@ class TicketStreamService : Service() {
       val started = if (pendingNavigationProbeId != null) navigationRequestedAtMillis else SystemClock.elapsedRealtime()
       val probeId = if (navigationProof && !currentOnly) {
         pendingNavigationProbeId?.also { pendingNavigationProbeId = null }
-          ?: rootHardwareH264CaptureEngine.requestTicketNavigationVisualProbePair(reason)?.let {
+          ?: if (navigationPairIssued) rootHardwareH264CaptureEngine.requestTicketNavigationVisualProbe(reason)
+          else rootHardwareH264CaptureEngine.requestTicketNavigationVisualProbePair(reason)?.let {
+            navigationPairIssued = true
             navigationRequestedAtMillis = started
             pendingNavigationProbeId = it.second
             it.first
@@ -3455,6 +3462,7 @@ class TicketStreamService : Service() {
         // alike. The next two probes must agree inside the replacement source generation.
         consensus.reset()
         pendingNavigationProbeId = null
+        navigationPairIssued = false
         consensusStreamEpoch = afterProbeStreamEpoch
         consensusRestartCount = afterProbeRestartCount
         delay(TICKET_ACTION_V3_PROBE_GAP_MILLIS)

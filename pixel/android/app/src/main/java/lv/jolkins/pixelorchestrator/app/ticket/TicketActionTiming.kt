@@ -1,6 +1,6 @@
 package lv.jolkins.pixelorchestrator.app.ticket
 
-/** One content-free, monotonic sample per admitted action. Missing phases are never zeroes. */
+/** Bounded content-free action and proof samples. Missing phases are never zeroes. */
 internal class TicketActionTiming(
   private val nowMillis: () -> Long,
   val startedAtMillis: Long = nowMillis()
@@ -80,5 +80,11 @@ internal class TicketActionTiming(
   }
 
   @Synchronized fun detail(): String = (phases.map { (phase, elapsed) -> "${phase.field}=$elapsed" } +
-    proofs.map { (field, value) -> "$field=$value" }).joinToString(" ")
+    ProofStage.entries.flatMap { it.fields.take(5) }.mapNotNull { field ->
+      proofs[field]?.let { "$field=$it" }
+    }).joinToString(" ")
+
+  @Synchronized fun proofDetail(): String = ProofStage.entries.flatMap { it.fields.drop(5) }.mapNotNull { field ->
+    proofs[field]?.let { "$field=$it" }
+  }.joinToString(" ")
 }

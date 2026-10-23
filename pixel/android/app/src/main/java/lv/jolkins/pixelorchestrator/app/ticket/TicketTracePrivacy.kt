@@ -103,7 +103,7 @@ internal object TicketTracePrivacy {
   )
   private val failureSuffixes = setOf("failed", "unproved", "unverified", "timeout", "blocked")
   private val exactEvents = setOf(
-    "root_readiness", "ticket_action_timing", "ticket_state_event", "ticket_slider_start_unknown", "ticket_slider_semantic_missing",
+    "root_readiness", "ticket_action_timing", "ticket_action_proof_timing", "ticket_state_event", "ticket_slider_start_unknown", "ticket_slider_semantic_missing",
     "ticket_slider_semantic_unstable", "ticket_slider_semantic_fence_changed",
     "vivi_hard_reset", "vivi_reauth_package_clear", "secure_capture_blocked"
   )

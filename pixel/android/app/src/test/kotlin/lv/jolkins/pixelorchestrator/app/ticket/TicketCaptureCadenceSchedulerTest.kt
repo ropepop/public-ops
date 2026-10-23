@@ -103,6 +103,13 @@ class TicketCaptureCadenceSchedulerTest {
       assertEquals(0L, field(legacy, "nextId"))
       assertEquals(4_000L, until(legacy))
     }
+    val continuation = requireNotNull(request("ticket_navigation_visual_probe:11"))
+    assertEquals(true, field(continuation, "navigationProof"))
+    assertEquals(0L, field(continuation, "nextId"))
+    val current = AtomicReference(continuation)
+    complete.invoke(null, current, continuation, 2_420L)
+    assertTrue(current.get() === continuation)
+    assertEquals(0L, until(continuation))
   }
 
   @Test fun privateNavigationPicturesCannotEncodeEarlyOrConsumeViewerDemand() {
