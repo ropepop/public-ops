@@ -686,15 +686,38 @@ internal fun ticketVisualObservationsAgree(
   if (first.detailCardAnchor != second.detailCardAnchor) return false
   if (first.detailValidityCurrent != second.detailValidityCurrent) return false
   if (first.detailValidityDay != second.detailValidityDay) return false
-  if (!boundsAgree(first.sliderBounds, second.sliderBounds, geometryTolerance) ||
-    !boundsAgree(first.controlCodeBounds, second.controlCodeBounds, geometryTolerance) ||
-    !boundsAgree(first.backBounds, second.backBounds, geometryTolerance) ||
-    !boundsAgree(first.discoveryBounds, second.discoveryBounds, geometryTolerance) ||
-    !detailOverlay && (
-      !boundsAgree(first.ticketsTabBounds, second.ticketsTabBounds, geometryTolerance) ||
-        !boundsAgree(first.timeTicketsTabBounds, second.timeTicketsTabBounds, geometryTolerance)
-      )
-  ) return false
+  if (!ticketVisualGeometryAgrees(first, second, geometryTolerance, detailOverlay)) return false
+  return ticketVisualCardsAgree(first, second, geometryTolerance)
+}
+
+/** Private diagnostic bits: state=1, identity=2, geometry=4, validity=8, cards/tab=16. */
+internal fun ticketVisualObservationDisagreementMask(
+  first: TicketVisualActionObservation,
+  second: TicketVisualActionObservation,
+  geometryTolerance: Int = 3
+): Long {
+  val detailOverlay = first.state == TicketVisualPhoneState.UNACTIVATED_DETAIL ||
+    first.state == TicketVisualPhoneState.ACTIVATED_DETAIL
+  var mask = 0L
+  if (first.state != second.state) mask = mask or 1L
+  if (first.currentAnchor != second.currentAnchor || first.detailCardAnchor != second.detailCardAnchor) mask = mask or 2L
+  if (!ticketVisualGeometryAgrees(first, second, geometryTolerance, detailOverlay)) mask = mask or 4L
+  if (first.detailValidityCurrent != second.detailValidityCurrent || first.detailValidityDay != second.detailValidityDay) mask = mask or 8L
+  if (!detailOverlay && first.bottomTab != second.bottomTab || !ticketVisualCardsAgree(first, second, geometryTolerance)) mask = mask or 16L
+  return mask
+}
+
+private fun ticketVisualGeometryAgrees(first: TicketVisualActionObservation, second: TicketVisualActionObservation,
+  geometryTolerance: Int, detailOverlay: Boolean): Boolean =
+  boundsAgree(first.sliderBounds, second.sliderBounds, geometryTolerance) &&
+    boundsAgree(first.controlCodeBounds, second.controlCodeBounds, geometryTolerance) &&
+    boundsAgree(first.backBounds, second.backBounds, geometryTolerance) &&
+    boundsAgree(first.discoveryBounds, second.discoveryBounds, geometryTolerance) &&
+    (detailOverlay || boundsAgree(first.ticketsTabBounds, second.ticketsTabBounds, geometryTolerance) &&
+      boundsAgree(first.timeTicketsTabBounds, second.timeTicketsTabBounds, geometryTolerance))
+
+private fun ticketVisualCardsAgree(first: TicketVisualActionObservation, second: TicketVisualActionObservation,
+  geometryTolerance: Int): Boolean {
   val firstCards = first.cards.sortedWith(compareBy<TicketVisualCardAnchor> { it.anchor }
     .thenBy { it.bounds.top })
   val secondCards = second.cards.sortedWith(compareBy<TicketVisualCardAnchor> { it.anchor }

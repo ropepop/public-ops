@@ -257,6 +257,50 @@ class TicketVisualTerminalOwnershipTest {
     }
   }
 
+  @Test fun firstProofDisagreementReportsOnlyTheExistingAgreementCategories() {
+    val bounds = TicketVisualProbeBounds(10, 20, 40, 60)
+    val accepted = TicketVisualActionObservation(3, TicketVisualPhoneState.UNACTIVATED_DETAIL,
+      currentAnchor = "private_anchor", sliderBounds = bounds, backBounds = bounds,
+      detailCardAnchor = "private_card", detailValidityCurrent = true, detailValidityDay = 123,
+      captureGeneration = 7, captureStartUs = 1_600_000, atMillis = 1_000)
+    val first = accepted.copy(probeId = 1, captureStartUs = 1_000_000)
+    val cases = listOf(
+      first to 0L,
+      first.copy(state = TicketVisualPhoneState.ACTIVATED_DETAIL) to 1L,
+      first.copy(currentAnchor = "different_private_anchor") to 2L,
+      first.copy(detailCardAnchor = "different_private_card") to 2L,
+      first.copy(sliderBounds = bounds.copy(left = 14)) to 4L,
+      first.copy(sliderBounds = bounds.copy(left = 13)) to 0L,
+      first.copy(detailValidityCurrent = null) to 8L,
+      first.copy(detailValidityDay = null) to 8L,
+      first.copy(cards = listOf(TicketVisualCardAnchor("private_list_card", bounds))) to 16L,
+      first.copy(bottomTab = TicketViviBottomTab.HOME, ticketsTabBounds = bounds) to 0L,
+      first.copy(state = TicketVisualPhoneState.ACTIVATED_DETAIL, currentAnchor = "other",
+        sliderBounds = null, detailValidityDay = null,
+        cards = listOf(TicketVisualCardAnchor("private_list_card", bounds))) to 31L
+    )
+    for ((observed, mask) in cases) {
+      val timing = TicketActionTiming({ 1_800L })
+      timing.proof(TicketActionTiming.ProofStage.DETAIL, 1_000, 1_100_000, accepted.captureStartUs,
+        firstObserved = observed, accepted = accepted)
+      val fields = TicketTracePrivacy.allowlistedFields(timing.proofDetail())
+      assertEquals(mask.toString(), fields["detail_proof_first_disagreement_mask"])
+      assertEquals(mask == 0L, ticketVisualObservationsAgree(observed, accepted))
+      assertFalse(timing.proofDetail().contains("private_"))
+    }
+    val list = first.copy(state = TicketVisualPhoneState.TICKET_LIST, cards = listOf(
+      TicketVisualCardAnchor("one", bounds), TicketVisualCardAnchor("two", bounds)))
+    for ((observed, mask) in listOf(list.copy(bottomTab = TicketViviBottomTab.HOME) to 16L,
+      list.copy(ticketsTabBounds = bounds) to 4L, list.copy(cards = list.cards.reversed()) to 0L)) {
+      val timing = TicketActionTiming({ 1_800L })
+      val last = list.copy(probeId = 3, captureStartUs = 1_600_000)
+      timing.proof(TicketActionTiming.ProofStage.LIST, 1_000, 1_100_000, last.captureStartUs,
+        firstObserved = observed, accepted = last)
+      assertEquals(mask.toString(), TicketTracePrivacy.allowlistedFields(timing.proofDetail())["list_proof_first_disagreement_mask"])
+      assertEquals(mask == 0L, ticketVisualObservationsAgree(observed, last))
+    }
+  }
+
   @Test fun completeActionTimingsSurviveTheActualOperationalEnvelopeBounds() {
     var now = 1_000L
     val timing = TicketActionTiming({ now })
@@ -271,8 +315,8 @@ class TicketVisualTerminalOwnershipTest {
     }
     val original = TicketTracePrivacy.allowlistedFields(timing.detail())
     val diagnostic = TicketTracePrivacy.allowlistedFields(timing.proofDetail())
-    assertEquals(23, original.size)
-    assertEquals(15, diagnostic.size)
+    assertEquals(25, original.size)
+    assertEquals(18, diagnostic.size)
     assertEquals(emptySet<String>(), original.keys.intersect(diagnostic.keys))
     assertEquals("59000", original["terminal_ms"])
     assertEquals("2", original["detail_proof_probes"])

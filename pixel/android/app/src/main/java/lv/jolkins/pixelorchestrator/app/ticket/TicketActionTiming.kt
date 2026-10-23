@@ -13,6 +13,8 @@ internal class TicketActionTiming(
     FINAL_CHECKS("final_checks_ms"),
     INPUT_REQUESTED("input_requested_ms"),
     INPUT_RETURNED("input_returned_ms"),
+    CLEANUP_STARTED("cleanup_started_ms"),
+    CLEANUP_COMPLETE("cleanup_complete_ms"),
     TERMINAL("terminal_ms")
   }
 
@@ -20,7 +22,8 @@ internal class TicketActionTiming(
     INITIAL("initial_proof"), LIST("list_proof"), DETAIL("detail_proof");
 
     val fields: List<String> get() = listOf("wait_ms", "span_ms", "age_ms", "capture_ms", "probes",
-      "first_capture_offset_ms", "first_unknown", "first_matches_accepted", "pending_sibling", "unused_sibling_captured")
+      "first_capture_offset_ms", "first_unknown", "first_matches_accepted", "pending_sibling", "unused_sibling_captured",
+      "first_disagreement_mask")
       .map { "${this.field}_$it" }
   }
 
@@ -54,6 +57,7 @@ internal class TicketActionTiming(
       proofs["${stage.field}_first_unknown"] = if (firstObserved.state == TicketVisualPhoneState.UNKNOWN) 1L else 0L
       proofs["${stage.field}_first_matches_accepted"] = if (firstObserved.captureGeneration == accepted.captureGeneration &&
         ticketVisualObservationsAgree(firstObserved, accepted)) 1L else 0L
+      proofs["${stage.field}_first_disagreement_mask"] = ticketVisualObservationDisagreementMask(firstObserved, accepted)
     }
     if (accepted != null && accepted.captureGeneration > 0L && accepted.captureStartUs == lastCaptureUs) {
       val sibling = pendingSiblingId?.takeIf { it > 0L }?.let { it to accepted.captureGeneration }

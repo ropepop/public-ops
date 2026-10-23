@@ -2148,6 +2148,7 @@ class TicketStreamService : Service() {
       }
     } finally {
       withContext(NonCancellable) {
+        ticketActionTiming?.mark(TicketActionTiming.Phase.CLEANUP_STARTED)
         finalization = if (leaseAcquired) {
           panelLease.releaseAfterFinalConvergence("ticket_action_terminal")
         } else {
@@ -2166,6 +2167,7 @@ class TicketStreamService : Service() {
             )
           }
         }
+        ticketActionTiming?.mark(TicketActionTiming.Phase.CLEANUP_COMPLETE)
       }
     }
     val completedLease = finalization
