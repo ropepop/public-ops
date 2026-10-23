@@ -5,13 +5,19 @@ import { build } from 'esbuild';
 import { findBraveBrowser, renderBraveDOM } from './brave-browser-test-helper.mjs';
 
 function setup() {
-  const fixture = window.fixture = { connections: 0, disconnects: [], requests: [], saves: [] };
+  const fixture = window.fixture = { connections: 0, disconnects: [], requests: [], saves: [], actions: [], schedules: [] };
+  fixture.session = { email: 'user@example.invalid', sessionId: 'session', accountScopeId: 'a'.repeat(64),
+    state: { ticket: { id: 'ticket' }, phone: { id: 'phone' } } };
+  const scenario = new URL(location.href).searchParams.get('scenario');
+  const initialSession = scenario === 'departure' ? new Promise(resolve => { fixture.releaseSession = resolve; }) : null;
   window.fetch = async path => {
     fixture.requests.push(path);
     if (path !== '/api/v1/auth/session') throw Error('Unexpected request: ' + path);
-    return { ok: true, json: async () => ({
-      spacetime: { token: 'fixture', host: 'fixture', database: 'fixture' },
-      accountScopeId: 'a'.repeat(64), state: { ticket: { id: 'ticket' }, phone: { id: 'phone' } }
+    if (initialSession) await initialSession;
+    if (fixture.holdSession) await new Promise(resolve => { fixture.releaseActionSession = resolve; });
+    return { ok: !fixture.denied, status: fixture.denied ? 401 : 200, json: async () => ({ ...fixture.session,
+      spacetime: { token: `fixture-${fixture.requests.length}`, host: fixture.session.host || 'fixture', database: fixture.session.database || 'fixture',
+        expiresAt: new Date(Date.now() + 300_000).toISOString() }
     }) };
   };
   window.TicketSpacetime = { create: (_, handlers) => {
@@ -20,7 +26,11 @@ function setup() {
     return {
       connect: () => { fixture.connections++; },
       disconnect: value => { fixture.disconnects.push(value); },
-      requestTicketActionV3: async value => { fixture.action=value; },
+      requestTicketActionV3: async value => {
+        fixture.action=value;fixture.actions.push(value);
+        if (fixture.rejectAction) throw Error('fixture delivery interrupted');
+      },
+      scheduleTicketActionV3: async value => { fixture.schedules.push(value);throw Error('fixture schedule rejected'); },
       setLimitPreference: value => {
         fixture.saves.push(value);
         return new Promise((resolve, reject) => { fixture.resolveSave = resolve; fixture.rejectSave = reject; });
@@ -38,9 +48,57 @@ function probe() {
   const state = obeyLimits => ({ memberLimits: { canBypass: true, obeyLimits }, phoneControlState: { busy: false } });
   async function run() {
     await pause();
+    const scenario = new URL(location.href).searchParams.get('scenario');
     const cold = document.querySelector('#ticketAdminColdRestart button');
     const toggle = document.querySelector('#adminObeyMemberLimits');
+    const redetect=document.querySelector('#immediateRedetect');
+    if (scenario === 'departure') {
+      check(fixture.connections === 0, 'initial session remains pending');
+      dispatchEvent(new Event('pagehide'));fixture.releaseSession();await pause();
+      check(fixture.connections === 0 && fixture.actions.length === 0, 'late session response cannot open a connection after departure');
+      return { checks, errors };
+    }
     check(fixture.connections === 1 && fixture.requests.length === 1, 'one shared authenticated state connection');
+    if (scenario === 'identity' || scenario === 'denied') {
+      if (scenario === 'identity') {
+        const field = new URL(location.href).searchParams.get('field');
+        if (field === 'backend') fixture.session.state.phone.id = 'other-phone';
+        else if (field === 'ticket') fixture.session.state.ticket.id = 'other-ticket';
+        else fixture.session[field] = field === 'accountScopeId' ? 'b'.repeat(64) : 'changed';
+      } else fixture.denied = true;
+      redetect.requestSubmit();await pause();
+      check(fixture.actions.length === 0 && fixture.connections === 1, 'changed or unavailable authentication cannot submit or open a replacement identity');
+      check(fixture.disconnects.length === 1 && cold.disabled, 'authentication failure retires the old connection and cold readiness');
+      return { checks, errors };
+    }
+    if (scenario === 'action-departure') {
+      fixture.holdSession = true;redetect.requestSubmit();await pause();
+      check(fixture.actions.length === 0, 'action waits for fresh authentication');
+      dispatchEvent(new Event('pagehide'));fixture.releaseActionSession();await pause();
+      check(fixture.actions.length === 0 && fixture.connections === 1 && fixture.disconnects.length === 1, 'late action authentication cannot submit after departure');
+      return { checks, errors };
+    }
+    if (scenario === 'auth-result') {
+      fixture.rejectAction = true;redetect.requestSubmit();await pause();
+      const id = fixture.action.actionId;
+      fixture.holdSession = true;redetect.requestSubmit();await pause();
+      fixture.handlers.onState({ticketActions:[{actionId:id,target:'redetect_latest',status:'succeeded'}]});await pause();
+      check(!redetect.dataset.ticketActionStatus && redetect.querySelector('button').disabled, 'terminal observation waits for this request authentication');
+      fixture.releaseActionSession();await pause();
+      check(redetect.dataset.ticketActionStatus === 'succeeded' && fixture.actions.length === 1, 'fresh authentication settles exact cached terminal without resubmission');
+      dispatchEvent(new Event('pagehide'));return { checks, errors };
+    }
+    if (scenario === 'expired') {
+      const originalNow = Date.now;Date.now = () => originalNow() + 301_000;
+      redetect.requestSubmit();await pause();
+      check(fixture.connections === 2 && fixture.disconnects.length === 1, 'expired original token replaces the connection once');
+      const id = fixture.action.actionId;
+      fixture.latestHandlers.onState({ ticketActions: [{ actionId: id, target: 'redetect_latest', status: 'succeeded' }] });await pause();
+      check(redetect.dataset.ticketActionStatus === 'succeeded' && fixture.disconnects.length === 1, 'replacement connection remains owned by the page after terminal result');
+      Date.now = originalNow;dispatchEvent(new Event('pagehide'));await pause();
+      check(fixture.disconnects.length === 2, 'departure retires the replacement once');
+      return { checks, errors };
+    }
     if (cold) {
       check(cold.disabled, 'cold control waits for state');
       fixture.handlers.onState({ phoneControlState: { busy: false } }); await pause();
@@ -52,14 +110,29 @@ function probe() {
       fixture.handlers.onState({ phoneControlState: { busy: false } }); await pause();
       check(!cold.disabled, 'new state restores cold control');
     }
-    const redetect=document.querySelector('#immediateRedetect');
     redetect.requestSubmit();await pause();
     check(fixture.action?.target==='redetect_latest'&&Number(redetect.dataset.ticketActionIntentEpochMillis)>0,'admin actual submit records exact id and monotonic-origin click');
+    check(fixture.connections === 1 && fixture.requests.length === 2, 'explicit action revalidates session without another handshake despite token rotation');
     const id=fixture.action.actionId;
     fixture.latestHandlers.onState({ticketActions:[{actionId:'other',target:'redetect_latest',status:'succeeded'}]});await pause();
     check(!redetect.dataset.ticketActionTerminalEpochMillis,'unrelated terminal cannot finish admin measurement');
     fixture.latestHandlers.onState({ticketActions:[{actionId:id,target:'redetect_latest',status:'succeeded'}]});await pause();
     check(redetect.dataset.ticketMeasuredActionId===id&&redetect.dataset.ticketActionStatus==='succeeded'&&Number(redetect.dataset.ticketActionTerminalEpochMillis)>=Number(redetect.dataset.ticketActionIntentEpochMillis),'admin exact terminal survives request-ledger cleanup for offline ready join');
+    check(fixture.disconnects.length === 0, 'terminal action does not disconnect page state');
+    fixture.rejectAction = true;redetect.requestSubmit();await pause();
+    const uncertainId = fixture.action.actionId;
+    check(uncertainId !== id && fixture.actions.length === 2 && redetect.dataset.ticketActionId === uncertainId, 'uncertain submission retains its exact request id');
+    fixture.handlers.onState({ticketActions:[{actionId:uncertainId,target:'redetect_latest',status:'succeeded'}]});await pause();
+    fixture.rejectAction = false;redetect.requestSubmit();await pause();
+    check(fixture.actions.length === 2 && redetect.dataset.ticketActionStatus === 'succeeded', 'retained exact terminal settles without repeating uncertain submission');
+    redetect.requestSubmit();await pause();
+    const nextId = fixture.action.actionId;
+    check(nextId !== uncertainId && fixture.actions.length === 3 && fixture.connections === 1, 'next deliberate action reuses connection with a new id');
+    fixture.handlers.onStatus('reconnecting');await pause();
+    check(redetect.querySelector('button').disabled, 'reconnecting cannot replay or release pending action');
+    fixture.handlers.onState({ticketActions:[{actionId:nextId,target:'redetect_latest',status:'succeeded'}]});await pause();
+    const schedule=document.querySelector('#scheduleRedetect');schedule.requestSubmit();await pause();
+    check(fixture.schedules.length === 1 && fixture.connections === 1 && fixture.disconnects.length === 0, 'schedule shares the connection and rejection leaves it available');
     if (toggle) {
       check(toggle.disabled, 'preference waits for authorized state');
       fixture.handlers.onState(state(false)); await pause();
@@ -80,9 +153,9 @@ function probe() {
       fixture.handlers.onState({ memberLimits: { canBypass: false } }); await pause();
       check(toggle.disabled, 'privilege loss disables preference');
     }
-    check(fixture.requests.length === 2 && fixture.action?.target==='redetect_latest', 'only the explicit redetect submits an action');
+    check(fixture.requests.length === 6 && fixture.actions.length === 3, 'each deliberate request revalidates authentication without automatic retries');
     dispatchEvent(new Event('pagehide')); await pause();
-    check(fixture.disconnects.length === 2 && fixture.disconnects.every(value=>value===false), 'pagehide disconnects the shared state connection');
+    check(fixture.disconnects.length === 1 && fixture.disconnects.every(value=>value===false), 'pagehide disconnects the shared state connection once');
     const restores = Number(sessionStorage.getItem('adminRestoreCount') || 0);
     if (restores < 2) {
       sessionStorage.setItem('adminRestoreCount', String(restores + 1));
@@ -108,12 +181,16 @@ test('admin ticket and settings tabs receive state without each other’s contro
     const cold = mode !== 'settings' ? '<section id="ticketAdminColdRestart"></section>' : '';
     const limits = mode !== 'tickets' ? '<input id="adminObeyMemberLimits" type="checkbox" checked disabled><p id="adminLimitPreferenceStatus"></p>' : '';
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
-    res.end(`<!doctype html><html><body>${cold}${limits}<form id="immediateRedetect" class="admin-redetect-form" data-direct-ticket-action-v3="true"><button type="submit">Find latest</button><p data-form-status></p></form><script>(${setup})();</script><script>${bundle.outputFiles[0].text}</script><script>(${probe})();</script></body></html>`);
+    res.end(`<!doctype html><html><body>${cold}${limits}<form id="immediateRedetect" class="admin-redetect-form" data-direct-ticket-action-v3="true"><button type="submit">Find latest</button><p class="admin-action-status"></p></form><form id="scheduleRedetect" class="admin-schedule-form" data-direct-ticket-action-v3="true"><input name="date" value="2030-01-01"><input name="time" value="12:00"><button type="submit">Schedule</button><p class="admin-action-status"></p></form><script>(${setup})();</script><script>${bundle.outputFiles[0].text}</script><script>(${probe})();</script></body></html>`);
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   try {
-    for (const mode of ['tickets', 'settings', 'both']) {
-      const result = await renderBraveDOM(browser, `http://127.0.0.1:${server.address().port}/?mode=${mode}`, { windowSize: '390,850', waitExpression: '!!document.querySelector("#fixtureResult")' });
+    const cases = ['mode=tickets', 'mode=settings', 'mode=both', 'mode=tickets&scenario=expired',
+      'mode=tickets&scenario=denied', 'mode=tickets&scenario=departure',
+      'mode=tickets&scenario=action-departure', 'mode=tickets&scenario=auth-result',
+      ...['email', 'sessionId', 'accountScopeId', 'ticket', 'backend', 'host', 'database'].map(field => `mode=tickets&scenario=identity&field=${field}`)];
+    for (const mode of cases) {
+      const result = await renderBraveDOM(browser, `http://127.0.0.1:${server.address().port}/?${mode}`, { windowSize: '390,850', waitExpression: '!!document.querySelector("#fixtureResult")' });
       const match = result.stdout.match(/<pre id="fixtureResult" hidden="">([^<]+)<\/pre>/);
       assert.ok(match, `${mode}: missing browser report`);
       const report = JSON.parse(match[1].replaceAll('&quot;', '"').replaceAll('&amp;', '&'));
