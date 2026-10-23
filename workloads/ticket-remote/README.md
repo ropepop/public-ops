@@ -266,7 +266,7 @@ Production currently depends on one example.invalid host and one physical Pixel.
 - `TICKET_REMOTE_OPERATIONAL_LOGGING_DATABASE=operational-logging-prod`
 - the sidecar reuses its short-lived signed service JWT for the central `operationallog_append_ticket_event` reducer; the logging database must enroll that identity for the `ticket` domain before cutover
 - the Spacetime private signing key is mounted only into `ticket_remote_spacetime_sidecar`; the public `ticket_remote` container must not receive it
-- after login and a current membership check, the sidecar issues a five-minute member-proxy token using that key's real issuer and audience; the module separately pins its proxy role, `member:<email>` subject, verified email, and live membership, without granting service reducers
+- after login and a current membership check, the sidecar issues a five-minute member-proxy token using that key's real issuer and audience; the module separately pins its proxy role, `member:<email>` subject, verified email, and live membership, without granting service reducers. Admin ticket searches and schedules revalidate their HTTP session and exact connection identity, retaining an already-live connection after admission-token expiry; disconnected clients use fresh credentials for replacement
 - `TICKET_REMOTE_PHONE_BACKENDS`
 - `TICKET_REMOTE_PHONE_BASE_URL=http://ticket_phone_bridge:9388`
 - `TICKET_REMOTE_PHONE_TIME_ZONE=Europe/Riga` for the Pixel-local wall clock used by admin-scheduled latest-ticket re-detection

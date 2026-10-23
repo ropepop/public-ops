@@ -684,6 +684,10 @@ class TicketSpacetimeClient {
     return this.conn;
   }
 
+  get isLive(): boolean {
+    return Boolean(this.connected && this.conn?.isActive && !this.conn.isDisconnectRequested);
+  }
+
   private isReady(): boolean {
     return Boolean(this.conn && this.connected);
   }

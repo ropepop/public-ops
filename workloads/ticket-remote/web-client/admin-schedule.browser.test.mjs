@@ -5,7 +5,7 @@ import { build } from 'esbuild';
 import { findBraveBrowser, renderBraveDOM } from './brave-browser-test-helper.mjs';
 
 function setup() {
-  const fixture = window.fixture = { connections: 0, disconnects: [], requests: [], saves: [], actions: [], schedules: [] };
+  const fixture = window.fixture = { connections: 0, disconnects: [], requests: [], saves: [], actions: [], schedules: [], online: true, clients: [] };
   fixture.session = { email: 'user@example.invalid', sessionId: 'session', accountScopeId: 'a'.repeat(64),
     state: { ticket: { id: 'ticket' }, phone: { id: 'phone' } } };
   const scenario = new URL(location.href).searchParams.get('scenario');
@@ -20,11 +20,13 @@ function setup() {
         expiresAt: new Date(Date.now() + 300_000).toISOString() }
     }) };
   };
-  window.TicketSpacetime = { create: (_, handlers) => {
+  window.TicketSpacetime = { create: (config, handlers) => {
+    fixture.clients.push(config);
     fixture.handlers ||= handlers;
     fixture.latestHandlers = handlers;
     return {
-      connect: () => { fixture.connections++; },
+      get isLive() { return fixture.online; },
+      connect: () => { fixture.connections++;fixture.online = true; },
       disconnect: value => { fixture.disconnects.push(value); },
       requestTicketActionV3: async value => {
         fixture.action=value;fixture.actions.push(value);
@@ -88,15 +90,21 @@ function probe() {
       check(redetect.dataset.ticketActionStatus === 'succeeded' && fixture.actions.length === 1, 'fresh authentication settles exact cached terminal without resubmission');
       dispatchEvent(new Event('pagehide'));return { checks, errors };
     }
-    if (scenario === 'expired') {
+    if (scenario === 'expired' || scenario === 'expired-offline') {
+      if (scenario === 'expired-offline') { fixture.online = false;fixture.latestHandlers.onStatus('reconnecting'); }
+
       const originalNow = Date.now;Date.now = () => originalNow() + 301_000;
       redetect.requestSubmit();await pause();
-      check(fixture.connections === 2 && fixture.disconnects.length === 1, 'expired original token replaces the connection once');
+      const replaced = scenario === 'expired-offline' ? 1 : 0;
+      check(fixture.connections === 1 + replaced && fixture.disconnects.length === replaced,
+        replaced ? 'expired disconnected client is replaced once' : 'expired admission token keeps an already live connection');
+      check(fixture.requests.length === 2 && fixture.actions.length === 1, 'expired token still requires fresh authentication before a single submission');
+      if (replaced) check(fixture.clients[1].token !== fixture.clients[0].token, 'offline replacement uses the newly authenticated token');
       const id = fixture.action.actionId;
       fixture.latestHandlers.onState({ ticketActions: [{ actionId: id, target: 'redetect_latest', status: 'succeeded' }] });await pause();
-      check(redetect.dataset.ticketActionStatus === 'succeeded' && fixture.disconnects.length === 1, 'replacement connection remains owned by the page after terminal result');
+      check(redetect.dataset.ticketActionStatus === 'succeeded' && fixture.disconnects.length === replaced, 'replacement connection remains owned by the page after terminal result');
       Date.now = originalNow;dispatchEvent(new Event('pagehide'));await pause();
-      check(fixture.disconnects.length === 2, 'departure retires the replacement once');
+      check(fixture.disconnects.length === 1 + replaced, 'departure retires the current connection once');
       return { checks, errors };
     }
     if (cold) {
@@ -185,7 +193,7 @@ test('admin ticket and settings tabs receive state without each other’s contro
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   try {
-    const cases = ['mode=tickets', 'mode=settings', 'mode=both', 'mode=tickets&scenario=expired',
+    const cases = ['mode=tickets', 'mode=settings', 'mode=both', 'mode=tickets&scenario=expired', 'mode=tickets&scenario=expired-offline',
       'mode=tickets&scenario=denied', 'mode=tickets&scenario=departure',
       'mode=tickets&scenario=action-departure', 'mode=tickets&scenario=auth-result',
       ...['email', 'sessionId', 'accountScopeId', 'ticket', 'backend', 'host', 'database'].map(field => `mode=tickets&scenario=identity&field=${field}`)];
