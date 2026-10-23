@@ -547,8 +547,9 @@ internal class TicketActionPanelDarkLease(
       val remainingMillis = (convergenceDeadlineMillis - uptimeClock()).coerceAtLeast(0L)
       delay(minOf(PHYSICAL_TOUCH_POLL_MILLIS, remainingMillis))
     }
-    // Quiesce periodic reads before the final proof so cancellation cannot restart its root worker afterward.
-    verifyJob?.cancelAndJoin()
+    // Drain an active bounded read before cancellation can tear down its persistent root worker.
+    verificationMutex.withLock { verifyJob?.cancel() }
+    verifyJob?.join()
     if (!beforeMutationAllowed()) return false
     if (snapshot().protectionMode != "dark") return false
     val finalVerification = verifyHelperReadyAndZero(recordFreshZero = true)

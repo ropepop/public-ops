@@ -28,6 +28,70 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class TicketActionPanelDarkLeaseTest {
+  @Test fun finalizationDrainsAnActivePeriodicReadBeforeItsMandatoryFreshProof() = runTest {
+    for (ending in listOf("ready", "fresh_rejected", "periodic_rejected", "touch")) {
+      fun now() = testScheduler.currentTime + 1_000L
+      var touch = readyNoTouch(now())
+      var acquiring = true
+      var deadline = Long.MAX_VALUE
+      val periodicStarted = CompletableDeferred<Unit>()
+      val periodicResult = CompletableDeferred<Unit>()
+      var periodicCancelled = false
+      var freshReads = 0
+      val zero = ZeroRootExecutor()
+      val verifier = object : RootExecutor {
+        override suspend fun isRootAvailable() = true
+        override suspend fun run(command: String, timeout: Duration): RootResult = error("unexpected run")
+        override suspend fun runScript(script: String, timeout: Duration): RootResult {
+          if (!acquiring && !script.contains("echo helper_stopped=1")) {
+            if (!periodicStarted.isCompleted && now() >= deadline - 250L) {
+              periodicStarted.complete(Unit)
+              try { periodicResult.await() } finally {
+                if (!periodicResult.isCompleted) periodicCancelled = true
+              }
+              if (ending == "periodic_rejected") return RootResult(1,
+                "helper_ready=1\npanel_dark=0\n", "", "script", 0L)
+            } else if (now() >= deadline) {
+              freshReads++
+              if (ending == "fresh_rejected") return RootResult(1,
+                "helper_ready=1\npanel_dark=0\n", "", "script", 0L)
+            }
+          }
+          return zero.runScript(script, timeout)
+        }
+      }
+      val lease = TicketActionPanelDarkLease(
+        actionId = "drain-periodic-$ending", scope = backgroundScope,
+        clampRootExecutor = SuccessfulLaunchRootExecutor(), verifyRootExecutor = verifier,
+        physicalTouchState = { touch }, onSnapshotChanged = {}, ownerProcessId = 4321,
+        uptimeClock = ::now)
+      assertTrue(lease.acquire())
+      acquiring = false
+      lease.markMutationMayHaveDispatched()
+      deadline = now() + 2_500L
+      val finalizing = async { lease.releaseAfterFinalConvergence("complete") }
+      periodicStarted.await()
+      advanceTimeBy(deadline - now() + 1L)
+      runCurrent()
+      assertFalse("$ending: active root read must not be interrupted for normal finalization", periodicCancelled)
+      assertFalse(finalizing.isCompleted)
+      assertEquals(0, freshReads)
+      if (ending == "touch") {
+        touch = touch.copy(active = true, touchBeginCount = 1L)
+        advanceTimeBy(TicketActionPanelDarkLease.PHYSICAL_TOUCH_POLL_MILLIS)
+        runCurrent()
+        assertTrue(periodicCancelled)
+      } else periodicResult.complete(Unit)
+      val result = finalizing.await()
+      assertEquals(ending == "ready", result.safe)
+      assertEquals(if (ending in listOf("touch", "periodic_rejected")) 0 else 1, freshReads)
+      if (ending == "touch") assertTrue(result.snapshot.physicalTouchPreempted)
+      if (ending in listOf("fresh_rejected", "periodic_rejected")) assertEquals("panel_dark_zero_lost", result.snapshot.failure)
+      assertEquals(1, zero.stopCalls)
+      assertTrue(now() >= deadline)
+    }
+  }
+
   @Test fun finalZeroProofDoesNotHandTheWorkerBackToPeriodicVerification() = runTest {
     fun now() = testScheduler.currentTime + 1_000L
     var acquiring = true
