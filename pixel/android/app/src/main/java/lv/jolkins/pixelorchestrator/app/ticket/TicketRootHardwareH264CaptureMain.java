@@ -1318,10 +1318,11 @@ public final class TicketRootHardwareH264CaptureMain {
     TicketCaptureCadenceScheduler cadenceScheduler
   ) throws Exception {
     if (output instanceof FrameOutput) ((FrameOutput) output).awaitNextPicture();
+    // A demand triggered by these bytes belongs to the next picture, not this one.
+    cadenceScheduler.notePictureEmitted(SystemClock.elapsedRealtime());
     TicketH264FrameRecord.write(output, frame.withRecordEmissionUs(monotonicTimeUs()));
     output.flush();
     if (output instanceof FrameOutput) ((FrameOutput) output).lastPictureAtMillis = SystemClock.elapsedRealtime();
-    cadenceScheduler.notePictureEmitted(SystemClock.elapsedRealtime());
   }
 
   /** Pace only media writes, including recovery bursts; capture never waits here. */
