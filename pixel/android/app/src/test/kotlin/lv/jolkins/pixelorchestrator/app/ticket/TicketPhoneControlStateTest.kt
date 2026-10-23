@@ -349,6 +349,36 @@ class TicketPhoneControlStateTest {
     }
   }
 
+  @Test fun fullDateProbesCannotSilentlyReplaceAnAdmittedOrdinaryNavigationPair() {
+    for (target in listOf(TicketVisualActionTarget.OPEN_LATEST_UNACTIVATED, TicketVisualActionTarget.REDETECT_LATEST)) {
+      val state = TicketPhoneControlState("pc-test")
+      fun ordinary(at: Long) = liveObservation(at).copy(backBounds = TicketVisualProbeBounds(170, 4, 187, 20))
+      state.observe(ordinary(1_000), false, evidenceFence)
+      state.observe(ordinary(2_000), false, evidenceFence)
+      val admitted = state.prepareVisualAction(target, true, evidenceFence, 2_100)!!
+      assertNull(admitted.second.detailValidityDay)
+      val action = TicketVisualActionSnapshot(target = target.wireName, phase = "starting_visual_stream")
+      assertTrue(ticketActionMayPrepareLiveEvidence(action, false))
+      state.observe(ordinary(3_000), true, evidenceFence)
+      val refreshed = state.refreshNavigationEvidence(admitted, evidenceFence, 3_100)!!
+      assertEquals(2_000_000L, refreshed.first.captureStartUs)
+      assertEquals(3_000_000L, refreshed.second.captureStartUs)
+      assertTrue(state.registrationEvidenceIsCurrent(refreshed, evidenceFence, 3_100))
+      // Full helper probes add date evidence; ordinary current-only pictures deliberately omit it.
+      fun full(at: Long, id: Long) = ordinary(at).copy(probeId = id, detailCardAnchor = "v_" + "a".repeat(28),
+        detailValidityDay = java.time.LocalDate.of(2026, 10, 23).toEpochDay(), detailValidityCurrent = true)
+      state.observe(full(3_500, 11), true, evidenceFence)
+      assertNull(state.refreshNavigationEvidence(refreshed, evidenceFence, 3_600))
+      state.observe(full(4_000, 12), true, evidenceFence)
+      val fullPair = state.registrationEvidence(refreshed.contextRevision, evidenceFence, 4_100)!!
+      assertTrue(state.registrationEvidenceIsCurrent(refreshed, evidenceFence, 4_100))
+      assertFalse(ticketVisualObservationsAgree(refreshed.second, fullPair.second))
+      assertNull(state.refreshNavigationEvidence(refreshed, evidenceFence, 4_100))
+      assertTrue(state.updates.value.busy)
+      assertFalse(state.registrationEvidenceIsCurrent(refreshed, evidenceFence, 5_000))
+    }
+  }
+
   @Test fun navigationAdmissionCannotKeepARestrictedOrIncompletePair() {
     for (restriction in listOf("consuming", "busy", "input", "recovery", "disallowed", "no_close", "null_fence", "changed_fence", "expired")) {
       val state = TicketPhoneControlState("pc-test")
