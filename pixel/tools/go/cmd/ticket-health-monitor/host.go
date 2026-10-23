@@ -189,7 +189,8 @@ func collectHost(c any) object {
 	}
 	for _, item := range get(c, "container_endpoints").([]any) {
 		url := quote(str(get(item, "url")))
-		inner := "if command -v curl >/dev/null 2>&1; then curl -fsS --max-time 5 " + url + "; elif command -v wget >/dev/null 2>&1; then wget -qO- -T 5 " + url + "; else exit 127; fi"
+		nodeProbe := quote(`fetch(process.argv[1],{signal:AbortSignal.timeout(5000),redirect:"manual"}).then(async r=>{if(!r.ok)throw Error();for await(const chunk of r.body)process.stdout.write(chunk)}).catch(()=>process.exit(1))`)
+		inner := "if command -v curl >/dev/null 2>&1; then curl -fsS --max-time 5 " + url + "; elif command -v wget >/dev/null 2>&1; then wget -qO- -T 5 " + url + "; elif command -v node >/dev/null 2>&1; then node -e " + nodeProbe + " " + url + "; else exit 127; fi"
 		response := ssh(sshConfig, "docker exec "+quote(str(get(item, "container")))+" sh -lc "+quote(inner))
 		var payload object
 		if response.code == 0 {

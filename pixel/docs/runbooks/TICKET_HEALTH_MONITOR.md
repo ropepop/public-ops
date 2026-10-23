@@ -79,8 +79,10 @@ Omit `--check-config` only for an authorized live check. `--evaluate-snapshot`,
 `--output` and `--evidence-root` retain the existing meanings. Collection remains
 read-only and sequential: native macOS `curl` supplies HTTPS without following
 redirects or loading `.curlrc`; configured SSH, Spacetime and ADB commands use one
-bounded process owner. Timeout and interruption terminate that command's process
-group. An interrupted collection exits 130 without replacing the report. No
+bounded process owner. Container endpoint probes use curl, wget, or bounded Node
+fetch without following redirects, supporting the current Node-only sidecar and
+older images. Timeout and interruption terminate that command's process group.
+An interrupted collection exits 130 without replacing the report. No
 raw command output, phone health, lifecycle arguments or private status fields
 are persisted. The same exact configuration and field schemas, absolute receipt
 times, thresholds, report projection, atomic replacement, retention and user
