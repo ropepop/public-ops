@@ -280,8 +280,10 @@ func browserLog(raw []byte) (string, map[string]any) {
 				out[row.key] = v[row.key]
 			}
 		}
-		if b, ok := v["hdrRecovering"].(bool); ok {
-			out["hdrRecovering"] = b
+		for _, key := range []string{"hdrRecovering", "mediaFailed", "hasPicture", "hasClock"} {
+			if b, ok := v[key].(bool); ok {
+				out[key] = b
+			}
 		}
 	}
 	return event, out

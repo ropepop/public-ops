@@ -202,6 +202,14 @@ func closeSocket(socket *websocket.Conn, code websocket.StatusCode, reason strin
 		<-done
 	}
 }
+func streamCloseReason(reason string) string {
+	switch reason {
+	case "access_removed", "membership_unavailable", "result_authority_removed", "cold_restart", "server_closed",
+		"handoff_config_changed", "receipt_timeout", "queue_closed", "trial_ended", "write_timeout", "write_failed", "socket_closed":
+		return reason
+	}
+	return "unknown"
+}
 func (a *App) runSocket(r *Runtime, c *Client, opening string, membershipMillis, handlerToAcceptMillis int64) {
 	generation := r.addViewer(c.sessionID)
 	if c.trial == nil {
@@ -270,9 +278,11 @@ func (a *App) runSocket(r *Runtime, c *Client, opening string, membershipMillis,
 			timer.Reset(4 * time.Second)
 		}
 	}()
+	peerCloseCode := websocket.StatusCode(0)
 	for {
 		kind, raw, err := c.socket.Read(ctx)
 		if err != nil {
+			peerCloseCode = websocket.CloseStatus(err)
 			break
 		}
 		last.Store(time.Now().UnixNano())
@@ -375,7 +385,13 @@ func (a *App) runSocket(r *Runtime, c *Client, opening string, membershipMillis,
 	if !c.presented.Load() && c.trial == nil {
 		r.retainOpening(c.sessionID, 30*time.Second, "public_open_grace", c.startupTrace)
 	}
-	a.logRuntime("ticket_remote_relay", "info", "video_socket_closed", traceID("browser", c.sessionID), map[string]any{"video": true})
+	c.videoMu.Lock()
+	detail = map[string]any{"video": true, "closeReason": streamCloseReason(c.video.closeReason)}
+	c.videoMu.Unlock()
+	if peerCloseCode >= 1000 && peerCloseCode <= 4999 {
+		detail["peerCloseCode"] = int(peerCloseCode)
+	}
+	a.logRuntime("ticket_remote_relay", "info", "video_socket_closed", traceID("browser", c.sessionID), detail)
 	r.report("video_socket_closed")
 	r.scheduleIdle("relay_no_video_clients")
 	r.removeViewer(c.sessionID, generation)

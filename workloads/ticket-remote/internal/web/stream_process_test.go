@@ -910,6 +910,19 @@ func TestProcessStreamReceiptsReconnectColdRestartAndShutdown(t *testing.T) {
 	_, second := processPicture(t, socket)
 	mustMedia(t, second.sequence == 2)
 	processClosed(t, socket, 5*time.Second, true)
+	processWait(t, 2*time.Second, func() bool {
+		for _, call := range r.calls("append-safe-operational-log") {
+			if call["event"] == "stream_closed" {
+				var detail map[string]any
+				_ = json.Unmarshal([]byte(text(call, "detailJson")), &detail)
+				if detail["closeReason"] != "receipt_timeout" {
+					t.Fatalf("receipt timeout was lost during socket cleanup: %v", detail)
+				}
+				return true
+			}
+		}
+		return false
+	})
 	processWait(t, 3*time.Second, func() bool { return r.fixture.closed.Load() >= 1 })
 	socket = r.connect()
 	config, frame := processPicture(t, socket)
@@ -1155,6 +1168,41 @@ func TestProcessAdmissionTimingsUseExistingPrivateOpeningLog(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestProcessSocketDiagnosticsRetainOnlySafeCauseFields(t *testing.T) {
+	r := startProcess(t)
+	socket := r.connect()
+	config, frame := processPicture(t, socket)
+	processAck(t, socket, config, frame)
+	processSend(t, socket, map[string]any{"type": "client_log", "event": "ticket_v2_failure", "detail": `{"reason":"video_freshness_lost","mediaAgeMillis":3040,"mediaFailed":false,"hasPicture":true,"hasClock":true,"untrusted":"private-diagnostic-content"}`})
+	processWait(t, 2*time.Second, func() bool {
+		for _, call := range r.calls("append-safe-operational-log") {
+			if call["event"] == "ticket_v2_failure" {
+				var detail map[string]any
+				_ = json.Unmarshal([]byte(text(call, "detailJson")), &detail)
+				if !reflect.DeepEqual(detail, map[string]any{"reason": "video_freshness_lost", "mediaAgeMillis": float64(3040), "mediaFailed": false, "hasPicture": true, "hasClock": true}) {
+					t.Fatalf("browser cause fields were lost or private fields escaped: %v", detail)
+				}
+				return true
+			}
+		}
+		return false
+	})
+	_ = socket.Close(websocket.StatusNormalClosure, "private-peer-close-content")
+	processWait(t, 2*time.Second, func() bool {
+		for _, call := range r.calls("append-safe-operational-log") {
+			if call["event"] == "stream_closed" {
+				var detail map[string]any
+				_ = json.Unmarshal([]byte(text(call, "detailJson")), &detail)
+				if detail["peerCloseCode"] != float64(1000) || detail["closeReason"] == "" || strings.Contains(text(call, "detailJson"), "private-peer-close-content") {
+					t.Fatalf("normal peer close was lost or private text escaped: %v", detail)
+				}
+				return true
+			}
+		}
+		return false
+	})
 }
 
 func TestProcessMembershipFencesFailedSnapshotAdmissionRaceAndEventDisconnect(t *testing.T) {
