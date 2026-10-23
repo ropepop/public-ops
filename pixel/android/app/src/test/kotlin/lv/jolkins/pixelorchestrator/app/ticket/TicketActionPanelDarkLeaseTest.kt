@@ -6,6 +6,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -23,6 +24,54 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class TicketActionPanelDarkLeaseTest {
+  @Test fun initialPictureProofIsRecheckedAfterTheLastSuspendedPanelVerification() = runTest {
+    for (changedFocus in listOf(false, true)) {
+      var window = TicketPhysicalVisibleWindow(90_000L, 1L)
+      val verifier = object : RootExecutor {
+        var initial = true
+        val fast = ZeroRootExecutor()
+        override suspend fun isRootAvailable() = true
+        override suspend fun run(command: String, timeout: Duration): RootResult = error("unexpected run")
+        override suspend fun runScript(script: String, timeout: Duration): RootResult {
+          if (initial) { initial = false; delay(1_200L) }
+          return fast.runScript(script, timeout)
+        }
+      }
+      val lease = TicketActionPanelDarkLease(
+        actionId = "prepared-close", scope = backgroundScope,
+        clampRootExecutor = SuccessfulLaunchRootExecutor(), verifyRootExecutor = verifier,
+        physicalTouchState = { readyNoTouch(testScheduler.currentTime + 4_000L) },
+        physicalVisibleWindow = { window }, onSnapshotChanged = {}, ownerProcessId = 4321,
+        uptimeClock = { testScheduler.currentTime + 4_000L })
+      assertTrue(lease.acquire())
+      val state = TicketPhoneControlState("pc-close")
+      var fence = TicketRegistrationEvidenceFence(1, 7, 3, 17, 0, 0)
+      val now = testScheduler.currentTime + 4_000L
+      fun picture(at: Long) = TicketVisualActionObservation(0, TicketVisualPhoneState.UNACTIVATED_DETAIL,
+        currentAnchor = "private", sliderBounds = TicketVisualProbeBounds(20, 168, 180, 196),
+        backBounds = TicketVisualProbeBounds(170, 4, 187, 20), captureGeneration = 7,
+        captureStartUs = at * 1_000L, atMillis = at + 20L)
+      state.observe(picture(now - if (changedFocus) 500L else 1_900L), false, fence)
+      state.observe(picture(now - 100L), false, fence)
+      val admitted = state.prepareVisualAction(TicketVisualActionTarget.OPEN_LATEST_UNACTIVATED, true, fence, now)!!
+      if (changedFocus) backgroundScope.launch { delay(500L); fence = fence.copy(windowId = 18) }
+      window = TicketPhysicalVisibleWindow(0L, 1L)
+      var commands = 0
+      var checked = false
+      val runner = TicketPanelDarkCommandRunner({ lease }, { error("borrow owner") }, {})
+      val result = runner.run("close", beforeDispatch = {
+        checked = true
+        state.registrationEvidenceIsCurrent(admitted, fence, testScheduler.currentTime + 4_000L)
+      }) { commands++; RootResult(0, "", "", "input", 0L) }
+      assertEquals(0, commands)
+      assertTrue(checked)
+      assertFalse(result.ok)
+      assertFalse(lease.snapshot().mutationMayHaveDispatched)
+      val released = lease.releaseAfterFinalConvergence("test_complete")
+      assertTrue(released.toString(), released.safe)
+    }
+  }
+
   @Test
   fun existingVisibilityPermitsWorkButANewTouchCannotResumeIt() = runTest {
     var touch = readyNoTouch(1_000L)

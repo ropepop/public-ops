@@ -61,6 +61,16 @@ internal data class TicketRegistrationVisualEvidence(
       ticketVisualObservationsAgree(first, second)
 }
 
+internal fun ticketActionMayPrepareLiveEvidence(action: TicketVisualActionSnapshot,
+  mutationMayHaveDispatched: Boolean): Boolean = !mutationMayHaveDispatched && when (action.target) {
+    TicketVisualActionTarget.REGISTER_CURRENT.wireName -> action.phase in setOf(
+      "awaiting_visual_proof", "starting_visual_stream", "preparing_registration_input", "dispatching_registration_gesture")
+    TicketVisualActionTarget.OPEN_LATEST_UNACTIVATED.wireName,
+    TicketVisualActionTarget.REDETECT_LATEST.wireName -> action.phase in setOf(
+      "awaiting_visual_proof", "starting_visual_stream", "applying_visual_navigation")
+    else -> false
+  }
+
 private fun ticketRegistrationObservationIsFresh(
   observation: TicketVisualActionObservation,
   fence: TicketRegistrationEvidenceFence,
@@ -158,6 +168,22 @@ internal class TicketPhoneControlState(
   fun clearRegistrationEvidence() {
     registrationFirst = null
     registrationFence = null
+  }
+
+  @Synchronized
+  fun prepareVisualAction(target: TicketVisualActionTarget, mayReuseInitialNavigation: Boolean,
+    fence: TicketRegistrationEvidenceFence?, nowMillis: Long): TicketRegistrationVisualEvidence? {
+    val current = updates.value
+    val evidence = if (mayReuseInitialNavigation && !current.busy && current.inputAvailable &&
+      current.reason.isBlank() && target in setOf(TicketVisualActionTarget.OPEN_LATEST_UNACTIVATED,
+        TicketVisualActionTarget.REDETECT_LATEST)) {
+      registrationEvidence(current.contextRevision, fence, nowMillis)?.takeIf {
+        it.first.backBounds?.let { bounds -> bounds.width > 0 && bounds.height > 0 } == true &&
+          it.second.backBounds?.let { bounds -> bounds.width > 0 && bounds.height > 0 } == true
+      }
+    } else null
+    if (target != TicketVisualActionTarget.REGISTER_CURRENT && evidence == null) clearRegistrationEvidence()
+    return evidence
   }
 
   @Synchronized

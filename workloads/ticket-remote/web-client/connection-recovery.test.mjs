@@ -24,7 +24,7 @@ test('a valid clock reply survives a 1.25-second round trip', t => {
 
 function mediaFixture(t, calibrated = true) {
   let now = 0;
-  const sent = [], decoded = [], candidates = [], outputs = [];
+  const sent = [], decoded = [], decodedTimings = [], candidates = [], outputs = [];
   t.mock.method(performance, 'now', () => now);
   t.mock.method(Date, 'now', () => 1800000000000 + now);
   for (const [key, value] of Object.entries({ document: { hidden: false, visibilityState: 'visible' },
@@ -38,7 +38,7 @@ function mediaFixture(t, calibrated = true) {
     Object.defineProperty(globalThis, key, { value, configurable: true });
     t.after(() => original ? Object.defineProperty(globalThis, key, original) : delete globalThis[key]);
   }
-  const media = new MediaSession({}, { onFrame: (_frame, metadata) => decoded.push(metadata),
+  const media = new MediaSession({}, { onDecoded: (_metadata, at, duration) => decodedTimings.push({at,duration}), onFrame: (_frame, metadata) => decoded.push(metadata),
     onCandidate: (_frame, metadata, offer) => candidates.push({ metadata, offer }) });
   media.socket = { readyState: 1, close() {} };
   media.send = value => { sent.push(value); return true; };
@@ -61,9 +61,17 @@ function mediaFixture(t, calibrated = true) {
     new Uint8Array(raw, 93).set(data); media.receive(raw);
   };
   t.after(() => media.close());
-  return { media, sent, decoded, candidates, outputs, message, announce, picture, config, calibrate,
+  return { media, sent, decoded, decodedTimings, candidates, outputs, message, announce, picture, config, calibrate,
     advance: millis => { now += millis; media.lastPacketAt = now; media.tick(); } };
 }
+
+test('decode timing comes from accepted decoder output and cannot survive a replaced decoder', t => {
+  const f = mediaFixture(t);
+  f.picture(1); f.advance(12); f.outputs.shift()();
+  assert.deepEqual(f.decodedTimings, [{at:12,duration:12}]);
+  f.picture(2); const oldOutput=f.outputs.shift(); f.config(10); f.advance(20); oldOutput();
+  assert.equal(f.decodedTimings.length,1);
+});
 
 test('arming requires the exact current acknowledgement and stops at its deadline or configuration change', async t => {
   const f = mediaFixture(t);

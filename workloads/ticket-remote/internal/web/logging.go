@@ -253,7 +253,7 @@ func browserLog(raw []byte) (string, map[string]any) {
 	}
 	v, out := object(value), map[string]any{}
 	if event == "ticket_opening" {
-		for _, key := range []string{"firstPresentedMillis", "tenPresentedMillis", "presentedFrames", "reconnects"} {
+		for _, key := range []string{"firstReceivedMillis", "firstDecodedMillis", "firstDecodeDurationMillis", "firstPresentedMillis", "tenPresentedMillis", "presentedFrames", "reconnects"} {
 			if n, ok := floatValue(v[key]); ok && n >= 0 && n <= 120000 {
 				out[key] = v[key]
 			}

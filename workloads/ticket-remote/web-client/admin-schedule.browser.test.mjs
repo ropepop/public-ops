@@ -15,10 +15,12 @@ function setup() {
     }) };
   };
   window.TicketSpacetime = { create: (_, handlers) => {
-    fixture.handlers = handlers;
+    fixture.handlers ||= handlers;
+    fixture.latestHandlers = handlers;
     return {
       connect: () => { fixture.connections++; },
       disconnect: value => { fixture.disconnects.push(value); },
+      requestTicketActionV3: async value => { fixture.action=value; },
       setLimitPreference: value => {
         fixture.saves.push(value);
         return new Promise((resolve, reject) => { fixture.resolveSave = resolve; fixture.rejectSave = reject; });
@@ -50,6 +52,14 @@ function probe() {
       fixture.handlers.onState({ phoneControlState: { busy: false } }); await pause();
       check(!cold.disabled, 'new state restores cold control');
     }
+    const redetect=document.querySelector('#immediateRedetect');
+    redetect.requestSubmit();await pause();
+    check(fixture.action?.target==='redetect_latest'&&Number(redetect.dataset.ticketActionIntentEpochMillis)>0,'admin actual submit records exact id and monotonic-origin click');
+    const id=fixture.action.actionId;
+    fixture.latestHandlers.onState({ticketActions:[{actionId:'other',target:'redetect_latest',status:'succeeded'}]});await pause();
+    check(!redetect.dataset.ticketActionTerminalEpochMillis,'unrelated terminal cannot finish admin measurement');
+    fixture.latestHandlers.onState({ticketActions:[{actionId:id,target:'redetect_latest',status:'succeeded'}]});await pause();
+    check(redetect.dataset.ticketMeasuredActionId===id&&redetect.dataset.ticketActionStatus==='succeeded'&&Number(redetect.dataset.ticketActionTerminalEpochMillis)>=Number(redetect.dataset.ticketActionIntentEpochMillis),'admin exact terminal survives request-ledger cleanup for offline ready join');
     if (toggle) {
       check(toggle.disabled, 'preference waits for authorized state');
       fixture.handlers.onState(state(false)); await pause();
@@ -70,9 +80,9 @@ function probe() {
       fixture.handlers.onState({ memberLimits: { canBypass: false } }); await pause();
       check(toggle.disabled, 'privilege loss disables preference');
     }
-    check(fixture.requests.length === 1, 'navigation and state never submit a phone action');
+    check(fixture.requests.length === 2 && fixture.action?.target==='redetect_latest', 'only the explicit redetect submits an action');
     dispatchEvent(new Event('pagehide')); await pause();
-    check(fixture.disconnects.length === 1 && fixture.disconnects[0] === false, 'pagehide disconnects the shared state connection');
+    check(fixture.disconnects.length === 2 && fixture.disconnects.every(value=>value===false), 'pagehide disconnects the shared state connection');
     const restores = Number(sessionStorage.getItem('adminRestoreCount') || 0);
     if (restores < 2) {
       sessionStorage.setItem('adminRestoreCount', String(restores + 1));
@@ -98,7 +108,7 @@ test('admin ticket and settings tabs receive state without each other’s contro
     const cold = mode !== 'settings' ? '<section id="ticketAdminColdRestart"></section>' : '';
     const limits = mode !== 'tickets' ? '<input id="adminObeyMemberLimits" type="checkbox" checked disabled><p id="adminLimitPreferenceStatus"></p>' : '';
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
-    res.end(`<!doctype html><html><body>${cold}${limits}<script>(${setup})();</script><script>${bundle.outputFiles[0].text}</script><script>(${probe})();</script></body></html>`);
+    res.end(`<!doctype html><html><body>${cold}${limits}<form id="immediateRedetect" class="admin-redetect-form" data-direct-ticket-action-v3="true"><button type="submit">Find latest</button><p data-form-status></p></form><script>(${setup})();</script><script>${bundle.outputFiles[0].text}</script><script>(${probe})();</script></body></html>`);
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   try {

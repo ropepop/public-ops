@@ -16,7 +16,7 @@ internal class TicketPanelDarkCommandRunner(
   private val createLease: (String) -> TicketActionPanelDarkLease,
   private val onOwnedLeaseChanged: (TicketActionPanelDarkLease?) -> Unit
 ) {
-  suspend fun run(reason: String, command: suspend () -> RootResult): RootResult {
+  suspend fun run(reason: String, beforeDispatch: () -> Boolean = { true }, command: suspend () -> RootResult): RootResult {
     currentCoroutineContext().ensureActive()
     val borrowed = currentLease()
     val lease = borrowed ?: createLease(reason)
@@ -35,9 +35,14 @@ internal class TicketPanelDarkCommandRunner(
       } else {
         coroutineScope {
           currentCoroutineContext().ensureActive()
-          mutationMayHaveDispatched = true
-          lease.markMutationMayHaveDispatched()
-          val work = async { command() }
+          val work = async {
+            currentCoroutineContext().ensureActive()
+            if (!beforeDispatch()) blocked() else {
+              mutationMayHaveDispatched = true
+              lease.markMutationMayHaveDispatched()
+              command()
+            }
+          }
           while (!work.isCompleted) {
             if (!lease.ongoingCommandAllowed()) {
               work.cancelAndJoin()

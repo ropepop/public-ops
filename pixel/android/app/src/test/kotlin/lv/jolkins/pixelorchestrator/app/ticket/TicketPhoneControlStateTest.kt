@@ -292,6 +292,54 @@ class TicketPhoneControlStateTest {
     assertNull(state.registrationEvidence(revision, evidenceFence, 2_999)) // Future capture.
   }
 
+  @Test fun warmNavigationRetainsItsAdmittedPairThroughBusyProtectionOnlyUntilTheFirstClose() {
+    for (target in listOf(TicketVisualActionTarget.OPEN_LATEST_UNACTIVATED, TicketVisualActionTarget.REDETECT_LATEST)) {
+      val state = TicketPhoneControlState("pc-test")
+      fun picture(at: Long) = liveObservation(at).copy(backBounds = TicketVisualProbeBounds(170, 4, 187, 20))
+      state.observe(picture(1_000), false, evidenceFence)
+      state.observe(picture(2_000), false, evidenceFence)
+      val admitted = state.prepareVisualAction(target, true, evidenceFence, 2_100)!!
+      val action = TicketVisualActionSnapshot(target = target.wireName, phase = "starting_visual_stream")
+      state.observe(picture(2_200), busy = true, evidenceFence = evidenceFence.takeIf {
+        ticketActionMayPrepareLiveEvidence(action, mutationMayHaveDispatched = false)
+      })
+      assertTrue(state.updates.value.busy)
+      assertNull(state.exactContext(admitted.contextRevision, 2_300))
+      assertTrue(state.registrationEvidenceIsCurrent(admitted, evidenceFence, 2_300))
+      assertEquals(0L, admitted.first.probeId)
+      assertEquals(1_000_000L, admitted.first.captureStartUs)
+      assertEquals(2_000_000L, admitted.second.captureStartUs)
+      assertFalse(state.registrationEvidenceIsCurrent(admitted, evidenceFence, 4_000))
+      state.clearRegistrationEvidence()
+      assertFalse(state.registrationEvidenceIsCurrent(admitted, evidenceFence, 2_300))
+      assertFalse(ticketActionMayPrepareLiveEvidence(action, mutationMayHaveDispatched = true))
+    }
+  }
+
+  @Test fun navigationAdmissionCannotKeepARestrictedOrIncompletePair() {
+    for (restriction in listOf("consuming", "busy", "input", "recovery", "disallowed", "no_close", "null_fence", "changed_fence", "expired")) {
+      val state = TicketPhoneControlState("pc-test")
+      fun picture(at: Long) = liveObservation(at).copy(backBounds = if (restriction == "no_close") null else TicketVisualProbeBounds(170, 4, 187, 20))
+      state.observe(picture(1_000), false, evidenceFence)
+      state.observe(picture(2_000), busy = restriction == "busy", evidenceFence = evidenceFence,
+        inputAvailable = restriction != "input", recoveryPending = restriction == "recovery")
+      val target = if (restriction == "consuming") TicketVisualActionTarget.OPEN_LATEST_AND_REGISTER else TicketVisualActionTarget.OPEN_LATEST_UNACTIVATED
+      val fence = when (restriction) {
+        "null_fence" -> null
+        "changed_fence" -> evidenceFence.copy(windowId = 18)
+        else -> evidenceFence
+      }
+      assertNull(restriction, state.prepareVisualAction(target, restriction != "disallowed", fence,
+        if (restriction == "expired") 4_000 else 2_100))
+      assertNull(restriction, state.registrationEvidence(state.updates.value.contextRevision, evidenceFence, 2_100))
+    }
+    val registration = TicketPhoneControlState("pc-test")
+    registration.observe(liveObservation(1_000), false, evidenceFence)
+    registration.observe(liveObservation(2_000), false, evidenceFence)
+    assertNull(registration.prepareVisualAction(TicketVisualActionTarget.REGISTER_CURRENT, true, evidenceFence, 2_100))
+    assertNotNull(registration.registrationEvidence(registration.updates.value.contextRevision, evidenceFence, 2_100))
+  }
+
   @Test fun preparedRegistrationCannotCrossFocusTouchOrCaptureBoundaries() {
     val changedFences = listOf(
       evidenceFence.copy(streamEpoch = 2),
