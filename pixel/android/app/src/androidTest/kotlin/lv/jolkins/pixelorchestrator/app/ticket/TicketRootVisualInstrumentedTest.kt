@@ -17,7 +17,7 @@ class TicketRootVisualInstrumentedTest {
     val instrumentation = InstrumentationRegistry.getInstrumentation()
     val product = instrumentation.targetContext.applicationInfo.sourceDir
     val fixture = instrumentation.context.applicationInfo.sourceDir
-    val pattern = Regex("VISUAL_OK date=([0-9a-f]{24}) detail=(d_[0-9a-f]{28}) (cold_us=\\d+ p95_us=\\d+ cpu_us=\\d+ java_heap_bytes=\\d+ native_heap_bytes=\\d+)")
+    val pattern = Regex("VISUAL_OK date=([0-9a-f]{24}) detail=(d_[0-9a-f]{28}) (cold_us=\\d+ p95_us=\\d+ cpu_us=\\d+ java_heap_bytes=\\d+ native_heap_bytes=\\d+ list_first_us=\\d+ list_p95_us=\\d+ list_cpu_us=\\d+ list_wall_us=\\d+ list_iterations=8)")
     val runs = (1..2).map {
       val result = SuRootExecutor().runScript(
         "CLASSPATH=${ShellEscaper.singleQuote("$product:$fixture")} /system/bin/app_process " +

@@ -2,10 +2,12 @@ package lv.jolkins.pixelorchestrator.app.ticket;
 
 import android.os.Debug;
 import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.hardware.HardwareBuffer;
 import java.io.FileDescriptor;
 import java.io.FileOutputStream;
 import java.io.PrintStream;
+import java.io.InputStream;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
@@ -46,6 +48,19 @@ public final class TicketRootVisualFixtureMain {
       for(int y=0;y<7;y++)for(int x=0;x<5;x++)if(rows[y].charAt(x)=='#')p[(36+y)*576+12+i*12+x]=0xff000000;
     }
     return p;
+  }
+  private static int[] fullList() throws Exception {
+    // Generated from the existing muted-thin date/list host fixture, never phone pixels.
+    try(InputStream input=TicketRootVisualFixtureMain.class.getResourceAsStream("/ticket_full_list.png")) {
+      require(input!=null,"full list resource");
+      Bitmap image=BitmapFactory.decodeStream(input);
+      require(image!=null,"full list image");
+      try {
+        require(image.getWidth()==384&&image.getHeight()==576,"full list production dimensions");
+        int[] pixels=new int[384*576];image.getPixels(pixels,0,384,0,0,384,576);
+        return pixels;
+      } finally { image.recycle(); }
+    }
   }
   public static void main(String[] args) {
     // RuntimeInit can redirect System streams to logcat; this CLI contract uses its real pipes.
@@ -93,8 +108,31 @@ public final class TicketRootVisualFixtureMain {
       samples[i]=(System.nanoTime()-start)/1000;
     }
     cpu=(Debug.threadCpuTimeNanos()-cpu)/1000;Arrays.sort(samples);
+    int[] list=fullList();
+    long listStart=System.nanoTime();
+    TicketVisualActionClassifier.Result listFirst=TicketVisualActionClassifier.classify(list);
+    String listWire=listFirst.wire();
+    long listFirstUs=(System.nanoTime()-listStart)/1000;
+    require(listFirst.state.equals("ticket_list"),"full list state");
+    require(TicketVisualActionClassifier.selectedBottomNavigationTab(list).equals("tickets"),"full list selected route");
+    String listAnchor=new TicketVisualDateGlyphRecognizer.DateRange(
+      java.time.LocalDate.of(2099,9,23),java.time.LocalDate.of(2099,10,22),0).anchor;
+    require(listFirst.cards.size()==1&&listFirst.cards.get(0).anchor.equals(listAnchor),"full list dated card");
+    require(!listFirst.cards.get(0).latest,"future full list card is ineligible");
+    require(listFirst.cards.get(0).registrationBounds!=null&&listFirst.discoveryBounds!=null,"full list unused opener");
+    require(listFirst.sliderBounds==null&&listFirst.controlCodeBounds==null,"full list has no detail authority");
+    long[] listSamples=new long[8];
+    long listCpu=Debug.threadCpuTimeNanos(),listWall=System.nanoTime();
+    for(int i=0;i<listSamples.length;i++) {
+      long start=System.nanoTime();
+      String actual=TicketVisualActionClassifier.classify(list).wire();
+      listSamples[i]=(System.nanoTime()-start)/1000;
+      require(actual.equals(listWire),"stable full list");
+    }
+    listWall=(System.nanoTime()-listWall)/1000;listCpu=(Debug.threadCpuTimeNanos()-listCpu)/1000;
+    Arrays.sort(listSamples);
     verifySharedReadback();
-    System.out.println("VISUAL_OK date="+anchor+" detail="+first.currentAnchor+" cold_us="+coldUs+" p95_us="+samples[30]+" cpu_us="+cpu+" java_heap_bytes="+(Runtime.getRuntime().totalMemory()-Runtime.getRuntime().freeMemory())+" native_heap_bytes="+Debug.getNativeHeapAllocatedSize());
+    System.out.println("VISUAL_OK date="+anchor+" detail="+first.currentAnchor+" cold_us="+coldUs+" p95_us="+samples[30]+" cpu_us="+cpu+" java_heap_bytes="+(Runtime.getRuntime().totalMemory()-Runtime.getRuntime().freeMemory())+" native_heap_bytes="+Debug.getNativeHeapAllocatedSize()+" list_first_us="+listFirstUs+" list_p95_us="+listSamples[7]+" list_cpu_us="+listCpu+" list_wall_us="+listWall+" list_iterations="+listSamples.length);
   }
 
   private static Bitmap syntheticBitmap(boolean hardware) {
