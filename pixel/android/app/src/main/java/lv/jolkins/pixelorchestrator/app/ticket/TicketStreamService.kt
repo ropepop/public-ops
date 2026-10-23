@@ -2044,7 +2044,8 @@ class TicketStreamService : Service() {
           rootHardwareH264CaptureEngine.snapshot().active
         ) async {
           awaitStableTicketVisualActionObservation(
-            "ticket_action_v3_initial", TICKET_ACTION_V3_VISUAL_TIMEOUT_MILLIS
+            "ticket_action_v3_initial", TICKET_ACTION_V3_VISUAL_TIMEOUT_MILLIS,
+            navigationProof = request.target.usesNavigationProofCadence
           )
         } else null
         // Evidence acquisition is read-only and can overlap the owned display protection.
@@ -2460,6 +2461,7 @@ class TicketStreamService : Service() {
     var observation = initialPreparation?.observation ?: warmObservation ?: awaitStableTicketVisualActionObservation(
       "ticket_action_v3_initial",
       TICKET_ACTION_V3_VISUAL_TIMEOUT_MILLIS,
+      navigationProof = request.target.usesNavigationProofCadence && !retainedJournal.navigationDispatchUncertain,
       captureRecoveryBudget = captureRecoveryBudget.takeIf {
         retainedJournal.navigationDispatchUncertain &&
           retainedJournal.actionId == request.actionId &&
@@ -2804,7 +2806,8 @@ class TicketStreamService : Service() {
         }
         initialObservation(false)
         observation = awaitStableTicketVisualActionObservation(
-          "ticket_action_v3_initial_expired", TICKET_ACTION_V3_VISUAL_TIMEOUT_MILLIS
+          "ticket_action_v3_initial_expired", TICKET_ACTION_V3_VISUAL_TIMEOUT_MILLIS,
+          navigationProof = request.target.usesNavigationProofCadence
         ) ?: return request.terminal("ticket_action_visual_unproved")
         continue
       }
@@ -2813,6 +2816,10 @@ class TicketStreamService : Service() {
       observation = awaitStableTicketVisualActionObservation(
         "ticket_action_v3_after_navigation_$mutations",
         TICKET_ACTION_V3_VISUAL_TIMEOUT_MILLIS,
+        navigationProof = request.target.usesNavigationProofCadence,
+        acceptStable = { !request.target.usesNavigationProofCadence ||
+          ticketVisualJournalReconciled(navigationJournal, request, it) || it.state in setOf(
+            TicketVisualPhoneState.VIVI_NOTICE, TicketVisualPhoneState.LOGIN_REQUIRED, TicketVisualPhoneState.BLOCKED) },
         convergenceExtensionMillis = TICKET_ACTION_V3_FINAL_CONVERGENCE_MILLIS,
         captureRecoveryBudget = captureRecoveryBudget
       ) ?: return request.terminal("ticket_action_visual_transition_unproved", status = "needs_attention")
@@ -3326,7 +3333,9 @@ class TicketStreamService : Service() {
     allowUnknown: Boolean = false,
     currentOnly: Boolean = false,
     useLiveRegistrationEvidence: Boolean = false,
-    captureRecoveryBudget: TicketVisualCaptureRecoveryBudget? = null
+    captureRecoveryBudget: TicketVisualCaptureRecoveryBudget? = null,
+    navigationProof: Boolean = false,
+    acceptStable: (TicketVisualActionObservation) -> Boolean = { true }
   ): TicketVisualActionObservation? {
     val startedAtMillis = SystemClock.elapsedRealtime()
     val baselineStreamEpoch = streamEpoch
@@ -3401,6 +3410,8 @@ class TicketStreamService : Service() {
       val started = SystemClock.elapsedRealtime()
       val probeId = if (currentOnly) {
         rootHardwareH264CaptureEngine.requestTicketCurrentVisualProbe(reason)
+      } else if (navigationProof) {
+        rootHardwareH264CaptureEngine.requestTicketNavigationVisualProbe(reason)
       } else {
         rootHardwareH264CaptureEngine.requestTicketActionVisualProbe(reason)
       }
@@ -3439,7 +3450,7 @@ class TicketStreamService : Service() {
       if (current != null && current.probeId == probeId) {
         typedProbes++
         if (current.state == TicketVisualPhoneState.UNKNOWN) unknownProbes++
-        consensus.offer(current, allowUnknown)?.let {
+        consensus.offer(current, allowUnknown, acceptStable)?.let {
           if (it.detailValidityDay != null) monitoringFullObservation = it
           return it
         }

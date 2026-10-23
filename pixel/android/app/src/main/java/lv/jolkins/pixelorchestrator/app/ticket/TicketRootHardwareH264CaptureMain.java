@@ -190,6 +190,7 @@ public final class TicketRootHardwareH264CaptureMain {
         long started;
         ControlCodeVisualProbeRequest visualProbeRequest;
         boolean controlCodeVisualProbeActive;
+        boolean mediaEligible;
         synchronized (frameWaitLock) {
           while (true) {
             started = SystemClock.elapsedRealtime();
@@ -197,9 +198,10 @@ public final class TicketRootHardwareH264CaptureMain {
             controlCodeVisualProbeActive = started <= visualProbeRequest.untilMillis.get();
             boolean proofBypass =
               sent == 0 || syncFrameRequested.get() || controlCodeVisualProbeActive;
-            long waitMillis = cadenceScheduler.waitMillis(started, proofBypass);
+            boolean navigationProof = controlCodeVisualProbeActive && visualProbeRequest.navigationProof;
+            long waitMillis = cadenceScheduler.waitMillis(started, proofBypass, navigationProof);
             if (waitMillis == 0L) {
-              cadenceScheduler.beginCapture(started, proofBypass);
+              mediaEligible = cadenceScheduler.beginCapture(started, proofBypass, navigationProof);
               break;
             }
             if (waitMillis == TicketCaptureCadenceScheduler.WAIT_UNTIL_SIGNAL_MILLIS) {
@@ -213,7 +215,7 @@ public final class TicketRootHardwareH264CaptureMain {
         long captureAttemptId = captureAttemptSequence.incrementAndGet();
         long captureStartUs = monotonicTimeUs();
         // Anchor the minimum interval to the actual capture boundary, including sync-call cost.
-        cadenceScheduler.restartPeriodFrom((captureStartUs + 999L) / 1_000L);
+        cadenceScheduler.restartPeriodFrom((captureStartUs + 999L) / 1_000L, mediaEligible);
         CapturedFrame source = capture.capture();
         long captureCompleteUs = monotonicTimeUs();
         if (source == null) {
@@ -248,7 +250,7 @@ public final class TicketRootHardwareH264CaptureMain {
           // Ticket recognition and codec work read the same immutable capture.
           // Publish media promptly instead of waiting for CPU recognition. The
           // code-generation probe retains its diagnostic-before-media ordering.
-          if (!controlCodeVisualProbeActive || visualProbeRequest.ticketAction) {
+          if (mediaEligible && (!controlCodeVisualProbeActive || visualProbeRequest.ticketAction)) {
             source.retain();
             handedToEncoder = true;
             pendingFrames.offer(new PendingCapture(source, sourceCrop, captureAttemptId,
@@ -324,6 +326,7 @@ public final class TicketRootHardwareH264CaptureMain {
               }
             }
           }
+          if (controlCodeVisualProbeActive && visualProbeRequest.navigationProof) visualProbeRequest.untilMillis.set(0L);
           if (!(controlCodeVisualProbeActive && visualProbeRequest.ticketAction)) {
             // Reuse this ordinary capture, before any codec draw/drain. This is
             // current-view recognition only; date/list search stays command-owned.
@@ -334,7 +337,7 @@ public final class TicketRootHardwareH264CaptureMain {
               " capture_start_us=" + captureStartUs + " result=" + current.state +
               " " + current.extraDiagnostic);
           }
-          if (!handedToEncoder) {
+          if (mediaEligible && !handedToEncoder) {
             source.retain();
             handedToEncoder = true;
             pendingFrames.offer(new PendingCapture(source, sourceCrop, captureAttemptId,
@@ -634,6 +637,7 @@ public final class TicketRootHardwareH264CaptureMain {
             cmd.startsWith("control_code_submit_visual_probe:") ||
             cmd.startsWith("control_code_cleanup_visual_probe:") ||
             cmd.startsWith("ticket_action_visual_probe:") ||
+            cmd.startsWith("ticket_navigation_visual_probe:") ||
             cmd.startsWith("ticket_current_visual_probe:")
           ) {
             int separator = cmd.lastIndexOf(':');
@@ -644,7 +648,8 @@ public final class TicketRootHardwareH264CaptureMain {
             boolean cleanup = cmd.startsWith("control_code_cleanup_visual_probe:");
             boolean submitLayout = cmd.startsWith("control_code_submit_visual_probe:");
             boolean ticketCurrentOnly = cmd.startsWith("ticket_current_visual_probe:");
-            boolean ticketAction = cmd.startsWith("ticket_action_visual_probe:") || ticketCurrentOnly;
+            boolean navigationProof = cmd.startsWith("ticket_navigation_visual_probe:");
+            boolean ticketAction = cmd.startsWith("ticket_action_visual_probe:") || ticketCurrentOnly || navigationProof;
             controlCodeVisualProbeRequest.set(new ControlCodeVisualProbeRequest(
               probeId,
               ticketAction ? "ticket_action" : (cleanup ? "control_code_cleanup" : (submitLayout ? "control_code_submit_layout" : "control_code_after_ok")),
@@ -652,6 +657,7 @@ public final class TicketRootHardwareH264CaptureMain {
               submitLayout,
               ticketAction,
               ticketCurrentOnly,
+              navigationProof,
               SystemClock.elapsedRealtime() + CONTROL_CODE_VISUAL_PROBE_MILLIS
             ));
             requestNextSyncFrame(syncFrameRequested, frameWaitLock);
@@ -673,6 +679,7 @@ public final class TicketRootHardwareH264CaptureMain {
     final boolean submitLayout;
     final boolean ticketAction;
     final boolean ticketCurrentOnly;
+    final boolean navigationProof;
     final AtomicLong untilMillis;
     final AtomicLong lastReportMillis = new AtomicLong(0L);
     final AtomicBoolean generated = new AtomicBoolean(false);
@@ -684,6 +691,7 @@ public final class TicketRootHardwareH264CaptureMain {
       boolean submitLayout,
       boolean ticketAction,
       boolean ticketCurrentOnly,
+      boolean navigationProof,
       long untilMillis
     ) {
       this.id = id;
@@ -692,11 +700,12 @@ public final class TicketRootHardwareH264CaptureMain {
       this.submitLayout = submitLayout;
       this.ticketAction = ticketAction;
       this.ticketCurrentOnly = ticketCurrentOnly;
+      this.navigationProof = navigationProof;
       this.untilMillis = new AtomicLong(untilMillis);
     }
 
     static ControlCodeVisualProbeRequest idle() {
-      return new ControlCodeVisualProbeRequest(0L, "idle", false, false, false, false, 0L);
+      return new ControlCodeVisualProbeRequest(0L, "idle", false, false, false, false, false, 0L);
     }
   }
 

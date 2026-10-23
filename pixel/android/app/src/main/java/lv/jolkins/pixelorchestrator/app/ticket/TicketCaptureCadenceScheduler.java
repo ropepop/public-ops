@@ -7,20 +7,48 @@ public final class TicketCaptureCadenceScheduler {
   public static final long WAIT_UNTIL_SIGNAL_MILLIS = -1L;
 
   private long nextDeadlineMillis;
+  private long nextCaptureDeadlineMillis;
   private boolean ordinaryCaptureDemandGated;
   private boolean ordinaryCaptureOpportunityPending;
   private long ordinaryCaptureOpportunityValidUntilMillis;
 
   public TicketCaptureCadenceScheduler(long nowMillis) {
     nextDeadlineMillis = nowMillis;
+    nextCaptureDeadlineMillis = nowMillis;
   }
 
   public synchronized long waitMillis(long nowMillis, boolean proofBypass) {
+    return waitMillis(nowMillis, proofBypass, false);
+  }
+
+  public synchronized long waitMillis(long nowMillis, boolean proofBypass, boolean navigationProof) {
     expireOrdinaryCaptureOpportunity(nowMillis);
     if (ordinaryCaptureDemandGated && !ordinaryCaptureOpportunityPending && !proofBypass) {
       return WAIT_UNTIL_SIGNAL_MILLIS;
     }
-    return Math.max(0L, nextDeadlineMillis - nowMillis);
+    long deadline = navigationProof ? nextCaptureDeadlineMillis
+      : Math.max(nextDeadlineMillis, nextCaptureDeadlineMillis);
+    return Math.max(0L, deadline - nowMillis);
+  }
+
+  /** Returns whether this actual capture may also feed the ordinary one-FPS encoder. */
+  public synchronized boolean beginCapture(long nowMillis, boolean proofBypass, boolean navigationProof) {
+    if (waitMillis(nowMillis, proofBypass, navigationProof) != 0L) {
+      throw new IllegalStateException("capture started before its deadline or demand");
+    }
+    boolean mediaEligible = nowMillis >= nextDeadlineMillis;
+    if (mediaEligible) {
+      ordinaryCaptureOpportunityPending = false;
+      ordinaryCaptureOpportunityValidUntilMillis = 0L;
+      nextDeadlineMillis = nowMillis + INTERVAL_MILLIS;
+    }
+    nextCaptureDeadlineMillis = nowMillis + 500L;
+    return mediaEligible;
+  }
+
+  public synchronized void restartPeriodFrom(long capturedAtMillis, boolean mediaEligible) {
+    nextCaptureDeadlineMillis = Math.max(nextCaptureDeadlineMillis, capturedAtMillis + 500L);
+    if (mediaEligible) nextDeadlineMillis = Math.max(nextDeadlineMillis, capturedAtMillis + INTERVAL_MILLIS);
   }
 
   public synchronized boolean enableDemandGateAndLatchOrdinaryCapture(long validUntilMillis, long nowMillis) {
@@ -48,23 +76,12 @@ public final class TicketCaptureCadenceScheduler {
     return true;
   }
 
-  public synchronized void restartPeriodFrom(long presentedAtMillis) {
-    nextDeadlineMillis = Math.max(nextDeadlineMillis, presentedAtMillis + INTERVAL_MILLIS);
+  public synchronized void restartPeriodFrom(long capturedAtMillis) {
+    restartPeriodFrom(capturedAtMillis, true);
   }
 
   public synchronized void beginCapture(long nowMillis, boolean proofBypass) {
-    expireOrdinaryCaptureOpportunity(nowMillis);
-    if (ordinaryCaptureDemandGated && !ordinaryCaptureOpportunityPending && !proofBypass) {
-      throw new IllegalStateException("ordinary capture is waiting for demand");
-    }
-    if (nowMillis < nextDeadlineMillis) {
-      throw new IllegalStateException("capture started before its one-second deadline");
-    }
-    if (ordinaryCaptureDemandGated && ordinaryCaptureOpportunityPending) {
-      ordinaryCaptureOpportunityPending = false;
-      ordinaryCaptureOpportunityValidUntilMillis = 0L;
-    }
-    nextDeadlineMillis = nowMillis + INTERVAL_MILLIS;
+    beginCapture(nowMillis, proofBypass, false);
   }
 
   private void expireOrdinaryCaptureOpportunity(long nowMillis) {

@@ -45,6 +45,31 @@ class TicketVisualTerminalOwnershipTest {
     } finally { scope.cancel() }
   }
 
+  @Test fun fastPredecessorPairsCannotFinishTheJournaledNavigationWait() {
+    val request = TicketVisualActionRequest("action", TicketVisualActionTarget.OPEN_LATEST_UNACTIVATED,
+      "", "", "", "", "", "", "")
+    val journal = TicketVisualActionJournalState(actionId = "action", target = request.target.wireName,
+      phase = "navigation_dispatched", navigationFromState = "unactivated_detail", navigationToState = "ticket_list")
+    val consensus = TicketVisualObservationConsensus()
+    fun frame(id: Long, state: TicketVisualPhoneState) = TicketVisualActionObservation(id, state,
+      captureGeneration = 7, captureStartUs = (1_000L + id * 500L) * 1_000L, atMillis = 1_000L + id * 500L)
+    fun offer(id: Long, state: TicketVisualPhoneState) = consensus.offer(frame(id, state), acceptStable = {
+      ticketVisualJournalReconciled(journal, request, it)
+    })
+    assertEquals(null, offer(1, TicketVisualPhoneState.UNACTIVATED_DETAIL))
+    assertEquals(null, offer(2, TicketVisualPhoneState.UNACTIVATED_DETAIL))
+    assertEquals(null, offer(3, TicketVisualPhoneState.TICKET_LIST))
+    assertEquals(4L, offer(4, TicketVisualPhoneState.TICKET_LIST)?.probeId)
+    consensus.reset()
+    assertEquals(null, offer(5, TicketVisualPhoneState.TICKET_LIST))
+    assertEquals(null, consensus.offer(frame(6, TicketVisualPhoneState.TICKET_LIST).copy(captureGeneration = 8), acceptStable = {
+      ticketVisualJournalReconciled(journal, request, it)
+    }))
+    assertEquals(7L, consensus.offer(frame(7, TicketVisualPhoneState.TICKET_LIST).copy(captureGeneration = 8), acceptStable = {
+      ticketVisualJournalReconciled(journal, request, it)
+    })?.probeId)
+  }
+
   @Test
   fun provisionalUnusedOpenerRequiresItsActualValidDetailAndNeverAdmitsActivation() {
     val bounds = TicketVisualProbeBounds(12, 125, 180, 144)
@@ -56,6 +81,7 @@ class TicketVisualTerminalOwnershipTest {
     for (target in TicketVisualActionTarget.entries) {
       val allowed = target in setOf(TicketVisualActionTarget.OPEN_LATEST_UNACTIVATED,
         TicketVisualActionTarget.REDETECT_LATEST)
+      assertEquals(allowed, target.usesNavigationProofCadence)
       assertEquals(if (allowed) bounds else null, before.unusedDiscoveryBoundsFor(target))
       val request = TicketVisualActionRequest("action", target, "", "", "", "", "", "", "")
       val journal = TicketVisualActionJournalState(actionId = "action", target = target.wireName,

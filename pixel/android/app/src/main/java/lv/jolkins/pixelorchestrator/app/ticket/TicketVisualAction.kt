@@ -17,6 +17,9 @@ internal enum class TicketVisualActionTarget(val wireName: String, val activates
   REDETECT_LATEST("redetect_latest"),
   REFRESH_CURRENT_TICKET("refresh_current_ticket");
 
+  val usesNavigationProofCadence: Boolean
+    get() = this == OPEN_LATEST_UNACTIVATED || this == REDETECT_LATEST
+
   val executable: Boolean
     get() = this != SHOW_RECENT_ACTIVATED && this != RETURN_TO_LATEST_UNACTIVATED
 
@@ -717,7 +720,8 @@ internal class TicketVisualObservationConsensus {
 
   fun offer(
     current: TicketVisualActionObservation,
-    allowUnknown: Boolean = false
+    allowUnknown: Boolean = false,
+    acceptStable: (TicketVisualActionObservation) -> Boolean = { true }
   ): TicketVisualActionObservation? {
     if (current.state == TicketVisualPhoneState.UNKNOWN && !allowUnknown) return null
     val prior = previous
@@ -729,7 +733,7 @@ internal class TicketVisualObservationConsensus {
       previous = current
       return null
     }
-    return current
+    return current.takeIf(acceptStable)
   }
 }
 
