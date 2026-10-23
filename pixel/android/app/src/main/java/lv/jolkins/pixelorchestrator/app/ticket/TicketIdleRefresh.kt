@@ -33,7 +33,8 @@ internal suspend fun refreshCurrentTicket(
   restart: suspend () -> Boolean,
   dispatch: suspend (TicketVisualActionObservation, TicketVisualProbeBounds, String) -> Boolean,
   observe: suspend () -> TicketVisualActionObservation?,
-  prepare: suspend (TicketVisualActionObservation, TicketVisualProbeBounds, String) -> Boolean = { _, _, _ -> true }
+  prepare: suspend (TicketVisualActionObservation, TicketVisualProbeBounds, String) -> Boolean = { _, _, _ -> true },
+  reconcile: suspend (TicketVisualActionObservation) -> Boolean = { true }
 ): TicketIdleRefreshResult {
   fun failed(reason: String) = TicketIdleRefreshResult(reason)
   if (retainedDispatch) return failed("ticket_action_navigation_dispatch_uncertain")
@@ -74,10 +75,24 @@ internal suspend fun refreshCurrentTicket(
       delay(90L)
     }
     val current = observation ?: return failed("ticket_action_visual_transition_unproved")
-    if (ticketViviReauthRestoredTarget(original, current) &&
+    val restored = ticketViviReauthRestoredTarget(original, current) &&
       current.detailCardAnchor == initial.detailCardAnchor &&
       (!provisionalUnused || ticketVisualDiscoveryDetailAnchor(current) == initial.detailCardAnchor)
-    ) return TicketIdleRefreshResult("ticket_action_current_ticket_refreshed", current, true)
+    val transitionProved = when (pendingTarget?.kind) {
+      null -> restored || current.state in setOf(TicketVisualPhoneState.VIVI_HOME,
+        TicketVisualPhoneState.TICKET_LIST, TicketVisualPhoneState.TICKETS_SINGLE_USE_EMPTY,
+        TicketVisualPhoneState.TICKETS_TIME_EMPTY)
+      TicketViviNavigationKind.TICKETS_TAB -> before.state == TicketVisualPhoneState.VIVI_HOME &&
+        current.state in setOf(TicketVisualPhoneState.TICKET_LIST,
+          TicketVisualPhoneState.TICKETS_SINGLE_USE_EMPTY, TicketVisualPhoneState.TICKETS_TIME_EMPTY)
+      TicketViviNavigationKind.TIME_TAB -> before.state == TicketVisualPhoneState.TICKETS_SINGLE_USE_EMPTY &&
+        current.state in setOf(TicketVisualPhoneState.TICKET_LIST, TicketVisualPhoneState.TICKETS_TIME_EMPTY)
+      TicketViviNavigationKind.UNUSED_DETAIL, TicketViviNavigationKind.ACTIVATED_DETAIL -> restored
+      else -> false
+    }
+    // A proved tab settles its input even if the exact card search that follows cannot succeed.
+    if (transitionProved && !reconcile(current)) return failed("ticket_action_navigation_dispatch_uncertain")
+    if (restored) return TicketIdleRefreshResult("ticket_action_current_ticket_refreshed", current, true)
     if (current.state in setOf(TicketVisualPhoneState.ACTIVATED_DETAIL,
         TicketVisualPhoneState.UNACTIVATED_DETAIL)) {
       return failed("ticket_action_detail_identity_conflict")

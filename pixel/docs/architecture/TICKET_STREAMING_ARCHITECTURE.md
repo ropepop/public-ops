@@ -78,6 +78,15 @@ process is absent, and launches it once without clearing app data or login. A fr
 may prove the same detail directly. Otherwise the existing exact navigation targets reach Tickets,
 Time tickets and the matching card, with at most three taps and no repeated navigation kind.
 The list match uses the original validity identity even when a different ticket is newest.
+Freshly proved restart and tab successors settle the existing navigation journal before the
+next exact-target lookup. A missing exact card can therefore fail the refresh without leaving
+an already completed tab tap uncertain. Unknown or unproved successors, changed authority and
+failed journal write/readback retain the dispatch fence; a retained refresh still cannot restart
+or replay navigation.
+The live session clears an old attention status only after fresh current-ticket proof,
+safe protection finalization and confirmed baseline storage. An unchanged valid picture
+with attention uses the same protected recovery owner; a previously settled observation
+may enter once, while failed attempts retain the ordinary fifteen-second cooldown.
 After restart and each navigation tap, refresh uses the same bounded visual convergence
 and single capture-recovery budget as ordinary navigation: five seconds plus an eight-second
 observation extension, with interrupted capture bounded by the existing fifteen-second limit.

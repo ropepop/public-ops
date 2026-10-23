@@ -2248,10 +2248,28 @@ class TicketStreamService : Service() {
           observation.captureStartUs == terminalObservation.captureStartUs &&
           observation.captureGeneration == terminalObservation.captureGeneration && observation.state == terminalObservation.state
       }?.second
-      ticketSelfRecoveryIdentity(raw)?.let { identity ->
-        selfRecoveryRemembered = identity
-        persistTicketSelfRecovery(TicketSelfRecoveryState(original = identity, completed = true))
-        selfRecoveryObservationGate.settled("${identity.state.wireName}:${identity.detailAnchor}:${java.time.LocalDate.now(java.time.ZoneId.of("Europe/Riga"))}")
+      val saved = loadTicketSelfRecovery()
+      val ownTerminal = loadTicketVisualActionJournal().let {
+        it.actionId == request.actionId && it.target == request.target.wireName &&
+          it.commandId == command.id && it.commandRevision == command.revision &&
+          it.phase == "terminal" && it.terminalOk
+      }
+      if (raw != null && completedLease?.safe == true && ownTerminal &&
+        generation == ticketActionV3Generation && raw.captureGeneration == rootHardwareH264CaptureEngine.currentCaptureGeneration &&
+        ticketVisualObservationIsFreshForDispatch(raw, SystemClock.elapsedRealtime(), ROOT_KEYFRAME_CACHE_MAX_AGE_MILLIS) &&
+        ticketSelfRecoveryCurrentReady(raw) && ticketSelfRecoveryAvailable(request.actionId) &&
+        saved.pending == null && saved.interruptedNavigation == null && !saved.attention &&
+        (saved.completed || saved == TicketSelfRecoveryState())) {
+        ticketSelfRecoveryIdentity(raw)?.let { identity ->
+          if (persistTicketSelfRecovery(TicketSelfRecoveryState(original = identity, completed = true)) &&
+            generation == ticketActionV3Generation && raw.captureGeneration == rootHardwareH264CaptureEngine.currentCaptureGeneration &&
+            ticketVisualObservationIsFreshForDispatch(raw, SystemClock.elapsedRealtime(), ROOT_KEYFRAME_CACHE_MAX_AGE_MILLIS) &&
+            ticketSelfRecoveryAvailable(request.actionId)) {
+            selfRecoveryRemembered = identity
+            selfRecoveryObservationGate.settled("${identity.state.wireName}:${identity.detailAnchor}:${java.time.LocalDate.now(java.time.ZoneId.of("Europe/Riga"))}")
+            updateTicketSessionState(TICKET_SESSION_LIVE, recorded.reason)
+          }
+        }
       }
     }
     if (recorded.ok && recoveredControlCodeSurface && recoveredControlCodeCleanupCommitted) {
@@ -2516,6 +2534,18 @@ class TicketStreamService : Service() {
             next = clearTicketActionNotices(next, request.actionId, panelLease)
           }
           next.also { if (it != null) ticketActionTiming?.mark(TicketActionTiming.Phase.VISUAL_READY) }
+        },
+        reconcile = { current ->
+          fun proofCurrent() = generation == ticketActionV3Generation &&
+            current.captureGeneration == rootHardwareH264CaptureEngine.currentCaptureGeneration &&
+            ticketVisualObservationIsFreshForDispatch(current, SystemClock.elapsedRealtime(),
+              TICKET_CONTROL_OBSERVATION_TTL_MILLIS)
+          val journal = loadTicketVisualActionJournal()
+          if (!proofCurrent() || !panelLease.beforeMutationAllowed() || !proofCurrent() ||
+            journal.actionId != request.actionId || journal.target != request.target.wireName ||
+            journal.commandId != command.id || journal.commandRevision != command.revision ||
+            !journal.navigationDispatchUncertain) false
+          else persistTicketVisualActionJournal(journal.copy(phase = "navigation_reconciled"))
         }
       )
       return if (result.ok) ticketVisualActionSuccess(request, result.reason, requireNotNull(result.observation))
@@ -3640,7 +3670,9 @@ class TicketStreamService : Service() {
     }
     val day = java.time.LocalDate.now(java.time.ZoneId.of("Europe/Riga"))
     val key = "${observation.state.wireName}:${observation.currentAnchor}:$day"
-    if (!selfRecoveryObservationGate.admit(key, now) || !selfRecoveryScheduled.compareAndSet(false, true)) return
+    if (!selfRecoveryObservationGate.admit(key, now,
+        reconcileSettled = ticketSessionState == TICKET_SESSION_NEEDS_ATTENTION) ||
+      !selfRecoveryScheduled.compareAndSet(false, true)) return
     serviceScope.launch {
       try {
         controlCodePhoneMutationLane.tryWithOwnership {
@@ -3664,7 +3696,8 @@ class TicketStreamService : Service() {
             updateTicketSessionState(TICKET_SESSION_NEEDS_ATTENTION, failed.reason)
             return@tryWithOwnership
           }
-          if (ticketSelfRecoveryCurrentReady(fresh) && identity != null && saved.pending == null && !saved.attention &&
+          if (ticketSessionState != TICKET_SESSION_NEEDS_ATTENTION &&
+            ticketSelfRecoveryCurrentReady(fresh) && identity != null && saved.pending == null && !saved.attention &&
             (saved.completed || saved == TicketSelfRecoveryState())) {
             selfRecoveryRemembered = identity
             if (persistTicketSelfRecovery(TicketSelfRecoveryState(original = identity, completed = true))) {
@@ -3725,11 +3758,11 @@ class TicketStreamService : Service() {
             if (it.ok) {
               val restored = it.observation
               selfRecoveryRemembered = ticketSelfRecoveryIdentity(restored)
-              selfRecoveryObservationGate.settled("${restored.state.wireName}:${restored.currentAnchor}:$day")
               if (!persistTicketSelfRecovery(TicketSelfRecoveryState(original = selfRecoveryRemembered, completed = true))) {
                 updateTicketSessionState(TICKET_SESSION_NEEDS_ATTENTION, "ticket_action_recovery_journal_unproved")
                 return@let
               }
+              selfRecoveryObservationGate.settled("${restored.state.wireName}:${restored.currentAnchor}:$day")
               viviStateMemory.record(restored.toRecoveryState(), null, "root_visual_recovery", "ticket_restored")
               requestKeyFrame("ticket_self_recovered")
             }

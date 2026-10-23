@@ -115,8 +115,9 @@ internal class TicketSelfRecoveryObservationGate {
   private var key = ""
   private var nextObservationAt = 0L
 
-  @Synchronized fun admit(nextKey: String, now: Long): Boolean {
-    if (key == nextKey && now < nextObservationAt) return false
+  @Synchronized fun admit(nextKey: String, now: Long, reconcileSettled: Boolean = false): Boolean {
+    if (key == nextKey && now < nextObservationAt &&
+      !(reconcileSettled && nextObservationAt == Long.MAX_VALUE)) return false
     key = nextKey
     nextObservationAt = now + 15_000L
     return true

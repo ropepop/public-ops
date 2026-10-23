@@ -255,6 +255,61 @@ class TicketIdleRefreshTest {
     assertEquals(listOf(tickets, time, unused), taps)
   }
 
+  @Test fun provedIdleTabsSettleBeforeAnExactCardSearchFails() = runBlocking {
+    for (fault in listOf("none", "unknown", "unchanged", "save")) {
+      val tickets = TicketVisualProbeBounds(20, 260, 40, 280)
+      val time = TicketVisualProbeBounds(100, 25, 180, 40)
+      val home = TicketVisualActionObservation(2, TicketVisualPhoneState.VIVI_HOME,
+        ticketsTabBounds = tickets, captureGeneration = 2)
+      val observations = ArrayDeque(if (fault == "unchanged") listOf(home, home.copy(probeId = 3)) else listOf(
+        home,
+        TicketVisualActionObservation(3, TicketVisualPhoneState.TICKETS_SINGLE_USE_EMPTY,
+          timeTicketsTabBounds = time, captureGeneration = 2),
+        list().copy(probeId = 4, discoveryBounds = unused,
+          state = if (fault == "unknown") TicketVisualPhoneState.UNKNOWN else TicketVisualPhoneState.TICKET_LIST)))
+      var journal = TicketVisualActionJournalState()
+      val taps = mutableListOf<TicketVisualProbeBounds>()
+      val result = refreshCurrentTicket(detail(active = true), false, { true }, { true },
+        dispatch = { _, bounds, _ -> taps += bounds; true },
+        observe = { observations.removeFirstOrNull() },
+        prepare = { _, _, _ ->
+          journal = TicketVisualActionJournalState(actionId = "idle", target = "refresh_current_ticket",
+            phase = "navigation_dispatched")
+          true
+        }, reconcile = {
+          // Android can publish the new preference in memory even when disk commit fails.
+          journal = journal.copy(phase = "navigation_reconciled")
+          fault != "save"
+        })
+      assertFalse(result.ok)
+      assertEquals(when (fault) {
+        "unknown", "unchanged" -> "ticket_action_visual_transition_unproved"
+        "save" -> "ticket_action_navigation_dispatch_uncertain"
+        else -> "ticket_action_visual_target_ambiguous"
+      }, result.reason)
+      assertEquals(when (fault) {
+        "save" -> emptyList()
+        "unchanged" -> listOf(tickets)
+        else -> listOf(tickets, time)
+      }, taps)
+      assertEquals(if (fault in setOf("none", "save")) "navigation_reconciled" else "navigation_dispatched", journal.phase)
+      var recovery = TicketSelfRecoveryState(original = ticketSelfRecoveryIdentity(detail(active = true)), completed = true)
+      assertTrue(retainTicketSelfRecoveryBeforeExternalTerminal(recovery, journal,
+        TicketVisualActionSnapshot(reason = result.reason), { recovery = it; true }))
+      assertEquals(fault != "none", recovery.attention)
+      var newTaps = 0
+      val today = java.time.LocalDate.now(java.time.ZoneId.of("Europe/Riga")).toEpochDay()
+      val latest = recoverTicket(list().copy(probeId = 5, discoveryBounds = unused),
+        ticketSelfRecoveryEpisode(recovery, recovery.original), persist = { recovery = it; true },
+        allowed = { true }, dispatch = { _, bounds -> assertEquals(unused, bounds); newTaps++; true },
+        restart = { error("New latest discovery never replays the old restart") },
+        observe = { detail(id = 6).copy(detailValidityCurrent = true, detailValidityDay = today) },
+        reconciliationAllowed = { _, _ -> true })
+      assertEquals(fault == "none", latest.ok)
+      assertEquals(if (fault == "none") 1 else 0, newTaps)
+    }
+  }
+
   @Test fun failedTapUnchangedRouteLoginAndStalePicturesNeverRepeatInput() = runBlocking {
     var attempts = 0
     assertFalse(refreshCurrentTicket(detail(), false, { true }, { true },
