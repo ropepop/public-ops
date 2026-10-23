@@ -3466,7 +3466,7 @@ class TicketStreamService : Service() {
             else -> null
           } else null
           if (stage != null) consensus.acceptedPairStartUs?.let { firstCapture ->
-            ticketActionTiming?.proof(stage, startedAtMillis, firstCapture, it.captureStartUs)
+            ticketActionTiming?.proof(stage, startedAtMillis, firstCapture, it.captureStartUs, it.captureCompleteUs)
           }
           if (it.detailValidityDay != null) monitoringFullObservation = it
           return it

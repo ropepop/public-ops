@@ -597,6 +597,8 @@ internal data class TicketVisualActionObservation(
   val cards: List<TicketVisualCardAnchor> = emptyList(),
   val atMillis: Long = 0L,
   val captureStartUs: Long = 0L,
+  /** Optional native capture-call completion; timing only, never an input authority. */
+  val captureCompleteUs: Long = 0L,
   /** Local helper generation; never supplied by a browser or persisted in a result. */
   val captureGeneration: Long = 0L,
   /** Exact validity-pair card identity from a full action probe, never an input freshness proof. */

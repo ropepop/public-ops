@@ -30,6 +30,13 @@ class TicketVisualTerminalOwnershipTest {
       }
       ingest()
       assertEquals(null, observations.last().discoveryBounds)
+      assertEquals(0L, observations.last().captureCompleteUs)
+      ingest("capture_complete_us=1001800")
+      assertEquals(1_001_800L, observations.last().captureCompleteUs)
+      for (invalid in listOf("bad", "-1", "0")) {
+        ingest("capture_complete_us=$invalid")
+        assertEquals(0L, observations.last().captureCompleteUs)
+      }
       ingest("discovery=12,125,180,144")
       val proof = observations.last()
       assertEquals(TicketVisualProbeBounds(12, 125, 180, 144), proof.discoveryBounds)
@@ -83,8 +90,9 @@ class TicketVisualTerminalOwnershipTest {
     assertEquals(null, consensus.offer(frame(1, 1_600)))
     val last = requireNotNull(consensus.offer(frame(2, 2_100)))
     now = 2_275L
-    timing.proof(TicketActionTiming.ProofStage.LIST, 1_000L, requireNotNull(consensus.acceptedPairStartUs), last.captureStartUs)
-    val expected = mapOf("list_proof_wait_ms" to "1275", "list_proof_span_ms" to "500", "list_proof_age_ms" to "175")
+    timing.proof(TicketActionTiming.ProofStage.LIST, 1_000L, requireNotNull(consensus.acceptedPairStartUs), last.captureStartUs, 2_140_000L)
+    val expected = mapOf("list_proof_wait_ms" to "1275", "list_proof_span_ms" to "500", "list_proof_age_ms" to "175",
+      "list_proof_capture_ms" to "40")
     assertEquals(expected, TicketTracePrivacy.allowlistedFields(timing.detail()))
     now = 2_500L
     timing.proof(TicketActionTiming.ProofStage.LIST, 1_000L, 1_600_000L, 2_100_000L)
@@ -102,8 +110,16 @@ class TicketVisualTerminalOwnershipTest {
     assertEquals(expected + mapOf("initial_proof_wait_ms" to "700", "initial_proof_span_ms" to "500",
       "initial_proof_age_ms" to "100"), TicketTracePrivacy.allowlistedFields(timing.detail()))
     timing.discardProof(TicketActionTiming.ProofStage.INITIAL)
-    assertEquals(expected, TicketTracePrivacy.allowlistedFields(timing.detail() + " capture_start_us=2100000 ticket_anchor=private"))
+    assertEquals(expected, TicketTracePrivacy.allowlistedFields(timing.detail() +
+      " capture_start_us=2100000 capture_complete_us=2140000 ticket_anchor=private"))
     for ((field, value) in expected) assertEquals(value.toLong(), TicketTracePrivacy.typedFieldValue(field, value)?.content?.toLong())
+    for (completion in listOf(0L, 2_000_000L, 2_100_000L, 4_000_000L, Long.MAX_VALUE)) {
+      val unavailable = TicketActionTiming({ 3_000L })
+      unavailable.proof(TicketActionTiming.ProofStage.LIST, 1_000L, 1_600_000L, 2_100_000L, completion)
+      unavailable.proof(TicketActionTiming.ProofStage.LIST, 1_000L, 1_600_000L, 2_100_000L, 2_140_000L)
+      assertEquals(mapOf("list_proof_wait_ms" to "2000", "list_proof_span_ms" to "500", "list_proof_age_ms" to "900"),
+        TicketTracePrivacy.allowlistedFields(unavailable.detail()))
+    }
   }
 
   @Test

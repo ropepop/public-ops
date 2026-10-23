@@ -113,6 +113,7 @@ public final class TicketVisualDateGlyphRecognizer {
       luminances[i] = (red * 54 + green * 183 + blue * 19) >> 8;
     }
     List<DateRange> candidates = new ArrayList<>();
+    List<DateRange> brightCandidates = Collections.emptyList();
     for (int thresholdIndex = 0; thresholdIndex < DARK_GLYPH_THRESHOLDS.length; thresholdIndex++) {
       int darkThreshold = DARK_GLYPH_THRESHOLDS[thresholdIndex];
       int brightThreshold = BRIGHT_GLYPH_THRESHOLDS[thresholdIndex];
@@ -123,7 +124,11 @@ public final class TicketVisualDateGlyphRecognizer {
         bright[i] = luminances[i] >= brightThreshold;
       }
       candidates.addAll(recognizePolarity(dark, width, height));
-      candidates.addAll(recognizePolarity(bright, width, height));
+      if (thresholdIndex == 0 || brightThreshold != BRIGHT_GLYPH_THRESHOLDS[thresholdIndex - 1]) {
+        brightCandidates = recognizePolarity(bright, width, height);
+      }
+      // Preserve candidate order: a later threshold can change the row-conflict result.
+      candidates.addAll(brightCandidates);
     }
     return agreeingRanges(candidates);
   }

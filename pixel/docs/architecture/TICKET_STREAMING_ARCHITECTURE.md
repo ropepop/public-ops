@@ -373,7 +373,10 @@ Overall request duration and first-input initiation remain measured; action timi
 retains admission, input and completion. Non-consuming Open Latest and Redetect requested
 proofs additionally report bounded initial/list/detail stable-wait duration, the actual
 accepted pair's capture-start span, and newest-picture age at return in the same private
-timing event. Missing proofs remain absent; a live-pair cache hit discards the unused
+timing event. A valid optional native completion adds only that newest picture's capture-call
+duration; bitmap readback, recognition and reply delivery remain in the remaining picture age.
+Raw completion timestamps stay in the private helper reply. Missing proofs or completion
+timings remain absent; a live-pair cache hit discards the unused
 initial requested-proof timings. These measurements do not publish picture data or IDs.
 This does not change exact-result
 acknowledgement, keyboard restoration or final panel convergence requirements.

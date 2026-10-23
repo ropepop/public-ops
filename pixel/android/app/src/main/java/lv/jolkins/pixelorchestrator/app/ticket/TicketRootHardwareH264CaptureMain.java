@@ -291,7 +291,8 @@ public final class TicketRootHardwareH264CaptureMain {
               : " visual_signature=" + visual.visualSignature +
                 " visual_signature_epoch=" + visual.visualSignatureEpoch;
             String methodDiagnostic = visualProbeRequest.ticketAction
-              ? " method=ticket_action_visual_probe capture_start_us=" + captureStartUs + extraDiagnostic
+              ? " method=ticket_action_visual_probe capture_start_us=" + captureStartUs +
+                " capture_complete_us=" + captureCompleteUs + extraDiagnostic
               : " method=h264_bitmap_probe capture_start_us=" + captureStartUs + visualSignatureDiagnostic + extraDiagnostic;
             if (state.equals("generated")) {
               if (visualProbeRequest.generated.compareAndSet(false, true)) {
