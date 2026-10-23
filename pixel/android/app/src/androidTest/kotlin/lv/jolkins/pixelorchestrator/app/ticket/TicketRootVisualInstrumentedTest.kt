@@ -20,7 +20,7 @@ class TicketRootVisualInstrumentedTest {
     val pattern = Regex("VISUAL_OK date=([0-9a-f]{24}) detail=(d_[0-9a-f]{28}) (cold_us=\\d+ p95_us=\\d+ cpu_us=\\d+ java_heap_bytes=\\d+ native_heap_bytes=\\d+)")
     val runs = (1..2).map {
       val result = SuRootExecutor().runScript(
-        "CLASSPATH=${ShellEscaper.singleQuote("$product:$fixture")} app_process " +
+        "CLASSPATH=${ShellEscaper.singleQuote("$product:$fixture")} /system/bin/app_process " +
           "/system/bin " +
           "lv.jolkins.pixelorchestrator.app.ticket.TicketRootVisualFixtureMain",
         20.seconds

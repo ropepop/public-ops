@@ -1,6 +1,14 @@
 package lv.jolkins.pixelorchestrator.app.ticket;
 
 import android.os.Debug;
+import android.graphics.Bitmap;
+import android.hardware.HardwareBuffer;
+import java.io.FileDescriptor;
+import java.io.FileOutputStream;
+import java.io.PrintStream;
+import java.lang.reflect.Constructor;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Method;
 import java.util.Arrays;
 import java.util.List;
 
@@ -40,6 +48,18 @@ public final class TicketRootVisualFixtureMain {
     return p;
   }
   public static void main(String[] args) {
+    // RuntimeInit can redirect System streams to logcat; this CLI contract uses its real pipes.
+    System.setOut(new PrintStream(new FileOutputStream(FileDescriptor.out), true));
+    System.setErr(new PrintStream(new FileOutputStream(FileDescriptor.err), true));
+    try {
+      run();
+    } catch (Throwable failure) {
+      failure.printStackTrace(System.err);
+      System.exit(1);
+    }
+  }
+
+  private static void run() throws Exception {
     int[] detail=detail(),dates=dates();
     TicketVisualActionClassifier.Result dateProof=TicketVisualActionClassifier.classifyCurrent(null);
     java.time.Instant dateAt=java.time.Instant.parse("2031-04-15T12:00:00Z");
@@ -73,6 +93,65 @@ public final class TicketRootVisualFixtureMain {
       samples[i]=(System.nanoTime()-start)/1000;
     }
     cpu=(Debug.threadCpuTimeNanos()-cpu)/1000;Arrays.sort(samples);
+    verifySharedReadback();
     System.out.println("VISUAL_OK date="+anchor+" detail="+first.currentAnchor+" cold_us="+coldUs+" p95_us="+samples[30]+" cpu_us="+cpu+" java_heap_bytes="+(Runtime.getRuntime().totalMemory()-Runtime.getRuntime().freeMemory())+" native_heap_bytes="+Debug.getNativeHeapAllocatedSize());
+  }
+
+  private static Bitmap syntheticBitmap(boolean hardware) {
+    Bitmap source=Bitmap.createBitmap(32,48,Bitmap.Config.ARGB_8888);
+    if(!hardware)return source;
+    try {
+      Bitmap result=source.copy(Bitmap.Config.HARDWARE,false);
+      require(result!=null,"synthetic hardware allocation");
+      return result;
+    } finally { source.recycle(); }
+  }
+
+  private static void verifySharedReadback() throws Exception {
+    Class<?> owner=Class.forName(TicketRootHardwareH264CaptureMain.class.getName()+"$CapturedFrame");
+    Constructor<?> constructor=owner.getDeclaredConstructor(Bitmap.class,Object.class,HardwareBuffer.class);
+    constructor.setAccessible(true);
+    Method read=owner.getDeclaredMethod("readableBitmap"),release=owner.getDeclaredMethod("releaseReadableBitmap"),
+      retain=owner.getDeclaredMethod("retain"),close=owner.getDeclaredMethod("close");
+    for(Method method:new Method[]{read,release,retain,close})method.setAccessible(true);
+    for(boolean hardware:new boolean[]{false,true}) {
+      Bitmap original=syntheticBitmap(hardware);
+      Object frame=constructor.newInstance(original,null,null);
+      boolean readerOpen=true,encoderOpen=false;
+      try {
+        retain.invoke(frame);encoderOpen=true;
+        Bitmap readable=(Bitmap)read.invoke(frame);
+        require(readable==read.invoke(frame),"one readable bitmap per capture");
+        require((readable!=original)==hardware,"copy only hardware captures");
+        require(readable.getConfig()==Bitmap.Config.ARGB_8888,"software readback format");
+        release.invoke(frame);release.invoke(frame);
+        require(readable.isRecycled()==hardware,"release software before encoder");
+        require(!original.isRecycled(),"preserve original encoder bitmap");
+        readerOpen=false;close.invoke(frame);
+        require(!original.isRecycled(),"encoder reference remains owned");
+        encoderOpen=false;close.invoke(frame);
+        require(original.isRecycled(),"last encoder reference releases original");
+      } finally {
+        release.invoke(frame);
+        if(readerOpen)close.invoke(frame);
+        if(encoderOpen)close.invoke(frame);
+        if(!original.isRecycled())original.recycle();
+      }
+    }
+    Bitmap original=syntheticBitmap(true);
+    Object frame=constructor.newInstance(original,null,null);
+    Bitmap readable=(Bitmap)read.invoke(frame);
+    close.invoke(frame);
+    require(readable.isRecycled()&&original.isRecycled(),"final release cleans abandoned readback");
+    Bitmap recycled=syntheticBitmap(false);recycled.recycle();
+    for(Bitmap unavailable:new Bitmap[]{null,recycled}) {
+      Object invalid=constructor.newInstance(unavailable,null,null);
+      try {
+        try { read.invoke(invalid);throw new AssertionError("unavailable bitmap accepted"); }
+        catch(InvocationTargetException expected) {
+          require(expected.getCause() instanceof IllegalStateException,"unavailable bitmap fails closed");
+        }
+      } finally { release.invoke(invalid);close.invoke(invalid); }
+    }
   }
 }

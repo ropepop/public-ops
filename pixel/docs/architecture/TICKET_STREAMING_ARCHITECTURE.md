@@ -450,6 +450,10 @@ The single capture owner shares one immutable picture between classification and
 
 The command worker publishes retained progress and outcomes through an independent result publisher. Its acknowledgement ledger atomically tombstones settled IDs so late callbacks cannot revive execution. Network retry resends the recorded result only. Existing private dispatch journals and the full two-observation pre-input fence remain mandatory. Browser registration binds the current phone-context revision rather than an encoded frame.
 
+Visibility and recognition share one lazy software readback of each immutable capture.
+It is released immediately after recognition, independently of retained encoder hardware.
+Non-visibility frames still enter the encoder before software readback begins.
+
 The existing Kotlin subscription and worker directly decode bounded command
 messages and select command, desired-state and monitoring rows. OkHttp remains
 the sole subscription owner, with identity/initial-snapshot handshake, reconnect
