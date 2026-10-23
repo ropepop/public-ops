@@ -22,18 +22,31 @@ public final class TicketCaptureCadenceScheduler {
   }
 
   public synchronized long waitMillis(long nowMillis, boolean proofBypass, boolean navigationProof) {
+    return waitMillis(nowMillis, proofBypass, navigationProof, 0L);
+  }
+
+  public synchronized long waitMillis(long nowMillis, boolean proofBypass, boolean navigationProof,
+      long ordinaryReservationUntilMillis) {
     expireOrdinaryCaptureOpportunity(nowMillis);
     if (ordinaryCaptureDemandGated && !ordinaryCaptureOpportunityPending && !proofBypass) {
       return WAIT_UNTIL_SIGNAL_MILLIS;
     }
     long deadline = navigationProof ? nextCaptureDeadlineMillis
       : Math.max(nextDeadlineMillis, nextCaptureDeadlineMillis);
-    return Math.max(0L, deadline - nowMillis);
+    long waitMillis = Math.max(0L, deadline - nowMillis);
+    // Keep ordinary work out of a navigation batch's bounded post-proof input gap.
+    return !proofBypass && ordinaryReservationUntilMillis > 0L && nowMillis <= ordinaryReservationUntilMillis
+      ? Math.max(waitMillis, ordinaryReservationUntilMillis - nowMillis + 1L) : waitMillis;
   }
 
   /** Returns whether this actual capture may also feed the ordinary one-FPS encoder. */
   public synchronized boolean beginCapture(long nowMillis, boolean proofBypass, boolean navigationProof) {
-    if (waitMillis(nowMillis, proofBypass, navigationProof) != 0L) {
+    return beginCapture(nowMillis, proofBypass, navigationProof, 0L);
+  }
+
+  public synchronized boolean beginCapture(long nowMillis, boolean proofBypass, boolean navigationProof,
+      long ordinaryReservationUntilMillis) {
+    if (waitMillis(nowMillis, proofBypass, navigationProof, ordinaryReservationUntilMillis) != 0L) {
       throw new IllegalStateException("capture started before its deadline or demand");
     }
     boolean mediaEligible = nowMillis >= nextDeadlineMillis;
