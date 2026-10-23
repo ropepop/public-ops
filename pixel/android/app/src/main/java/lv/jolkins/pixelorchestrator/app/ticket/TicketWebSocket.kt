@@ -28,10 +28,11 @@ internal class TicketWebSocket(
   }
 
 
-  fun sendConfigAndAllowBinaryIf(value: String, canSend: () -> Boolean): Boolean {
+  fun sendConfigAndAllowBinaryIf(buildValue: () -> String, canSend: () -> Boolean): Boolean {
     return sendFrame(
       opcode = OPCODE_TEXT,
-      payload = value.toByteArray(Charsets.UTF_8),
+      payload = byteArrayOf(),
+      payloadAtWrite = { buildValue().toByteArray(Charsets.UTF_8) },
       allowBinaryAfterSend = true,
       canSend = canSend,
       closeOnFailure = false

@@ -19,7 +19,7 @@ internal class TicketActionTiming(
   enum class ProofStage(val field: String) {
     INITIAL("initial_proof"), LIST("list_proof"), DETAIL("detail_proof");
 
-    val fields: List<String> get() = listOf("${this.field}_wait_ms", "${this.field}_span_ms", "${this.field}_age_ms", "${this.field}_capture_ms")
+    val fields: List<String> get() = listOf("${this.field}_wait_ms", "${this.field}_span_ms", "${this.field}_age_ms", "${this.field}_capture_ms", "${this.field}_probes")
   }
 
   private val phases = linkedMapOf<Phase, Long>()
@@ -30,7 +30,7 @@ internal class TicketActionTiming(
   }
 
   @Synchronized fun proof(stage: ProofStage, startedAt: Long, firstCaptureUs: Long, lastCaptureUs: Long,
-    captureCompleteUs: Long = 0L) {
+    captureCompleteUs: Long = 0L, requestedProbes: Int = 0) {
     if (stage.fields.first() in proofs) return
     val now = nowMillis()
     if (startedAt <= 0L || firstCaptureUs / 1_000L < startedAt || lastCaptureUs <= firstCaptureUs) return
@@ -41,6 +41,7 @@ internal class TicketActionTiming(
     if (captureCompleteUs > lastCaptureUs && captureCompleteUs / 1_000L <= now && captureMillis in 1L..60_000L) {
       proofs.putIfAbsent("${stage.field}_capture_ms", captureMillis)
     }
+    if (requestedProbes in 2..128) proofs.putIfAbsent("${stage.field}_probes", requestedProbes.toLong())
   }
 
   @Synchronized fun discardProof(stage: ProofStage) { stage.fields.forEach(proofs::remove) }

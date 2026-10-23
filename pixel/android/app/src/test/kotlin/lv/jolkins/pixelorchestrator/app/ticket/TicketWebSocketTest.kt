@@ -13,6 +13,29 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class TicketWebSocketTest {
+  @Test fun retiredConfigurationNeverBuildsAndBinaryWaitsForItsCompletedFlush() {
+    var builds = 0
+    var binaryDuringFlush: Boolean? = null
+    lateinit var socket: TicketWebSocket
+    val output = object : ByteArrayOutputStream() {
+      override fun flush() {
+        if (binaryDuringFlush == null) binaryDuringFlush = socket.sendBinaryIf(byteArrayOf(1)) { true }
+      }
+    }
+    socket = TicketWebSocket(Socket(), BufferedInputStream(ByteArrayInputStream(byteArrayOf())),
+      BufferedOutputStream(output), {}, {}, binaryFramesInitiallyAllowed = false)
+    val message = { builds++; "config" }
+    assertFalse(socket.sendConfigAndAllowBinaryIf(message) { false })
+    assertEquals(0, builds)
+    assertEquals(0, output.size())
+    assertFalse(socket.sendBinaryIf(byteArrayOf(1)) { true })
+    assertTrue(socket.sendConfigAndAllowBinaryIf(message) { true })
+    assertEquals(1, builds)
+    assertEquals(false, binaryDuringFlush)
+    assertTrue(socket.sendBinaryIf(byteArrayOf(1)) { true })
+    socket.close()
+  }
+
   private fun receive(length: Long, body: ByteArray): List<String> = runBlocking {
     val received = mutableListOf<String>()
     val header = ByteBuffer.allocate(14).put(0x81.toByte()).put(0xff.toByte())

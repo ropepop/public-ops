@@ -91,7 +91,7 @@ private data class TicketVideoConfigSnapshot(
   val epoch: Long,
   val width: Int,
   val height: Int,
-  val message: String
+  val message: () -> String
 )
 
 class TicketStreamService : Service() {
@@ -3476,7 +3476,7 @@ class TicketStreamService : Service() {
             else -> null
           } else null
           if (stage != null) consensus.acceptedPairStartUs?.let { firstCapture ->
-            ticketActionTiming?.proof(stage, startedAtMillis, firstCapture, it.captureStartUs, it.captureCompleteUs)
+            ticketActionTiming?.proof(stage, startedAtMillis, firstCapture, it.captureStartUs, it.captureCompleteUs, requestedProbes)
           }
           if (it.detailValidityDay != null) monitoringFullObservation = it
           return it
@@ -5902,7 +5902,7 @@ class TicketStreamService : Service() {
     restartActiveStreamEngine(recoveryReason)
   }
 
-  private fun configMessage(size: TicketStreamSize, configuredEpoch: Long): String {
+  private fun configMessage(size: TicketStreamSize, configuredEpoch: Long): () -> String {
     val hardware = rootHardwareH264CaptureEngine.snapshot()
     val codec = TicketScreenConfig.ROOT_HARDWARE_H264_CODEC_STRING
     val transport = TicketScreenConfig.ROOT_HARDWARE_H264_TRANSPORT
@@ -5918,10 +5918,13 @@ class TicketStreamService : Service() {
     val keyFrameInterval = TicketScreenConfig.ROOT_HARDWARE_H264_KEYFRAME_INTERVAL_MILLIS
     val colorCorrection = TicketScreenConfig.ROOT_HARDWARE_H264_COLOR_CORRECTION
     val colorStandard = TicketScreenConfig.ROOT_HARDWARE_H264_COLOR_STANDARD
-    val phoneUptimeMillis = SystemClock.elapsedRealtime()
-    return """
-      {"type":"config","serverVersion":"$SERVER_VERSION","codec":"$codec","transport":"$transport","captureMode":"$activeCaptureMode","captureSource":${json.encodeToString(captureSource)},"captureMethod":${json.encodeToString(captureMethod)},"rootCapture":true,"frameEnvelope":"$FRAME_ENVELOPE_VERSION","frameDependencyMode":"$frameDependencyMode","streamEpoch":$configuredEpoch,"phoneUptimeMillis":$phoneUptimeMillis,"controlCodeCandidateVersion":1,"captureDemandVersion":${TicketCaptureDemandProtocol.VERSION},"captureDemandTtlMillis":${TicketCaptureDemandProtocol.TTL_MILLIS},"qualityProfile":"$qualityProfile","colorCorrection":${json.encodeToString(colorCorrection)},"colorStandard":${json.encodeToString(colorStandard)},"width":${size.width},"height":${size.height},"sourceWidth":${size.sourceWidth},"sourceHeight":${size.sourceHeight},"sourceLeftCrop":${size.sourceLeftCrop},"sourceTopCrop":${size.sourceTopCrop},"sourceRightCrop":${size.sourceRightCrop},"sourceBottomCrop":${size.sourceBottomCrop},"sourceVisibleWidth":${size.sourceVisibleWidth},"sourceVisibleHeight":${size.sourceVisibleHeight},"bitrate":$bitrate,"fps":$fps,"sourceFps":$sourceFps,"keyframeIntervalFrames":$keyframeIntervalFrames,"feedbackVersion":$feedbackVersion,"keyFrameIntervalMillis":$keyFrameInterval}
-    """.trimIndent()
+    val captureMode = activeCaptureMode
+    return {
+      val phoneUptimeMillis = SystemClock.elapsedRealtime()
+      """
+      {"type":"config","serverVersion":"$SERVER_VERSION","codec":"$codec","transport":"$transport","captureMode":"$captureMode","captureSource":${json.encodeToString(captureSource)},"captureMethod":${json.encodeToString(captureMethod)},"rootCapture":true,"frameEnvelope":"$FRAME_ENVELOPE_VERSION","frameDependencyMode":"$frameDependencyMode","streamEpoch":$configuredEpoch,"phoneUptimeMillis":$phoneUptimeMillis,"controlCodeCandidateVersion":1,"captureDemandVersion":${TicketCaptureDemandProtocol.VERSION},"captureDemandTtlMillis":${TicketCaptureDemandProtocol.TTL_MILLIS},"qualityProfile":"$qualityProfile","colorCorrection":${json.encodeToString(colorCorrection)},"colorStandard":${json.encodeToString(colorStandard)},"width":${size.width},"height":${size.height},"sourceWidth":${size.sourceWidth},"sourceHeight":${size.sourceHeight},"sourceLeftCrop":${size.sourceLeftCrop},"sourceTopCrop":${size.sourceTopCrop},"sourceRightCrop":${size.sourceRightCrop},"sourceBottomCrop":${size.sourceBottomCrop},"sourceVisibleWidth":${size.sourceVisibleWidth},"sourceVisibleHeight":${size.sourceVisibleHeight},"bitrate":$bitrate,"fps":$fps,"sourceFps":$sourceFps,"keyframeIntervalFrames":$keyframeIntervalFrames,"feedbackVersion":$feedbackVersion,"keyFrameIntervalMillis":$keyFrameInterval}
+      """.trimIndent()
+    }
   }
 
   private fun videoConfigSnapshot(size: TicketStreamSize): TicketVideoConfigSnapshot? {

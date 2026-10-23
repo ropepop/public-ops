@@ -1,6 +1,7 @@
 package lv.jolkins.pixelorchestrator.app.ticket
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Test
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -152,9 +153,9 @@ class TicketVisualTerminalOwnershipTest {
     assertEquals(null, consensus.offer(frame(1, 1_600)))
     val last = requireNotNull(consensus.offer(frame(2, 2_100)))
     now = 2_275L
-    timing.proof(TicketActionTiming.ProofStage.LIST, 1_000L, requireNotNull(consensus.acceptedPairStartUs), last.captureStartUs, 2_140_000L)
+    timing.proof(TicketActionTiming.ProofStage.LIST, 1_000L, requireNotNull(consensus.acceptedPairStartUs), last.captureStartUs, 2_140_000L, 2)
     val expected = mapOf("list_proof_wait_ms" to "1275", "list_proof_span_ms" to "500", "list_proof_age_ms" to "175",
-      "list_proof_capture_ms" to "40")
+      "list_proof_capture_ms" to "40", "list_proof_probes" to "2")
     assertEquals(expected, TicketTracePrivacy.allowlistedFields(timing.detail()))
     now = 2_500L
     timing.proof(TicketActionTiming.ProofStage.LIST, 1_000L, 1_600_000L, 2_100_000L)
@@ -168,9 +169,9 @@ class TicketVisualTerminalOwnershipTest {
     timing.proof(TicketActionTiming.ProofStage.INITIAL, 1_000L, 1_600_000L, 2_100_000L)
     timing.discardProof(TicketActionTiming.ProofStage.INITIAL)
     now = 3_000L
-    timing.proof(TicketActionTiming.ProofStage.INITIAL, 2_300L, 2_400_000L, 2_900_000L)
+    timing.proof(TicketActionTiming.ProofStage.INITIAL, 2_300L, 2_400_000L, 2_900_000L, requestedProbes = 4)
     assertEquals(expected + mapOf("initial_proof_wait_ms" to "700", "initial_proof_span_ms" to "500",
-      "initial_proof_age_ms" to "100"), TicketTracePrivacy.allowlistedFields(timing.detail()))
+      "initial_proof_age_ms" to "100", "initial_proof_probes" to "4"), TicketTracePrivacy.allowlistedFields(timing.detail()))
     timing.discardProof(TicketActionTiming.ProofStage.INITIAL)
     assertEquals(expected, TicketTracePrivacy.allowlistedFields(timing.detail() +
       " capture_start_us=2100000 capture_complete_us=2140000 ticket_anchor=private"))
@@ -181,6 +182,11 @@ class TicketVisualTerminalOwnershipTest {
       unavailable.proof(TicketActionTiming.ProofStage.LIST, 1_000L, 1_600_000L, 2_100_000L, 2_140_000L)
       assertEquals(mapOf("list_proof_wait_ms" to "2000", "list_proof_span_ms" to "500", "list_proof_age_ms" to "900"),
         TicketTracePrivacy.allowlistedFields(unavailable.detail()))
+    }
+    for (count in listOf(0, 1, 129, Int.MAX_VALUE)) {
+      val unavailable = TicketActionTiming({ 3_000L })
+      unavailable.proof(TicketActionTiming.ProofStage.LIST, 1_000L, 1_600_000L, 2_100_000L, requestedProbes = count)
+      assertFalse(TicketTracePrivacy.allowlistedFields(unavailable.detail()).containsKey("list_proof_probes"))
     }
   }
 

@@ -510,7 +510,10 @@ live state or encoder/watchdog decisions.
 
 Each private socket has one `TicketVideoDeliveryWriter`: configuration first,
 one active write and one newest waiting all-intra picture. Config replacement
-invalidates queued work. An independent deadline closes a stalled exact socket,
+invalidates queued work. Configuration metadata is frozen when queued; only its
+phone uptime is stamped under the socket write lock, after the generation gate,
+so an earlier clock reply cannot be followed by an older queued uptime. Binary
+delivery is admitted only after that configuration is flushed. An independent deadline closes a stalled exact socket,
 including old-generation writes. Only capture configuration or an explicit
 engine restart creates an epoch; early callbacks cannot invent one.
 

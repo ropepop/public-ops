@@ -22,21 +22,21 @@ internal class TicketVideoDeliveryWriter(
   private val maxFrameBytes: Int,
   private val timeoutMillis: Long,
   private val nowMillis: () -> Long,
-  private val sendConfig: suspend (String, () -> Boolean) -> Boolean,
+  private val sendConfig: suspend (() -> String, () -> Boolean) -> Boolean,
   private val sendFrame: suspend (TicketVideoDeliveryFrame, () -> Boolean) -> Boolean,
   private val onConfigured: () -> Unit,
   private val onFailure: (String) -> Unit,
   private val requestRefresh: () -> Unit,
   private val sendControl: suspend (String, () -> Boolean) -> Boolean
 ) {
-  private data class Write(val generation: Long, val config: String? = null,
+  private data class Write(val generation: Long, val config: (() -> String)? = null,
     val ready: String? = null, val frame: TicketVideoDeliveryFrame? = null)
   private val lock = Any()
   private val changed = Channel<Unit>(Channel.CONFLATED)
   private var closed = false
   private var epoch = 0L
   private var generation = 0L
-  private var config: String? = null
+  private var config: (() -> String)? = null
   private var configured = false
   private var latestSequence = 0L
   private var pending: TicketVideoDeliveryFrame? = null
@@ -100,7 +100,7 @@ internal class TicketVideoDeliveryWriter(
 
   init { job.start() }
 
-  fun configure(expectedEpoch: Long, message: String? = null) {
+  fun configure(expectedEpoch: Long, message: (() -> String)? = null) {
     synchronized(lock) {
       if (closed || expectedEpoch < epoch) return
       epoch = expectedEpoch
