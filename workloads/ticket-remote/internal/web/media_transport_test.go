@@ -78,6 +78,14 @@ func TestConfigReplacementFencesCompletionsAndFreshness(t *testing.T) {
 	q.enqueueConfig(config, nil, nil)
 	first := mediaControl(t, &q)
 	q.configWritten(first)
+	clockAt := time.Now()
+	probe := func(generation uint64, id string, at time.Time) []byte {
+		raw, _ := json.Marshal(map[string]any{"type": "clock_probe", "version": 1, "probeId": id,
+			"configGeneration": generation, "clientSendUnixMicros": clockAt.UnixMicro()})
+		return q.clockResponse(raw, at.UnixMicro(), at)
+	}
+	mustMedia(t, len(probe(1, "generation-one-first", clockAt)) > 0)
+	mustMedia(t, len(probe(1, "generation-one-throttled", clockAt.Add(100*time.Millisecond))) == 0)
 	q.enqueueFrame(mediaFrame(10, 1))
 	old := mediaPicture(t, &q)
 	q.frameWritten(old, time.Now())
@@ -89,6 +97,12 @@ func TestConfigReplacementFencesCompletionsAndFreshness(t *testing.T) {
 	mustMedia(t, q.writtenSequence == 0 && q.streamingUntil.IsZero() && q.receiptDeadline.IsZero())
 	mustMedia(t, !q.configWritten(first) && !q.enqueueConfig(config, nil, &expected))
 	mustMedia(t, q.configWritten(mediaControl(t, &q)))
+	mustMedia(t, len(probe(1, "generation-one-retired", clockAt.Add(125*time.Millisecond))) == 0)
+	if len(probe(2, "generation-two-first", clockAt.Add(150*time.Millisecond))) == 0 {
+		t.Fatal("the replacement generation must accept its first clock probe immediately")
+	}
+	mustMedia(t, len(probe(2, "generation-two-throttled", clockAt.Add(200*time.Millisecond))) == 0)
+	mustMedia(t, len(probe(2, "generation-two-next", clockAt.Add(400*time.Millisecond))) > 0)
 	mustMedia(t, !q.feedback(mediaFeedback(10, 1, 1, 1)).released)
 	stale := mediaFrame(10, 2)
 	binary.BigEndian.PutUint64(stale[37:45], uint64(nowUS()-3100000))

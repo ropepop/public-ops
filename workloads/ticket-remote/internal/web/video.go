@@ -153,6 +153,7 @@ func (q *VideoQueue) control(message Control) bool {
 		return false
 	}
 	if message.config {
+		q.lastProbe = time.Time{}
 		q.streamingUntil = time.Time{}
 		q.inflight = nil
 		controls := q.controls[:0]
