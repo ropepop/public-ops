@@ -4,6 +4,8 @@ import kotlin.time.Duration
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
@@ -11,6 +13,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.sync.Mutex
@@ -25,6 +28,68 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class TicketActionPanelDarkLeaseTest {
+  @Test fun finalZeroProofDoesNotHandTheWorkerBackToPeriodicVerification() = runTest {
+    fun now() = testScheduler.currentTime + 1_000L
+    var acquiring = true
+    var deadline = Long.MAX_VALUE
+    var periodicOwner: kotlinx.coroutines.Job? = null
+    var postFinalVerificationStarts = 0
+    var cancelledWorkerAt: Long? = null
+    var finalProofAt: Long? = null
+    var stoppedAt: Long? = null
+    val zero = ZeroRootExecutor()
+    val verifier = object : RootExecutor {
+      override suspend fun isRootAvailable() = true
+      override suspend fun run(command: String, timeout: Duration): RootResult = error("unexpected run")
+      override suspend fun runScript(script: String, timeout: Duration): RootResult {
+        if (script.contains("echo helper_stopped=1")) {
+          stoppedAt = now()
+          return zero.runScript(script, timeout)
+        }
+        if (!acquiring) {
+          val owner = currentCoroutineContext().job
+          if (now() < deadline) {
+            periodicOwner = owner
+          } else if (owner === periodicOwner) {
+            postFinalVerificationStarts++
+            try { awaitCancellation() } finally {
+              withContext(NonCancellable) {
+                delay(600L)
+                cancelledWorkerAt = now()
+              }
+            }
+          } else {
+            // The periodic deadline passes while the final exact root read owns the worker.
+            delay(300L)
+            finalProofAt = now()
+          }
+        }
+        return zero.runScript(script, timeout)
+      }
+    }
+    val lease = TicketActionPanelDarkLease(
+      actionId = "final-worker-handoff",
+      scope = kotlinx.coroutines.CoroutineScope(backgroundScope.coroutineContext + UnconfinedTestDispatcher(testScheduler)),
+      clampRootExecutor = SuccessfulLaunchRootExecutor(), verifyRootExecutor = verifier,
+      physicalTouchState = { readyNoTouch(now()) }, onSnapshotChanged = {}, ownerProcessId = 4321,
+      uptimeClock = ::now)
+    assertTrue(lease.acquire())
+    acquiring = false
+    delay(1L)
+    lease.markMutationMayHaveDispatched()
+    val mutationAt = now()
+    deadline = mutationAt + 2_500L
+    val released = lease.releaseAfterFinalConvergence("complete")
+    assertTrue(released.toString(), released.safe)
+    assertTrue(periodicOwner != null)
+    assertEquals("no verifier may reacquire the worker after its final proof", 0, postFinalVerificationStarts)
+    assertEquals(null, cancelledWorkerAt)
+    assertTrue(requireNotNull(finalProofAt) >= deadline)
+    assertTrue(requireNotNull(stoppedAt) >= requireNotNull(finalProofAt))
+    assertTrue(now() - mutationAt >= 2_500L)
+    assertEquals(1, zero.stopCalls)
+  }
+
   @Test fun cancelledCommandKeepsTheFullConvergenceWindowAfterItsCleanup() = runTest {
     fun now() = testScheduler.currentTime + 1_000L
     val verifier = ZeroRootExecutor()
