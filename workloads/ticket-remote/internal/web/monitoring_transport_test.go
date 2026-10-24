@@ -127,7 +127,7 @@ func TestMonitoringTLSClaimsAndShutdown(t *testing.T) {
 	}
 	client := &http.Client{Transport: &http.Transport{Proxy: http.ProxyURL(proxy), TLSClientConfig: &tls.Config{RootCAs: roots}}, Timeout: 2 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	t.Cleanup(client.CloseIdleConnections)
-	row := map[string]any{"id": "delivery", "subscriptionId": "subscription", "incidentId": "private-incident", "kind": "problem", "reason": "capture_unavailable", "endpoint": "https://web.push.apple.com/201", "p256dh": keys["p256dh"], "auth": keys["auth"], "attempts": 0, "nextAttemptAtMs": 0}
+	row := map[string]any{"id": "delivery", "subscriptionId": "subscription", "incidentId": "private-incident", "kind": "problem", "reason": "login", "endpoint": "https://web.push.apple.com/201", "p256dh": keys["p256dh"], "auth": keys["auth"], "attempts": 0, "nextAttemptAtMs": 0}
 	var mutex sync.Mutex
 	var calls []struct {
 		path  string
@@ -223,7 +223,7 @@ func TestMonitoringTLSClaimsAndShutdown(t *testing.T) {
 		plain := ask(map[string]any{"command": "push_decrypt", "token": request["body"], "claims": map[string]any{"private": keys["receiverPrivate"], "auth": keys["auth"]}})
 		sum := sha256.Sum256([]byte("private-incident"))
 		tag := "ticket-" + hex.EncodeToString(sum[:12])
-		if plain["title"] != "Ticket" || plain["body"] != "Ticket could not be checked twice in a row. Open Ticket to review it." || plain["tag"] != tag || first("Topic") != tag {
+		if plain["title"] != "Ticket" || plain["body"] != "Two checks in a row found the same ticket problem. Open Ticket to check it." || plain["tag"] != tag || first("Topic") != tag {
 			t.Fatal(plain)
 		}
 		mutex.Lock()
@@ -246,6 +246,32 @@ func TestMonitoringTLSClaimsAndShutdown(t *testing.T) {
 		}
 		mutex.Unlock()
 	}
+	for _, suppressed := range []struct{ kind, reason string }{
+		{"recovery", "ticket_ready"}, {"problem", "capture_unavailable"}, {"problem", "observation_overdue"},
+		{"problem", "busy"}, {"problem", "unknown"}, {"future_kind", "login"},
+	} {
+		mutex.Lock()
+		row["kind"], row["reason"] = suppressed.kind, suppressed.reason
+		row["endpoint"] = "https://web.push.apple.com/201"
+		calls = nil
+		mutex.Unlock()
+		app.deliverPush(context.Background())
+		noMessage()
+		mutex.Lock()
+		settled := false
+		for _, call := range calls {
+			if strings.HasSuffix(call.path, "/finish-push-delivery") && call.value["outcome"] == "failed" {
+				settled = true
+			}
+		}
+		mutex.Unlock()
+		if !settled {
+			t.Fatalf("legacy %s/%s was not suppressed after claim", suppressed.kind, suppressed.reason)
+		}
+	}
+	mutex.Lock()
+	row["kind"], row["reason"] = "problem", "login"
+	mutex.Unlock()
 	mutex.Lock()
 	calls = nil
 	revoked = true

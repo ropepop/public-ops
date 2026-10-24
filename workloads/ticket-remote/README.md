@@ -311,14 +311,22 @@ healthy current baseline after safe cleanup. Other pending effects retain their
 typed settlement rules. Explicit action targets and exact registration/idle
 refresh fences remain separate. Cleanup must prove
 both panel protection and secure-capture release before recovery reports ready.
-Unknown/protected screens, exhausted budgets and uncertain effects retain the
-normal attention notification; monitor rechecks never reset recovery budgets.
+Recovery stops on unknown/protected screens, exhausted budgets and uncertain
+effects; monitor rechecks never reset recovery budgets. The notification policy
+below distinguishes confirmed problems from uncertain checks.
 An allowlisted temporary failure before any recovery input may retry automatically
 after all other action owners are clear and protected cleanup is freshly proved.
 Failed viewing observations have a fifteen-second cooldown, so an unchanged Home
 screen cannot suppress recovery for the rest of the day. Successful unchanged
 ticket details remain deduplicated until their identity or Riga date changes.
 Database freshness and overdue
-status remain distinct from a positively classified non-ticket screen. Keep
+status remain distinct from a positively classified non-ticket screen. Only two
+fresh matching sign-in, blocked-screen or ticket-list observations at least five
+minutes apart create one push warning for the ongoing incident. Busy, unknown,
+capture-unavailable and overdue checks show “Unable to check Ticket” inside the
+app and never send a push or become proof of readiness. A fresh reliable ready
+observation ends the incident without a recovery push. Retained recovery and
+uncertain-check deliveries are cancelled, including late send acknowledgements;
+push messages already accepted by the provider cannot be withdrawn. Keep
 monitoring off during an incompatible rollout; preserve the additive schema
 and stable signing key on rollback. See the [runbook](../../docs/runbooks/MODULE_TICKET_REMOTE.md).

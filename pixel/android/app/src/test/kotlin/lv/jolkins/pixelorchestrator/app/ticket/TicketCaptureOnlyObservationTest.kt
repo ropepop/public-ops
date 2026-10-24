@@ -11,6 +11,23 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class TicketCaptureOnlyObservationTest {
+  @Test fun monitoringDecodeFailuresReportOnlyTheFixedStageAndNeverHelperOutput() = runTest {
+    val engine = engine(this)
+    val failures = mutableListOf<String>()
+    for (invalid in listOf(
+      RootResult(0, "private fixture output", "private fixture error", "private fixture command", 0L),
+      response("MONITOR_OBSERVATION capture_start_us=invalid result=vivi_home"),
+      response("MONITOR_OBSERVATION capture_start_us=10100000 result=invalid")
+    )) {
+      assertNull(engine.decodeMonitoringOnce(invalid, 10_500L, failures::add))
+    }
+    assertEquals(listOf("decode", "decode", "decode"), failures)
+    assertNotNull(engine.decodeMonitoringOnce(response(line(10_100, 10_200)), 10_500L, failures::add))
+    assertEquals(3, failures.size)
+    for (stage in failures) assertEquals("root_capture_monitoring_${stage}_failed",
+      TicketTracePrivacy.eventName("root_capture_monitoring_${stage}_failed"))
+  }
+
   @OptIn(ExperimentalCoroutinesApi::class)
   @Test fun oneColdInvocationProvidesBothRequestedFramesInsideTheInitialBudget() = runTest {
     val engine = engine(this)

@@ -285,6 +285,11 @@ The optional log queue still drops excess diagnostics and cannot delay command
 settlement. Routine health-report copies, warm-reuse timing and discarded input
 trace calls are removed. Journal, keyboard, capture and service failures pass the
 existing typed-field privacy filter and reach the shared operational log.
+Readiness capture failures record fixed monitoring stage names for startup,
+secure-capture lease, active encoder, probe dispatch, process, timeout, decode
+and cleanup; unexpected monitoring exceptions retain only their bounded category.
+These diagnostics reuse the private operational log without retaining helper
+output, pixels or ticket content, and never add captures or recovery attempts.
 
 Protected-capture settings use one restoration sequence for saved originals and
 unowned safe defaults. Both settings are attempted independently, then read back;

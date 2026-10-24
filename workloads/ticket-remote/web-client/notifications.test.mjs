@@ -37,8 +37,8 @@ test('push worker displays bounded notifications, ignores injected URLs and neve
   assert.equal(skipped, 1);
   assert.equal(handlers.fetch, undefined, 'no private page caching or request interception');
   await dispatch('push', { data: { json: () => ({ title: 'Ticket needs attention', body: 'Check the phone.', tag: 'incident-1', url: 'https://evil.test' }) } });
-  await dispatch('push', { data: { json: () => ({ title: 'Ticket ready', body: 'Ready to use.', tag: 'incident-1' }) } });
-  assert.equal(shown[0].tag, shown[1].tag, 'recovery can replace the incident notification');
+  await dispatch('push', { data: { json: () => ({ title: 'Ticket needs attention', body: 'Check the phone.', tag: 'incident-1' }) } });
+  assert.equal(shown[0].tag, shown[1].tag, 'the same incident replaces its earlier notification');
   await dispatch('push', { data: { json: () => { throw Error('invalid'); } } });
   assert.equal(shown[2].title, 'Ticket');
   await dispatch('push', { data: { json: () => ({ title: 'x'.repeat(1000), body: 'x'.repeat(1000), tag: 'x'.repeat(1000) }) } });
@@ -83,7 +83,7 @@ function fixtureEnvironment() {
     if (fixture.revoked) return { ok: false, status: 403 };
     if (path.endsWith('/monitoring')) {
       if (body) fixture.enabled = body.enabled;
-      return { ok: true, json: async () => ({ enabled: fixture.enabled, status: 'ready', lastCheckedAtMs: 1750000000000,
+      return { ok: true, json: async () => ({ enabled: fixture.enabled, status: fixture.status || 'ready', lastCheckedAtMs: 1750000000000,
         canManageMonitoring: fixture.owner, pushAvailable: true, vapidPublicKey: 'AQID' }) };
     }
     if (body.action === 'subscribe') {
@@ -126,6 +126,10 @@ function browserProbe() {
     check(fixture.calls.filter(call => call === 'permission').length === promptCount, 'refresh never prompts');
     monitor.click(); await settle();
     check(fixture.enabled && monitor.checked, 'monitoring switch persists accepted value');
+    fixture.status = 'unable_to_verify'; refresh.click(); await settle();
+    check(element('ticketMonitoringStatus').textContent.includes('Unable to check Ticket.'), 'uncertain checks stay visible without claiming attention or readiness');
+    fixture.status = 'ready'; refresh.click(); await settle();
+    check(element('ticketMonitoringStatus').textContent.includes('Ready to use.'), 'fresh ready state remains visible without a recovery alert');
     fixture.failures = 1; monitor.click(); await settle();
     check(fixture.enabled && monitor.checked && monitor.disabled, 'uncertain change preserves confirmed value and requires refresh');
     refresh.click(); await settle();
@@ -168,7 +172,7 @@ test('owner/admin notification controls handle permissions, saved state and acce
       assert.ok(match, result.stdout);
       const report = JSON.parse(match[1].replaceAll('&quot;', '"').replaceAll('&amp;', '&'));
       assert.deepEqual(report.errors, [], `${width}px/${zoom}x: ${report.checks.join(', ')}`);
-      assert.equal(report.checks.length, 20);
+      assert.equal(report.checks.length, 22);
     }
   } finally { await new Promise(resolve => server.close(resolve)); }
 });

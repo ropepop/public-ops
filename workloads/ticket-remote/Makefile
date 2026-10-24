@@ -75,6 +75,7 @@ $(MODULE_BUNDLE): $(MODULE_SOURCES)
 
 spacetime-test:
 	cd ./spacetimedb && npm run check
+	python3 ./spacetimedb/tests/test_monitoring.py
 
 activation-report:
 	./scripts/report-activation-ledger.sh

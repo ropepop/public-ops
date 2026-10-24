@@ -44,7 +44,7 @@ export function mountNotifications(mount) {
     publicKey = health.vapidPublicKey || '';
     model.status = !model.enabled ? 'Monitoring is off.' : ({
       ready: 'Ready to use.', not_ready: 'Ticket needs attention.',
-      unable_to_verify: 'Unable to verify the ticket.', checking: 'Waiting for a fresh check.'
+      unable_to_verify: 'Unable to check Ticket.', checking: 'Waiting for a fresh check.'
     }[health.status] || 'Waiting for a fresh check.');
     const checked = Number(health.lastCheckedAtMs);
     model.checked = checked > 0 && Number.isFinite(checked)
@@ -134,7 +134,7 @@ export function mountNotifications(mount) {
 
   html`<h2 id="ticketNotificationsTitle">Ticket notifications</h2>
     <div class="ticket-monitoring-setting"><h3>Owner monitoring</h3>
-    <p>Checks the phone every five minutes. Two matching problems send one alert; a fresh ready check sends one recovery.</p>
+    <p>Checks the phone every five minutes. Two confirmed checks of the same sign-in, blocked-screen or ticket-list problem send one alert. Uncertain checks and recovery stay here without sending notifications.</p>
     <label class="ticket-monitoring-toggle" hidden="${() => !model.canManage}">
       <input id="ticketMonitoring" type="checkbox" checked="${() => model.enabled}"
         disabled="${() => model.busy || !model.loaded || !model.allowed}" @change="${setMonitoring}">Monitoring

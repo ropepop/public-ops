@@ -4471,6 +4471,11 @@ class TicketStreamService : Service() {
     ticketColdRestartBlocked = blocked
   }
 
+  internal fun recordTicketMonitoringPublicationFailure() {
+    if (serviceLifecycleStopping || !secureCaptureStartupReady)
+      recordTicketEvent("root_capture_monitoring_startup_failed")
+  }
+
   internal fun ticketMonitoringInterruption(): TicketMonitoringObservation? {
     val now = SystemClock.elapsedRealtime()
     if (serviceLifecycleStopping || !secureCaptureStartupReady) return ticketMonitoringObservation(null, false, now)
@@ -4514,20 +4519,30 @@ class TicketStreamService : Service() {
         currentTicketMonitoringObservation(capturedAfter)?.takeIf { streamActive }?.let { return@withLock it }
         if (streamActive) {
           val probeId = rootHardwareH264CaptureEngine.requestTicketActionVisualProbe("monitoring")
+          if (probeId == null) recordTicketEvent("root_capture_monitoring_probe_dispatch_failed")
           return@withLock ticketMonitoringProbeDispatch(probeId, SystemClock.elapsedRealtime())
         }
         // Cold teardown and stream admission use this same lock. A monitor capture never wakes,
         // navigates, starts a session, or publishes three-second control readiness.
-        val lease = ensureSecureWindowCaptureBypassResultForSessionStart("monitoring").lease
-          ?: return@withLock unavailable()
+        val prepared = ensureSecureWindowCaptureBypassResultForSessionStart("monitoring")
+        val lease = prepared.lease ?: run {
+          recordTicketEvent(if (prepared.outcome == "admission_blocked")
+            "root_capture_monitoring_startup_failed" else "root_capture_monitoring_lease_failed")
+          return@withLock unavailable()
+        }
         var restored = false
         val observation = try {
           val (width, height) = currentDisplaySize()
-          rootHardwareH264CaptureEngine.monitorOnce(width, height) ?: unavailable()
+          rootHardwareH264CaptureEngine.monitorOnce(width, height) { stage ->
+            recordTicketEvent("root_capture_monitoring_${stage}_failed")
+          } ?: unavailable()
         } finally {
           restored = secureWindowCaptureBypassOwner.releaseAcquiredLease(lease, "monitoring")?.ok == true
         }
-        if (!restored) unavailable()
+        if (!restored) {
+          recordTicketEvent("root_capture_monitoring_cleanup_failed")
+          unavailable()
+        }
         else ticketMonitoringInterruption() ?: observation
       }
       if (observed != null && !streamActive && mayRecover()) recoverTicketForMonitoring(observed, mayRecover)
