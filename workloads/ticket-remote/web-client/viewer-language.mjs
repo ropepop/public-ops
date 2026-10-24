@@ -99,9 +99,10 @@ const translations = {
   'Kontroles kodi': ['Inspection codes', 'Коды проверки'],
   'Gaida SpaceTime stāvokli.': ['Waiting for an update.', 'Ожидание обновления.'],
   'Atlikušas reģistrācijas: {registrations}; kodi: {codes}.': ['Registrations left: {registrations}; codes: {codes}.', 'Осталось регистраций: {registrations}; кодов: {codes}.'],
-  'Kontroles koda cipari': ['Inspection code digits', 'Цифры кода проверки'],
+  'Ievadi kontroles kodu': ['Enter inspection code', 'Введите код проверки'],
+  'kontroles kods': ['inspection code', 'код проверки'],
+  'Atcelt': ['Cancel', 'Отмена'],
   'Ievadi 2–8 ciparus, tad izveido kodu.': ['Enter 2–8 digits, then create the code.', 'Введите 2–8 цифр, затем создайте код.'],
-  'Izveidot kodu': ['Create code', 'Создать код'],
   'Reģistrēt atvērto biļeti. Velc pa labi vai nospied Enter vai atstarpi.': ['Register the open ticket. Swipe right or press Enter or Space.', 'Зарегистрировать открытый билет. Проведите вправо или нажмите Enter или пробел.'],
   'ViVi biļetes straume': ['Live ViVi ticket', 'Прямая трансляция билета ViVi'],
   'HDR biļetes priekšskatījums': ['HDR ticket preview', 'Предпросмотр билета HDR'],
@@ -180,5 +181,6 @@ export function mountLanguage(mount) {
 export function translatePage(root = document) {
   for (const node of root.querySelectorAll('[data-i18n]')) node.textContent = t(node.dataset.i18n);
   for (const node of root.querySelectorAll('[data-i18n-label]')) node.setAttribute('aria-label', t(node.dataset.i18nLabel));
+  for (const node of root.querySelectorAll('[data-i18n-placeholder]')) node.setAttribute('placeholder', t(node.dataset.i18nPlaceholder));
   for (const node of root.querySelectorAll('#trainCheckinMount, #installTicketMount')) node.lang = locale.language;
 }
