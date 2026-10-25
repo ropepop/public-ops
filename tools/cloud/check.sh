@@ -31,15 +31,6 @@ if [[ "${1:-all}" == all || "${1:-all}" == pixel ]]; then
   echo 'Selected active component source checks passed. The Pixel keyboard container gate, live deployment, signed-in sessions and phone behavior require separate verification.'
   exit 0
 fi
-fixture_history() {
-  local revision
-  for revision in "$@"; do
-    git cat-file -e "$revision^{commit}" 2>/dev/null || git fetch --no-tags origin "$revision"
-  done
-}
-pixel_history() {
-  fixture_history 9d1aa2142b456996f498e4bf74256e2d8aa0a71e b4a66c24979136be2b95f8e923568e64a80bb945 62d10237733b7e81e07706990e06a2f466e44988 076d0ffc3b7684d5a013f2be04257c071af2e93d 2e7e783984128799c77bc9f897f7dbee2a2f20f7
-}
 tuvuma_integration() (
   local temporary database_pid='' port ready=0
   temporary="$(mktemp -d "${TMPDIR:-/tmp}/ops-tuvuma-check.XXXXXX")"
@@ -73,7 +64,6 @@ for component in $components; do
       make -C workloads/train-bot check SPACETIME="$(command -v spacetime)" ;;
     satiksme)
       shared_web_check
-      fixture_history e8c59de862f7d835958537d44edfdcaa0605565f
       make -C workloads/satiksme-bot test vet live-client-build
       (cd workloads/satiksme-bot/web-client && npm run build:arrow) ;;
     tuvuma)
@@ -81,7 +71,6 @@ for component in $components; do
       tuvuma_integration ;;
     housekeeper) make -j2 -C workloads/qbittorrent-housekeeper check ;;
     logging)
-      fixture_history f5d84eab6a0ec4e9446977b02764eb5e8073a9da
       make -C workloads/operational-logging test build ;;
     infra)
       make -C tools/example.invalid/go test build-linux
@@ -91,32 +80,28 @@ for component in $components; do
       fi
       bash tools/example.invalid/host-mirror.sh permissions --profile example.invalid --mirror-root infra/example.invalid/host-mirror
       python3 tools/cloud/test_deploy_env.py
-      fixture_history d55acc394facf7456afef71197426b61e47eadee
-      fixture_history 92f6435f518914a7273669164ef6898a156bf547
-      python3 tools/example.invalid/rust/tests/deployment_archive_e2e.py
+      python3 tools/example.invalid/tests/deployment_archive_e2e.py
       python3 tools/example.invalid/test_deployment_failure_propagation.py
-      fixture_history 16f37b6c3bcc9b9502fd6e0000bc13cffd399433 bebfb8c9659a132a0e089ecf673b310a49a95fe2 2bb58075c1b537676b9ee3c1d71831ce68d08937
-      fixture_history 8589d879a351b09d7ab8c164443e9735e1308b79 2cb5a13795c8acd1e01564b223c17ec5ea23f7b9 01caa654b79c42ba62e8aed5340ee53d0be20fd6 e51fae56f9adf2334c5ab4640970ecf6d8b1b670 af78e96f2882d51e0d96a18b202cd2bb0954c5ef cb71307f943eaac3250cb4099dd2ebd5a09c6f74 2762d220045464de79d2c1e9fe20f8439b9aa2b5 ab1aab551cf5cd7924c38cca339c17620c1fb4cf 7d8d7f8e007696c42d77d2ca70724cc61f4c76c9
-      python3 tools/example.invalid/rust/tests/deployment_artifacts_e2e.py
-      python3 tools/example.invalid/rust/tests/config_e2e.py
-      python3 tools/example.invalid/rust/tests/config_policy_e2e.py
-      python3 tools/example.invalid/rust/tests/netdata_e2e.py
-      python3 tools/example.invalid/rust/tests/deployment_validate_e2e.py --native tools/example.invalid/go/bin/arbuzas-deployment-validate-native --candidate-deploy tools/example.invalid/deploy.sh
-      python3 tools/example.invalid/rust/tests/meshcentral_validate_e2e.py --native tools/example.invalid/go/bin/arbuzas-deployment-validate-native --candidate tools/example.invalid/deploy.sh
-      python3 tools/example.invalid/rust/tests/deployment_service_plan_e2e.py
-      python3 tools/example.invalid/rust/tests/deployment_pure_policy_e2e.py tools/example.invalid/go/bin/arbuzas-deployment-validate-native
-      python3 tools/example.invalid/rust/tests/qbittorrent_runtime_e2e.py
-      python3 tools/example.invalid/rust/tests/phonebridge_health_e2e.py
-      python3 tools/example.invalid/rust/tests/phonebridge_loop_e2e.py --config-only
-      python3 tools/example.invalid/rust/tests/tailscale_route_e2e.py
+      python3 tools/example.invalid/tests/deployment_artifacts_e2e.py
+      python3 tools/example.invalid/tests/config_e2e.py
+      python3 tools/example.invalid/tests/config_policy_e2e.py
+      python3 tools/example.invalid/tests/netdata_e2e.py
+      python3 tools/example.invalid/tests/deployment_validate_e2e.py --native tools/example.invalid/go/bin/arbuzas-deployment-validate-native --candidate-deploy tools/example.invalid/deploy.sh
+      python3 tools/example.invalid/tests/meshcentral_validate_e2e.py --native tools/example.invalid/go/bin/arbuzas-deployment-validate-native --candidate tools/example.invalid/deploy.sh
+      python3 tools/example.invalid/tests/deployment_service_plan_e2e.py
+      python3 tools/example.invalid/tests/deployment_pure_policy_e2e.py tools/example.invalid/go/bin/arbuzas-deployment-validate-native
+      python3 tools/example.invalid/tests/qbittorrent_runtime_e2e.py
+      python3 tools/example.invalid/tests/phonebridge_health_e2e.py
+      python3 tools/example.invalid/tests/phonebridge_loop_e2e.py --config-only
+      python3 tools/example.invalid/tests/tailscale_route_e2e.py
       (cd workloads/shared-go && GOENV=off GOFLAGS= GOWORK=off GOTOOLCHAIN=go1.26.10 go test -mod=readonly -p=1 ./telegramweb)
       python3 infra/example.invalid/tiny-vless/test_rate_limit.py
       python3 infra/example.invalid/tiny-vless/test_host_policy.py
       (cd infra/example.invalid/netdata/web-client && npm test && npm run build)
-      python3 tools/example.invalid/rust/tests/release_source_e2e.py
+      python3 tools/example.invalid/tests/release_source_e2e.py
       python3 tools/example.invalid/test_compose_rollback.py
       bash tools/example.invalid/test_host_mirror_secret_policy.sh
-      python3 tools/example.invalid/rust/tests/release_env_e2e.py
+      python3 tools/example.invalid/tests/release_env_e2e.py
       bash tools/example.invalid/test_satiksme_analyzer_secret_migration.sh ;;
     automation)
       bash -n "$ROOT/tools/cloud/test_env.sh" || exit $?
@@ -151,7 +136,6 @@ for component in $components; do
       (cd pixel/android && ./gradlew --no-daemon test :app:assembleDebug :app:assembleDebugAndroidTest --console=plain)
       python3 pixel/tools/tests/test_control_code_cleanup_handoff.py ;;
     pixel-runtime)
-      pixel_history
       make -C pixel/tools/go test build
       for fixture in pixel/android/runtime-tests/test_*.sh; do
         printf 'Checking Pixel runtime fixture: %s\n' "${fixture##*/}"
@@ -171,7 +155,6 @@ for component in $components; do
       bash pixel/tools/build_dropbear_android_prebuilt.sh --ndk-root "$ANDROID_NDK_HOME" --out-dir "$ROOT/pixel/.artifacts/access/dropbear/2025.89"
       bash pixel/tools/build_tailscale_android_bundle.sh --version v1.80.3 --out-dir "$ROOT/pixel/.artifacts/access/tailscale/v1.80.3" ;;
     pixel-tools)
-      pixel_history
       make -C pixel/tools/go build
       python3 pixel/tools/sync_component_registry.py --check
       python3 pixel/tools/validate_contracts.py

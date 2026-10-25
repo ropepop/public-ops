@@ -201,22 +201,22 @@ Ordinary builds have one TypeScript owner. Prepare dependencies through scoped
 `make test` owns the accepted module domain and genuine 1001→1→0 cleanup
 journey once, plus the existing reporter, deployment integration, retained-
 history and inventory journeys. `make module-test` runs the module boundary
-alone without Rust or production credentials. `make module-upgrade-test`
-separately covers populated Rust→additive TS/scheduler upgrade from the three
-immutable `0fa5a7f` Rust inputs and requires its Rust toolchain; it does not
-replay the old domain cases. Both checks exercise actual authorization,
-idempotence, five-day expiry, admission limits, a bounded agent read, and the
-independent 1001→1→0 cleanup boundary. The retained schema snapshot is the
-independent old wire contract; the new private table and batch API have an
-explicit additive contract. Matching SDK argument-type extras remain qualified.
+alone without production credentials. It also republishes the current TypeScript
+fixture over populated tables and checks exact retained rows and the wire schema.
+This is source-local recovery proof; it does not identify a saved production
+rollback artifact. The check exercises actual authorization, idempotence,
+five-day expiry, admission limits, a bounded agent read, and the independent
+1001→1→0 cleanup boundary. The retained schema snapshot is an independent wire
+contract; the new private table and batch API have an explicit additive contract.
+Matching SDK argument-type extras remain qualified.
 
 First publish only a saved-source JS bundle through the existing Maincloud
 publisher with explicit `--js-path`, `--no-config` and `--delete-data=never`.
-The obsolete Rust source is retained in Git. Keep its verified source-bound
-rollback artifact; source history does not replace that database artifact.
-After adding the test table, an older three-table artifact cannot be restored
-with data preservation. Any rollback must retain the new table and schema;
-never delete production data to restore an old module.
+Keep an exact, verified current-language bundle for production recovery; source
+history and local republication do not replace that database artifact. Any
+rollback must retain all current tables and fields. An older three-table bundle
+cannot be restored with data preservation; never delete production data to
+restore an old module. Completed cross-language cutover tests are retired.
 
 ## Private database inventory
 
@@ -249,14 +249,14 @@ included in `make test`. The October 14 authenticated inventory described seven
 of ten databases: exactly one private canonical log table, zero unclassified
 candidates and three existing paused databases. Those paused schemas remain
 uninspected; rerun and classify the actual result before a migration. The focused
-comparison is:
+contract check is:
 
 ```sh
-python3 -B tools/example.invalid/rust/tests/private_log_inventory_e2e.py tools/example.invalid/go/bin/arbuzas-deployment-validate-native
+python3 -B tools/example.invalid/tests/private_log_inventory_e2e.py tools/example.invalid/go/bin/arbuzas-deployment-validate-native
 ```
 
-Run this focused command from the repository root. `--oracle` accepts the frozen
-source on a Git-less Linux fixture. Ordinary child cancellation is covered;
+Run this focused command from the repository root. It checks the current Go
+owner against independent schema, privacy and process expectations. Ordinary child cancellation is covered;
 SIGKILL and arbitrary grandchildren are not exhaustively proved.
 
 ## Deployment timing reporter
@@ -281,7 +281,7 @@ clock, and logging failures remain best effort; the standalone reporter's
 `--strict` option returns a failure. The established launcher validates sources
 before execution, so a previous build cannot silently hide edits.
 
-Run `make reporter-test` for executable command, retry and signal comparisons.
+Run `make reporter-test` for executable command, retry and signal contracts.
 `reporter/tests/clock_e2e.py` and `reporter/tests/detached_e2e.py` cover the native
 clock, source-fresh build and detached lifetime. The old shell is recovered from
 Git only for comparisons. A failed native read uses the existing coarse Bash

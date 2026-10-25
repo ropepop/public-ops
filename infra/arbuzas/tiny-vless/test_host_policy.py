@@ -15,41 +15,29 @@ NATIVE = ROOT.parents[2] / "tools/example.invalid/go/bin/tiny-vless-host-policy-
 if len(sys.argv) > 1:
     NATIVE = Path(sys.argv[1]).resolve()
 
-# Freeze the former owners before the working launchers switch to native.
-ORACLE = tempfile.TemporaryDirectory(prefix="tiny-vless-frozen-policy-")
-FROZEN = Path(ORACLE.name)
-for name in ("tiny-vless-rate-limit", "tiny-vless-abuse-blocks"):
-    source = subprocess.run(
-        ["git", "-C", str(ROOT), "show",
-         "2bb58075c1b537676b9ee3c1d71831ce68d08937:infra/example.invalid/tiny-vless/host/" + name],
-        check=True, capture_output=True,
-    ).stdout
-    (FROZEN / name).write_bytes(source)
-
-
-def compare_limiter(state, **env):
-    before = limiter.run_case(copy.deepcopy(state), argv=["/bin/sh", str(FROZEN / "tiny-vless-rate-limit")], **env)
-    after = limiter.run_case(copy.deepcopy(state), argv=[str(NATIVE), "rate-limit"], **env)
-    assert (before[0] == 0) == (after[0] == 0) and before[1] == after[1], (before, after)
+def check_limiter(state, allowed=True, no_effects=False, **env):
+    result = limiter.run_case(copy.deepcopy(state), argv=[str(NATIVE), "rate-limit"], **env)
+    assert (result[0] == 0) == allowed, result
+    if no_effects: assert not result[1], result
 
 
 state = limiter.base_state()
-compare_limiter(state)
+check_limiter(state, no_effects=True)
 for geometry in ["old", "missing"]:
     candidate = copy.deepcopy(state)
     candidate["geometry"] = {"veth-test": geometry, "ifb-tinyvless": geometry}
-    compare_limiter(candidate)
+    check_limiter(candidate)
 candidate = copy.deepcopy(state)
 candidate.update(ingress=False, filter="missing")
-compare_limiter(candidate)
+check_limiter(candidate)
 candidate["filter"] = "extra"
-compare_limiter(candidate)
+check_limiter(candidate)
 candidate = copy.deepcopy(state)
 candidate.update(change_fails=True)
 candidate["geometry"] = {"veth-test": "old", "ifb-tinyvless": "old"}
-compare_limiter(candidate)
+check_limiter(candidate)
 candidate["ignore_repairs"] = True
-compare_limiter(candidate)
+check_limiter(candidate, allowed=False)
 for name, values in {
     "RATE": ["", "0mbit", "100.mbit", "100Mbit", "-1mbit", "100mbit\n", "100mbit;true"],
     "BURST": ["0mb", "2Mb", "2m", "2 mb"],
@@ -59,7 +47,7 @@ for name, values in {
     "SYS_CLASS_NET_ROOT": ["relative"],
 }.items():
     for value in values:
-        compare_limiter(state, **{name: value})
+        check_limiter(state, allowed=value == "", no_effects=True, **{name: value})
 
 
 FAKE_IPTABLES = r'''#!/usr/bin/env python3
@@ -109,17 +97,16 @@ def firewall(argv, jumps, fail_at=None, interrupt_at=None):
         return result.returncode, partial, commands, final
 
 
-old = ["/bin/sh", str(FROZEN / "tiny-vless-abuse-blocks")]
 new = [str(NATIVE), "abuse-blocks"]
 for jumps in [0, 1, 3]:
-    assert firewall(old, jumps) == firewall(new, jumps)
+    result, partial, commands, final = firewall(new, jumps)
+    assert result == 0 and partial['jumps'] == 1 and len(partial['rules']) == 16
+    assert commands and all(command[0] == '-w' for command in commands)
 for fail in [1, 4, 8, 15]:
-    before, after = firewall(old, 2, fail_at=fail), firewall(new, 2, fail_at=fail)
-    assert (before[0] == 0) == (after[0] == 0) and before[1:] == after[1:], (before, after)
+    result, partial, commands, final = firewall(new, 2, fail_at=fail)
+    assert result != 0 and partial['calls'] == fail, (fail, result, partial)
 for interrupted in [2, 5, 10]:
-    before, after = firewall(old, 2, interrupt_at=interrupted), firewall(new, 2, interrupt_at=interrupted)
-    assert before[0] != 0 and after[0] != 0 and before[1:] == after[1:], (before, after)
+    result, partial, commands, final = firewall(new, 2, interrupt_at=interrupted)
+    assert result != 0 and partial['calls'] == interrupted, (interrupted, result, partial)
 
-print("PASS: old/new limiter repairs, healthy no-op and invalid settings; firewall idempotence, failure/interruption and recovery")
-
-ORACLE.cleanup()
+print("PASS: current limiter repair, healthy no-op and invalid settings; firewall idempotence, failure/interruption and recovery")

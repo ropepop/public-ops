@@ -1,0 +1,202 @@
+package chatanalyzer
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"os"
+	"satiksmebot/internal/config"
+	"satiksmebot/internal/model"
+	"satiksmebot/internal/spacetime"
+	"satiksmebot/internal/store"
+	"sync"
+	"testing"
+	"time"
+)
+
+type query struct {
+	Operation      string                  `json:"operation"`
+	Catalog        *model.Catalog          `json:"catalog"`
+	Vehicles       []model.LiveVehicle     `json:"vehicles"`
+	Incidents      []model.IncidentSummary `json:"incidents"`
+	Text           string                  `json:"text"`
+	Items          []BatchItem             `json:"items"`
+	Initial        BatchDecision           `json:"initial"`
+	Recheck        []int64                 `json:"recheck"`
+	Raw            string                  `json:"raw"`
+	RequestedModel string                  `json:"requestedModel"`
+	Models         []GoogleModel           `json:"models"`
+	Policy         string                  `json:"policy"`
+	Network        networkQuery            `json:"network"`
+	Store          json.RawMessage         `json:"store"`
+}
+
+func TestAnalyzerProbe(t *testing.T) {
+	scanner := bufio.NewScanner(os.Stdin)
+	scanner.Buffer(make([]byte, 65536), 16<<20)
+	for scanner.Scan() {
+		var q query
+		var out any
+		if err := json.Unmarshal(scanner.Bytes(), &q); err != nil {
+			out = map[string]any{"error": err.Error()}
+		} else {
+			switch q.Operation {
+			case "network":
+				out = networkProbe(q)
+			case "store":
+				out = storeProbe(q.Store)
+			case "candidates":
+				out = map[string]any{"candidates": BuildCandidateContext(q.Catalog, q.Vehicles, q.Incidents, q.Text), "directory": BuildStopDirectory(q.Catalog)}
+			case "prompt":
+				out = map[string]any{"batch": formatBatchForModel(q.Items, q.Incidents), "location": formatLocationReasoningForModel(q.Items, q.Incidents, q.Initial, q.Recheck), "batchSystem": batchSystemPrompt, "locationSystem": locationSystemPrompt, "schema": json.RawMessage(batchSchema)}
+			case "request":
+				var initial *BatchDecision
+				if len(q.Recheck) > 0 {
+					initial = &q.Initial
+				}
+				request := buildCompletionRequest(q.Policy, q.Items, q.Incidents, initial, q.Recheck)
+				request.Model = "configured"
+				raw, err := json.Marshal(request)
+				if err != nil {
+					t.Fatal(err)
+				}
+				out = string(raw)
+			case "decode":
+				v, err := decodeBatchDecision(q.Raw)
+				if err != nil {
+					out = map[string]any{"error": err.Error()}
+				} else {
+					out = v
+				}
+			case "completion":
+				out = decodeCompletion([]byte(q.Raw), q.RequestedModel)
+			case "models":
+				v, ok := selectGoogleModel(q.Models, q.Policy)
+				out = map[string]any{"model": v, "ok": ok}
+			default:
+				out = map[string]any{"error": "unknown operation"}
+			}
+		}
+		raw, err := json.Marshal(out)
+		if err != nil {
+			panic(err)
+		}
+		fmt.Println(string(raw))
+	}
+	if err := scanner.Err(); err != nil {
+		t.Fatal(err)
+	}
+	os.Exit(0)
+}
+
+type networkQuery struct {
+	Endpoint, Provider, Model, APIKey                                                                       string
+	Auto, Concurrent, CancelOnlyFirst                                                                       bool
+	TimeoutMs, DelayMs, Attempts, CacheMs, StaleMs, RateMs, RetryMs, RetryMaxMs, Calls, BetweenMs, CancelMs int
+}
+
+func networkProbe(q query) any {
+	n := q.Network
+	ms := time.Millisecond
+	cfg := config.Config{SatiksmeChatAnalyzerModelProvider: n.Provider, SatiksmeChatAnalyzerModelBaseURL: n.Endpoint, SatiksmeChatAnalyzerModelName: n.Model, SatiksmeChatAnalyzerModelAPIKey: n.APIKey, SatiksmeChatAnalyzerModelTimeout: time.Duration(n.TimeoutMs) * ms, SatiksmeChatAnalyzerModelCallDelay: time.Duration(n.DelayMs) * ms, SatiksmeChatAnalyzerGoogleModelsURL: n.Endpoint + "/models", SatiksmeChatAnalyzerGoogleModelAuto: n.Auto, SatiksmeChatAnalyzerGoogleModelPolicy: "gemma_parameter"}
+	a := NewModel(cfg, &http.Client{}, NetworkOptions{CacheTTL: time.Duration(n.CacheMs) * ms, StaleTTL: time.Duration(n.StaleMs) * ms, RateLimitTTL: time.Duration(n.RateMs) * ms, MaxAttempts: n.Attempts, RetryBase: time.Duration(n.RetryMs) * ms, RetryMax: time.Duration(n.RetryMaxMs) * ms})
+	out := make([]any, max(n.Calls, 1))
+	var wg sync.WaitGroup
+	run := func(i int) {
+		ctx, cancel := context.WithCancel(context.Background())
+		if n.CancelMs > 0 && (i == 0 || !n.CancelOnlyFirst) {
+			time.AfterFunc(time.Duration(n.CancelMs)*ms, cancel)
+		}
+		var initial *BatchDecision
+		if len(q.Recheck) > 0 {
+			initial = &q.Initial
+		}
+		value, failure := a.Analyze(ctx, q.Items, q.Incidents, initial, q.Recheck)
+		cancel()
+		result := map[string]any{"decision": value.Decision, "content": value.Content, "selected": value.Selected}
+		if failure != nil {
+			result["error"] = failure.Error.Error()
+			result["code"] = failure.Error.Code()
+			result["content"] = failure.Content
+			result["selected"] = failure.Selected
+		}
+		out[i] = result
+	}
+	for i := range out {
+		if i > 0 {
+			time.Sleep(time.Duration(n.BetweenMs) * ms)
+		}
+		if n.Concurrent {
+			wg.Add(1)
+			go func(i int) { defer wg.Done(); run(i) }(i)
+		} else {
+			run(i)
+		}
+	}
+	wg.Wait()
+	return out
+}
+
+func storeProbe(raw json.RawMessage) any {
+	var q struct {
+		Operation, Chat, Target string
+		MessageID, Sender       int64
+		Limit, CancelMs         int
+		Now                     time.Time
+		Item                    store.ChatAnalyzerMessage
+		Batch                   store.ChatAnalyzerBatch
+		Outcome                 struct {
+			ID, Status, AnalysisJSON, AppliedActionID, AppliedTargetKey, BatchID, LastError string
+			ProcessedAt                                                                     time.Time
+		}
+	}
+	var value any
+	err := json.Unmarshal(raw, &q)
+	if err == nil {
+		var cfg config.Config
+		cfg, err = config.LoadAnalyzerOnly()
+		if err == nil {
+			var db *spacetime.Syncer
+			db, err = spacetime.NewSyncer(spacetime.SyncConfig{Host: cfg.SatiksmeRuntimeSpacetimeHost, Database: cfg.SatiksmeRuntimeSpacetimeDatabase, Issuer: cfg.SatiksmeRuntimeSpacetimeOIDCIssuer, Audience: cfg.SatiksmeRuntimeSpacetimeOIDCAudience, JWTPrivateKeyFile: cfg.SatiksmeRuntimeSpacetimeJWTPrivateKeyFile, ServiceSubject: cfg.SatiksmeRuntimeSpacetimeServiceSubject, ServiceRoles: cfg.SatiksmeRuntimeSpacetimeServiceRoles, TokenTTL: time.Duration(cfg.SatiksmeRuntimeSpacetimeTokenTTLSec) * time.Second, HTTPTimeout: time.Duration(cfg.HTTPTimeoutSec) * time.Second})
+			if err == nil {
+				st := store.NewSpacetimeStore(db)
+				ctx, cancel := context.WithCancel(context.Background())
+				defer cancel()
+				if q.CancelMs > 0 {
+					time.AfterFunc(time.Duration(q.CancelMs)*time.Millisecond, cancel)
+				}
+				if q.Now.IsZero() {
+					q.Now, _ = time.Parse(time.RFC3339, "2026-09-29T01:02:03Z")
+				}
+				switch q.Operation {
+				case "checkpoint":
+					var last int64
+					var found bool
+					last, found, err = st.GetChatAnalyzerCheckpoint(ctx, q.Chat)
+					value = map[string]any{"lastMessageId": last, "found": found}
+				case "setCheckpoint":
+					err = st.SetChatAnalyzerCheckpoint(ctx, q.Chat, q.MessageID, q.Now)
+				case "enqueue":
+					value, err = st.EnqueueChatAnalyzerMessage(ctx, q.Item)
+				case "pending":
+					value, err = st.ListPendingChatAnalyzerMessages(ctx, int64(q.Limit))
+				case "mark":
+					v := q.Outcome
+					err = st.MarkChatAnalyzerMessageProcessed(ctx, store.ChatAnalyzerMessageOutcome{ID: v.ID, Status: v.Status, AnalysisJSON: v.AnalysisJSON, AppliedActionID: v.AppliedActionID, AppliedTargetKey: v.AppliedTargetKey, BatchID: v.BatchID, LastError: v.LastError, ProcessedAt: v.ProcessedAt})
+				case "batch":
+					err = st.SaveChatAnalyzerBatch(ctx, q.Batch)
+				case "countSender":
+					value, err = st.CountChatAnalyzerMessagesBySenderSince(ctx, q.Chat, q.Sender, q.Now)
+				case "countTarget":
+					value, err = st.CountChatAnalyzerAppliedByTargetSince(ctx, q.Target, q.Now)
+				}
+			}
+		}
+	}
+	if err != nil {
+		return map[string]any{"error": err.Error()}
+	}
+	return map[string]any{"value": value}
+}

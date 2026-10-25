@@ -11,7 +11,7 @@ separate VPN project. Read only the sections needed for the operation.
 - Host Netdata config: `infra/example.invalid/netdata/`
 - Active deploy entrypoint: `tools/example.invalid/deploy.sh`
 - Active tunnel config renderer: `tools/example.invalid/go/cmd/arbuzas-cloudflared-config/main.go`, installed as `/usr/local/libexec/arbuzas-cloudflared-config`
-- Native operator checks and acceptance limits: [operator verification](../../tools/example.invalid/rust/DEPLOYMENT_VALIDATE_VERIFICATION.md)
+- Native operator checks and acceptance limits: [operator verification](../../tools/example.invalid/DEPLOYMENT_VALIDATE_VERIFICATION.md)
 
 ## Initial Setup
 
@@ -301,8 +301,9 @@ Rollback prunes only expired local release artifacts after the host is healthy a
 Rollback checks required retained images before changing the active release or
 its containers. Missing artifacts stop recovery without a server build or an
 implicit pull. The saved-image recovery path preserves exact image identity;
-retained historical VPN managers are admitted only with build-free Compose
-and available images. Keep their frozen recovery owner and matched data.
+supported VPN recovery targets require current Go source and its matching
+native binaries and receipts before any rollback effect. Keep retained historical
+release artifacts and matched data as evidence; retired managers are not executed.
 
 Before a targeted VPN rollout, the deploy path creates a consistent SQLite
 backup and snapshots the host integration state it may change. If that rollout

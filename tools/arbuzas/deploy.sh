@@ -1373,31 +1373,7 @@ if sys.argv[3] in ('arbuzas-tools', 'tiny-vless-go'):
             raise SystemExit('unsupported configuration source entry')
         rows.append(('go/' + path.relative_to(go).as_posix(), path.read_bytes()))
 else:
-    for name in ('Cargo.toml', 'Cargo.lock', 'Dockerfile'):
-        path = root / name
-        info = path.lstat() if path.exists() or path.is_symlink() else None
-        if info is None or stat.S_ISLNK(info.st_mode) or not stat.S_ISREG(info.st_mode):
-            raise SystemExit('unsupported configuration source entry')
-        rows.append((name, path.read_bytes()))
-    source = root / 'src'
-    info = source.lstat() if source.exists() or source.is_symlink() else None
-    if info is None or stat.S_ISLNK(info.st_mode) or not stat.S_ISDIR(info.st_mode):
-        raise SystemExit('unsupported configuration source entry')
-    for dirpath, dirnames, filenames in os.walk(source):
-        current = Path(dirpath)
-        if current.is_symlink():
-            raise SystemExit('unsupported configuration source entry')
-        for name in list(dirnames):
-            child = current / name
-            mode = child.lstat().st_mode
-            if stat.S_ISLNK(mode) or not stat.S_ISDIR(mode):
-                raise SystemExit('unsupported configuration source entry')
-        for name in filenames:
-            path = current / name
-            mode = path.lstat().st_mode
-            if stat.S_ISLNK(mode) or not stat.S_ISREG(mode):
-                raise SystemExit('unsupported configuration source entry')
-            rows.append((path.relative_to(root).as_posix(), path.read_bytes()))
+    raise SystemExit('unsupported configuration source package')
 rows.sort()
 digest = hashlib.sha256()
 with tarfile.open(archive, 'w') as tar:
@@ -2141,8 +2117,9 @@ tiny_vless_manager_source_dir() {
 }
 
 prepare_remote_tiny_vless_native_at_source() {
-  local source_dir="$1"
-  local remote_script="source_dir=$(shell_quote "${source_dir}")"
+  local source_dir="$1" mode="${2:-install}"
+  [[ "$mode" == install || "$mode" == check ]] || return 2
+  local remote_script="source_dir=$(shell_quote "${source_dir}") admission_only=$(shell_quote "$mode")"
   remote_script+=$'\n'
   remote_script+="$(cat <<'REMOTE_TINY_NATIVE'
 source_dir=$(readlink -f "$source_dir")
@@ -2151,8 +2128,9 @@ release_root=$(dirname "$(dirname "$(dirname "$source_dir")")")
 native_root="$release_root/generated/native"
 [[ ! -L "$release_root/generated" && ! -L "$native_root" ]] || exit 1
 go_root="$release_root/tools/example.invalid/go"
-# Retained Cargo source must not select the old producer in a current Go release.
-if [[ -f "$go_root/Makefile" ]] && grep -Eq '^OPS_PROGRAMS[[:space:]]*:=[^#]*[[:space:]]tiny-vless-manager([[:space:]]|$)' "$go_root/Makefile"; then
+[[ -f "$go_root/Makefile" && ! -L "$go_root/Makefile" ]] && grep -Eq '^OPS_PROGRAMS[[:space:]]*:=[^#]*[[:space:]]tiny-vless-manager([[:space:]]|$)' "$go_root/Makefile" || {
+  echo 'Tiny-VLESS recovery requires a verified current Go release; legacy source is retired' >&2; exit 1;
+}
   source_hash=$(python3 - "$go_root" <<'PY'
 import hashlib, stat, sys
 from pathlib import Path
@@ -2177,14 +2155,6 @@ for path in sorted(paths):
 print(digest.hexdigest())
 PY
   ) || exit $?
-else
-  [[ ! -L "$source_dir/rust" ]] || exit 1
-  for path in Cargo.toml Cargo.lock src/main.rs src/manager.rs; do
-    [[ -f "$source_dir/rust/$path" && ! -L "$source_dir/rust/$path" ]] || exit 1
-  done
-  [[ -z $(find "$source_dir/rust/src" -type l -print -quit) ]] || exit 1
-  source_hash=$(cd "$source_dir/rust" && { printf '%s\n' rust:1.94-bookworm; sha256sum Cargo.toml Cargo.lock; find src -type f -print0 | sort -z | xargs -0 sha256sum; } | sha256sum | cut -d' ' -f1)
-fi
 cache_valid() {
   local root="${1:-$native_root}" strict_owner="${2:-1}"
   [[ -f "$root/tiny-vless-source.sha256" && ! -L "$root/tiny-vless-source.sha256" && $(cat "$root/tiny-vless-source.sha256") == "$source_hash" ]] || return 1
@@ -2198,6 +2168,7 @@ cache_valid() {
   (cd "$root" && sha256sum tiny-vless-manager tiny-vless-host-policy | cmp -s - tiny-vless-binaries.sha256)
 }
 if cache_valid; then exit 0; fi
+[[ "$admission_only" != check ]] || { echo 'missing or invalid admitted Tiny-VLESS recovery artifacts; use a verified current Go release' >&2; exit 1; }
 cache_valid "$native_root" 0 || { echo 'missing or invalid prebuilt Tiny-VLESS artifacts; build the release on the active machine' >&2; exit 1; }
 "$native_root/tiny-vless-manager" --help >/dev/null
 "$native_root/tiny-vless-host-policy" --help >/dev/null
@@ -2231,41 +2202,20 @@ run_remote_tiny_vless_manager_at_source() {
   local source_dir="$2"
   local validation_level="${3:-${VALIDATION_PROFILE}}"
   local manager_path=""
-  local manager_prefix=""
-  local source_kind=""
   local level_args=""
   local action_args=""
 
   source_dir="$(remote_shell "readlink -f $(shell_quote "${source_dir}")")" || return $?
   [[ -n "${source_dir}" ]] || return 1
-  source_kind="$(remote_shell "
+  remote_shell "
     [[ -d $(shell_quote "${source_dir}") ]] || exit 1
-    manifest=$(shell_quote "${source_dir}/rust/Cargo.toml")
     go_recipe=$(shell_quote "${source_dir%/infra/example.invalid/tiny-vless}/tools/example.invalid/go/Makefile")
-    if [[ -L \"\${manifest}\" || ( -e \"\${manifest}\" && ! -f \"\${manifest}\" ) ]]; then
-      echo 'invalid tiny-vless native manifest in release' >&2
-      exit 1
-    elif [[ -f \"\${manifest}\" ]] || {
-      [[ -f \"\${go_recipe}\" ]] && grep -Eq '^OPS_PROGRAMS[[:space:]]*:=[^#]*[[:space:]]tiny-vless-manager([[:space:]]|$)' \"\${go_recipe}\"
-    }; then
-      printf '%s\\n' native
-    else
-      [[ -f $(shell_quote "${source_dir}/manage.py") && ! -L $(shell_quote "${source_dir}/manage.py") ]] || exit 1
-      printf '%s\\n' historical
-    fi
-  ")" || return $?
-  case "${source_kind}" in
-    native)
-      prepare_remote_tiny_vless_native_at_source "${source_dir}" || return $?
-      manager_path="${source_dir%/infra/example.invalid/tiny-vless}/generated/native/tiny-vless-manager"
-      ;;
-    historical)
-      # Retained releases without Rust keep their frozen rollback owner.
-      manager_path="${source_dir}/manage.py"
-      manager_prefix="python3 "
-      ;;
-    *) return 1 ;;
-  esac
+    [[ -f \"\${go_recipe}\" && ! -L \"\${go_recipe}\" ]] && grep -Eq '^OPS_PROGRAMS[[:space:]]*:=[^#]*[[:space:]]tiny-vless-manager([[:space:]]|$)' \"\${go_recipe}\" || {
+      echo 'Tiny-VLESS recovery requires a verified current Go release; legacy source is retired' >&2; exit 1;
+    }
+  " || return $?
+  prepare_remote_tiny_vless_native_at_source "${source_dir}" || return $?
+  manager_path="${source_dir%/infra/example.invalid/tiny-vless}/generated/native/tiny-vless-manager"
   if [[ "${manager_action}" == "validate" ]]; then
     level_args=" --level $(shell_quote "${validation_level}")"
   fi
@@ -2277,15 +2227,7 @@ run_remote_tiny_vless_manager_at_source() {
       echo 'missing tiny-vless component manager in release' >&2
       exit 1
     }
-    if [[ '${source_kind}' == historical ]]; then
-      # The frozen owner has no build recipe. Admit its one pinned runtime
-      # artifact before allowing its historical deploy/rollback coordination.
-      if grep -Eq '^[[:space:]]*build:' $(shell_quote "${source_dir}/docker-compose.yml"); then echo 'Historical VPN release declares a build; refusing server compilation' >&2; exit 1; fi
-      images=\$(docker compose --project-name tiny-vless --env-file /etc/example.invalid/env/tiny-vless.env -f $(shell_quote "${source_dir}/docker-compose.yml") config --images) || exit \$?
-      [[ -n \"\${images}\" ]] || exit 1
-      while IFS= read -r image; do docker image inspect \"\${image}\" >/dev/null || exit \$?; done <<< \"\${images}\"
-    fi
-    ${manager_prefix}$(shell_quote "${manager_path}") $(shell_quote "${manager_action}") \\
+    $(shell_quote "${manager_path}") $(shell_quote "${manager_action}") \\
       --source-dir $(shell_quote "${source_dir}")${level_args}${action_args}
   " 1
 }
@@ -2829,7 +2771,7 @@ compute_release_source_dirty() {
     printf 'unknown\n'
     return
   fi
-  source_status="$(git -C "${REPO_ROOT}" status --porcelain --untracked-files=all -- infra/example.invalid/docker infra/example.invalid/qbittorrent infra/example.invalid/jellyfin infra/example.invalid/tiny-vless tools/example.invalid test_arbuzas_deploy_contract.sh test_ticket_phone_bridge_hardening.sh workloads/shared-go workloads/shared-rust workloads/shared-web workloads/train-bot workloads/satiksme-bot workloads/ticket-remote workloads/qbittorrent-housekeeper workloads/tuvuma)" || return $?
+  source_status="$(git -C "${REPO_ROOT}" status --porcelain --untracked-files=all -- infra/example.invalid/docker infra/example.invalid/qbittorrent infra/example.invalid/jellyfin infra/example.invalid/tiny-vless tools/example.invalid test_arbuzas_deploy_contract.sh workloads/shared-go workloads/shared-web workloads/train-bot workloads/satiksme-bot workloads/ticket-remote workloads/qbittorrent-housekeeper workloads/tuvuma)" || return $?
   if [[ -n "${source_status}" ]]; then
     printf 'dirty\n'
   else
@@ -2981,7 +2923,6 @@ prepare_local_release_bundle() {
   copy_tree_into_release "infra/example.invalid/meshcentral" || return $?
   copy_tree_into_release "infra/example.invalid/tiny-vless" || return $?
   copy_tree_into_release "workloads/shared-go" || return $?
-  copy_tree_into_release "workloads/shared-rust" || return $?
   copy_tree_into_release "workloads/shared-web" || return $?
   copy_tree_into_release "workloads/train-bot" || return $?
   copy_tree_into_release "workloads/satiksme-bot" || return $?
@@ -3018,13 +2959,11 @@ prepare_local_fast_release_overlay() {
     case "${service_name}" in
       train_bot)
         copy_tree_into_fast_release_overlay "workloads/shared-go" || return $?
-        copy_tree_into_fast_release_overlay "workloads/shared-rust" || return $?
         copy_tree_into_fast_release_overlay "workloads/shared-web" || return $?
         copy_tree_into_fast_release_overlay "workloads/train-bot" || return $?
         ;;
       satiksme_bot|satiksme_analyzer)
         copy_tree_into_fast_release_overlay "workloads/shared-go" || return $?
-        copy_tree_into_fast_release_overlay "workloads/shared-rust" || return $?
         copy_tree_into_fast_release_overlay "workloads/shared-web" || return $?
         copy_tree_into_fast_release_overlay "workloads/satiksme-bot" || return $?
         ;;
@@ -7143,6 +7082,9 @@ case "${action}" in
     if [[ -z "${requested_release_id}" ]]; then
       echo "--release-id is required for rollback" >&2
       exit 2
+    fi
+    if tiny_vless_deployment_selected; then
+      run_timed_phase admit_rollback_tiny_vless prepare_remote_tiny_vless_native_at_source "$(tiny_vless_manager_source_dir "${requested_release_id}")" check
     fi
     run_timed_phase harden_release_env_permissions harden_remote_release_env_permissions
     if qbittorrent_deployment_selected && ! previous_release_has_qbittorrent "${requested_release_id}"; then

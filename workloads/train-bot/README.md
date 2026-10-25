@@ -28,7 +28,7 @@ Prepare only dependencies needed by the task; docs/read-only work needs no
 runtime setup.
 
 For runtime changes, the repo-level gate is `bash tools/cloud/check.sh train`.
-[Runtime verification](docs/rust-runtime-verification.md) maps focused process,
+[Runtime verification](docs/runtime-verification.md) maps focused process,
 database, bot and operator checks. `make runtime-test` uses disposable real
 SpacetimeDB/HTTP owners; `make operator-test` covers native commands.
 Old language comparisons are retained migration evidence, not fresh-cloud bootstrap.

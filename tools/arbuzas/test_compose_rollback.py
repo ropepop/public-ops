@@ -202,7 +202,6 @@ def main():
         subprocess.run(['make','--silent','-C',str(ROOT/'tools/example.invalid/go'),'build-compose-rollback'],check=True)
     json_admission()
     source=DEPLOY.read_text().replace("${SCRIPT_DIR}/go/bin/arbuzas-compose-rollback-native", str(CANDIDATE))
-    baseline=subprocess.check_output(['git','show','16f37b6c:tools/example.invalid/deploy.sh'],cwd=ROOT,text=True)
     with tempfile.TemporaryDirectory(prefix='arbuzas-rollback-test.') as tmp:
         root=Path(tmp).resolve();bins=root/'bin';bins.mkdir()
         (bins/'docker').write_text(FAKE_DOCKER);(bins/'docker').chmod(0o755)
@@ -210,7 +209,7 @@ def main():
                               ('id', '#!/usr/bin/env bash\n[[ "$FIXTURE_PRIVILEGE" == root ]] && echo 0 || echo 1000\n'),
                               ('sudo', '#!/usr/bin/env bash\n[[ "$FIXTURE_PRIVILEGE" == sudo ]] || exit 1\nshift; exec "$@"\n')]:
             (bins/name).write_text(contents);(bins/name).chmod(0o755)
-        ids={name:'sha256:'+char*64 for name,char in [('go','a'),('side','b'),('train','c'),('rust','d'),('newside','e'),('hdr','f')]}
+        ids={name:'sha256:'+char*64 for name,char in [('go','a'),('side','b'),('train','c'),('candidate','d'),('newside','e'),('hdr','f')]}
         def row(service,release,image):
             return {'image':f'example.invalid/{service}:{release}','build':{'context':'.'},'labels':{'fixture_hash':release+'-'+service},'environment':{'OLD_CONFIG':release,'PRIVATE_FIXTURE':'do-not-print-$$value'}}
         models={}
@@ -223,15 +222,14 @@ def main():
         def container(service,release,image):
             r=models[release]['services'][service]
             return {'Image':image,'Config':{'Image':r['image'],'Labels':{'com.docker.compose.config-hash':__import__('hashlib').sha256(json.dumps({k:v for k,v in r.items() if k!='build'},sort_keys=True).encode()).hexdigest()},'Env':r['environment']}}
-        initial={'containers':{'ticket_remote':container('ticket_remote','ticket-old',ids['go']),'ticket_remote_spacetime_sidecar':container('ticket_remote_spacetime_sidecar','side-old',ids['side']),'train_bot':{'Image':ids['train'],'Config':{'unchanged':'yes'}}},'images':list(ids.values()),'tags':{},'calls':[],'build_image':ids['rust']}
+        initial={'containers':{'ticket_remote':container('ticket_remote','ticket-old',ids['go']),'ticket_remote_spacetime_sidecar':container('ticket_remote_spacetime_sidecar','side-old',ids['side']),'train_bot':{'Image':ids['train'],'Config':{'unchanged':'yes'}}},'images':list(ids.values()),'tags':{},'calls':[],'build_image':ids['candidate']}
         state=root/'docker.json';state.write_text(json.dumps(initial))
         selected_release_admission(source,root,bins,state,initial)
-        frozen=subprocess.check_output(['git','show','bebfb8c:tools/example.invalid/deploy.sh'],cwd=ROOT,text=True)
         for wrapper in ['remote_shell','remote_inline_shell','remote_root_shell','remote_root_command']:
             for privilege in ['root','sudo','docker']:
                 for payload,status in [("printf '%s\\n' 'quotes \" $ \\\\ ā'; printf diagnostic >&2",0),('exit 37',1 if wrapper.endswith(('command','inline_shell')) else 37)]:
                     results=[]
-                    for owner in [frozen,source]:
+                    for owner in [source]:
                         state.write_text(json.dumps(initial));Path(str(state)+'.ssh').write_text('')
                         result=run_fixture(owner,root,bins,state,wrapper+' '+__import__('shlex').quote(payload),'',False,privilege)
                         calls=json.loads(state.read_text())['calls']
@@ -239,9 +237,9 @@ def main():
                             # Keep the privilege/mount boundary; actual execution below proves script delivery.
                             calls=[call[:call.index('chroot')+3] if call[:1]==['run'] else call for call in calls]
                         results.append((result.returncode,result.stdout,result.stderr,calls,Path(str(state)+'.ssh').read_text()))
-                    assert results[0]==results[1] and results[1][0]==status,(wrapper,privilege,results)
-                    assert results[1][-1]=='ssh'*(3 if status and wrapper.endswith(('command','inline_shell')) else 1)
-                    if not status: assert results[1][1]=='quotes " $ \\\\ ā\n' and 'diagnostic' in results[1][2]
+                    assert results[0][0]==status,(wrapper,privilege,results)
+                    assert results[0][-1]=='ssh'*(3 if status and wrapper.endswith(('command','inline_shell')) else 1)
+                    if not status: assert results[0][1]=='quotes " $ \\\\ ā\n' and 'diagnostic' in results[0][2]
         for attempts,status in [('1',1),('0',2),('-1',2),('invalid',2)]:
             Path(str(state)+'.ssh').write_text('')
             result=run_fixture(source,root,bins,state,"remote_root_command 'exit 37' "+attempts,'',False)
@@ -250,17 +248,10 @@ def main():
         # Real SSH also limits its command message; this adapter bounds that boundary.
         (bins/'ssh').write_text('#!/usr/bin/env python3\nimport os,sys\nfrom pathlib import Path\nPath(os.environ["ROLLBACK_FIXTURE_STATE"]+".ssh").open("a").write("ssh")\nif len(sys.argv[-1].encode())>4096: raise SystemExit(90)\nos.execvp("bash",["bash","-c",sys.argv[-1]])\n')
         payload='# '+('Rīga quoted owner '*250)+'\nprintf "%s\\n" "streamed owner: Rīga"\n'
-        for owner,status in [(frozen,1),(source,0)]:
+        for owner,status in [(source,0)]:
             result=run_fixture(owner,root,bins,state,'remote_root_command '+__import__('shlex').quote(payload)+' 1','',False)
             assert result.returncode==status and result.stdout==('streamed owner: Rīga\n' if status==0 else ''),result
-        print('PASS: large Unicode root script is streamed; prior encoded command exceeds bounded transport')
-        state.write_text(json.dumps(initial))
-        # Demonstrated failure on the real old owner: rebuilding the prior global
-        # release chooses Rust, even though the actual prior Ticket image is Go.
-        run_fixture(baseline,root,bins,state,'restore','')
-        before=json.loads(state.read_text())
-        assert before['containers']['ticket_remote']['Image']==ids['rust'],before
-        assert any('--build' in c for c in before['calls'])
+        print('PASS: large Unicode root script is streamed through bounded transport')
         state.write_text(json.dumps(initial))
         result=run_fixture(source,root,bins,state,'capture','')
         snapshot=Path(next(x.removeprefix('SNAPSHOT=') for x in result.stdout.splitlines() if x.startswith('SNAPSHOT=')))
@@ -274,14 +265,6 @@ def main():
         large=json.loads(json.dumps(captured))
         large['services'][0]['model']['services']['ticket_remote']['environment']['PRIVATE_FIXTURE']='synthetic-not-for-output-'*65536
         truncated=root/'truncated-transport-state.json';truncated.write_text(json.dumps(large));truncated.chmod(0o600)
-        baseline_binary=os.environ.get('ARBUZAS_ROLLBACK_TRANSPORT_BASELINE')
-        if baseline_binary:
-            before=subprocess.run([baseline_binary,'restore',str(early_exit),str(truncated)],capture_output=True,text=True,timeout=10)
-            assert before.returncode==0 and 'Restored selected' in before.stdout, before
-        rust_binary=os.environ.get('ARBUZAS_ROLLBACK_TRANSPORT_RUST_BASELINE')
-        if rust_binary:
-            original=subprocess.run([rust_binary,'restore',str(early_exit),str(truncated)],capture_output=True,text=True,timeout=10)
-            assert original.returncode and not original.stdout, original
         failure=subprocess.run([str(CANDIDATE),'restore',str(early_exit),str(truncated)],capture_output=True,text=True,timeout=10)
         assert failure.returncode and not failure.stdout and 'PRIVATE_FIXTURE' not in failure.stderr, failure
         print('PASS: complete-script delivery rejects successful early transport exit')
@@ -297,10 +280,10 @@ def main():
         assert json.loads(state.read_text())['containers']==initial['containers']
         state.write_text(json.dumps(initial))
         deployed=json.loads(state.read_text());deployed['calls']=[]
-        deployed['containers']['ticket_remote']=container('ticket_remote','candidate',ids['rust'])
+        deployed['containers']['ticket_remote']=container('ticket_remote','candidate',ids['candidate'])
         deployed['containers']['ticket_remote_spacetime_sidecar']=container('ticket_remote_spacetime_sidecar','candidate',ids['newside'])
         deployed['containers']['ticket_hdr_transformer']={'Image':ids['hdr']}
-        deployed['tags']['example.invalid/ticket_remote:ticket-old']=ids['rust']
+        deployed['tags']['example.invalid/ticket_remote:ticket-old']=ids['candidate']
         (root/'current').unlink();(root/'current').symlink_to(root/'releases/candidate')
         state.write_text(json.dumps(deployed))
         run_fixture(source,root,bins,state,'restore',snapshot)
@@ -363,21 +346,13 @@ def main():
         expired['Mounts']=[{'Type':'bind','Source':str(fixed),'Destination':'/fixed-state'}]
         fallback_initial=json.loads(json.dumps(initial));fallback_initial['containers']['ticket_remote']=expired
         state.write_text(json.dumps(fallback_initial))
-        baseline_binary=os.environ.get('ARBUZAS_ROLLBACK_BASELINE')
-        if baseline_binary:
-            transport=root/'baseline-transport.sh';transport.write_text('exec bash -s\n')
-            old_state=root/'old-expired-state.json'
-            old=subprocess.run([baseline_binary,'capture',str(transport),str(old_state),str(root/'releases'),str(root/'current'),'ticket_remote'],capture_output=True,text=True,env=dict(os.environ,PATH=str(bins)+os.pathsep+os.environ['PATH'],ROLLBACK_FIXTURE_STATE=str(state)))
-            assert old.returncode and not old_state.exists()
-            assert not any('up' in call for call in json.loads(state.read_text())['calls'])
-            print('PASS: frozen native binary rejects the expired image origin before the repair')
         result=run_fixture(source,root,bins,state,'capture','')
         fallback=Path(next(x.removeprefix('SNAPSHOT=') for x in result.stdout.splitlines() if x.startswith('SNAPSHOT=')))
         saved=json.loads((fallback/'state.json').read_text())['services'][0]
         assert saved['origin']=='global-r7' and saved['originalImage']==expired_image
         assert saved['image']==ids['go'] and saved['model']['services']['ticket_remote']['image']==ids['go']
         assert saved['model']['services']['ticket_remote']['volumes'][0]['source']==str(fixed)
-        deployed=json.loads(json.dumps(fallback_initial));deployed['containers']['ticket_remote']=container('ticket_remote','candidate',ids['rust'])
+        deployed=json.loads(json.dumps(fallback_initial));deployed['containers']['ticket_remote']=container('ticket_remote','candidate',ids['candidate'])
         deployed['calls']=[];state.write_text(json.dumps(deployed))
         (root/'current').unlink();(root/'current').symlink_to(root/'releases/candidate')
         run_fixture(source,root,bins,state,'restore',fallback)
@@ -422,7 +397,6 @@ def main():
         # before either Compose configuration or its hash is requested.
         nonstrict=root/'no-errexit-transport.sh';nonstrict.write_text('exec bash -s\n')
         direct_env=dict(os.environ,PATH=str(bins)+os.pathsep+os.environ['PATH'],ROLLBACK_FIXTURE_STATE=str(state))
-        guard_baseline=os.environ.get('ARBUZAS_ROLLBACK_GUARD_BASELINE')
         for guard in ('missing bind','missing env'):
             guarded_model=json.loads(json.dumps(models['global-r7']))
             guarded_case=json.loads(json.dumps(fallback_initial));guarded_case['calls']=[]
@@ -436,11 +410,6 @@ def main():
             env_file=root/'releases/global-r7/release.env'
             if guard=='missing env':env_file.unlink()
             try:
-                if guard_baseline and guard=='missing env':
-                    state.write_text(json.dumps(guarded_case))
-                    old_state=root/('unguarded-'+guard.replace(' ','-')+'.json')
-                    old=subprocess.run([guard_baseline,'capture',str(nonstrict),str(old_state),str(root/'releases'),str(root/'current'),'ticket_remote'],env=direct_env,capture_output=True)
-                    assert old.returncode==0 and old_state.exists(),guard
                 state.write_text(json.dumps(guarded_case))
                 rejected=root/('guarded-'+guard.replace(' ','-')+'.json')
                 result=subprocess.run([str(CANDIDATE),'capture',str(nonstrict),str(rejected),str(root/'releases'),str(root/'current'),'ticket_remote'],env=direct_env,capture_output=True)
@@ -448,7 +417,7 @@ def main():
                 assert not any(call[:1]==['compose'] for call in json.loads(state.read_text())['calls']),guard
             finally:
                 if guard=='missing env':env_file.write_text('')
-        print('PASS: no-errexit supplied transport rejects missing bind/env before configuration or hash; pre-guard binary admitted missing env') if guard_baseline else print('PASS: no-errexit supplied transport rejects missing bind/env before configuration or hash')
+        print('PASS: no-errexit supplied transport rejects missing bind/env before configuration or hash')
         print('PASS: exact current-model capture/rollback/recapture with original image receipt and unchanged fixed payload; ten malformed/drift/source/ownership controls fail before effects')
-        print('PASS: baseline reproduced wrong global rebuild; exact mixed-service rollback, prior configuration, unchanged peer, new-service removal, tag drift, missing-image/config-drift fail-closed, selected dependencies and private snapshots')
+        print('PASS: exact mixed-service rollback, prior configuration, unchanged peer, new-service removal, tag drift, missing-image/config-drift fail-closed, selected dependencies and private snapshots')
 if __name__=='__main__':main()

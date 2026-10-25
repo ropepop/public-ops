@@ -36,14 +36,13 @@ describing the new domain as live.
   the module's current JavaScript bundle and delete them afterward; they
   refuse Maincloud. Build the latest module before running these checks.
 - `make deployment-check` verifies the deployment spending gate without SSH.
-- `make history-test` is the explicit migration/scan-counter owner, required for
-  history/schema changes and before a database migration. It upgrades the actual pre-change module,
-  verifies interrupted migration and permissions, and compares host rows/bytes
-  scanned for 128 versus 8,192 messages. It builds revision `2e63151e` in a
-  temporary directory; `TUVUMA_BASELINE_WASM` can supply a verified baseline.
-  `TUVUMA_HISTORY_REPORT` optionally saves its synthetic counter results. This
-  retained historical owner needs its original Rust toolchain or an existing
-  verified baseline WASM; ordinary current development checks do not compile Rust.
+- `make history-test` owns populated current-module republication, interrupted
+  history backfill, permissions and scan counters. Run it for history/schema
+  changes and before a database migration. It seeds unindexed synthetic history
+  in the current TypeScript module and compares host rows/bytes scanned for 128
+  versus 8,192 messages after backfill. `TUVUMA_HISTORY_REPORT` optionally saves
+  its counter results. This is source-local recovery proof; production rollback
+  needs its own exact verified current-language artifact retaining the schema.
 
 For runtime changes, run the repo-level `bash tools/cloud/check.sh tuvuma` gate
 and the affected multi-user/browser acceptance. Prepare dependencies only when

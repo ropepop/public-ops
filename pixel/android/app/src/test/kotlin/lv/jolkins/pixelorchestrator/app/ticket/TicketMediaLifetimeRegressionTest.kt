@@ -5,6 +5,70 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class TicketMediaLifetimeRegressionTest {
+  @Test fun primerCapsInputsAndRequiresTheFullSpacingInterval() {
+    for ((requested, limit) in listOf(-1 to 3, 0 to 3, 1 to 1, 2 to 2, 3 to 3, 4 to 3)) {
+      val primer = TicketEncoderStartupPrimer(requested)
+      assertEquals(limit, primer.inputLimit())
+      repeat(limit) { index ->
+        val now = index * 100L
+        assertTrue(primer.canPostInput(now))
+        primer.noteInputPosted(now)
+        if (index + 1 < limit) {
+          assertFalse(primer.canPostInput(now + 99))
+          assertEquals(1, primer.millisUntilNextInput(now + 99))
+          assertThrows(IllegalStateException::class.java) { primer.noteInputPosted(now + 99) }
+        }
+      }
+      assertFalse(primer.canPostAnotherInput())
+      assertThrows(IllegalStateException::class.java) { primer.noteInputPosted(1000) }
+    }
+  }
+
+  @Test fun codecLedgerRejectsInvalidInputWithoutConsumingItsBoundedOrderedQueue() {
+    val ledger = TicketCodecInputLedger()
+    for (stage in listOf(
+      TicketCodecInputLedger.InputStage(0, 1, 1, 2, 3),
+      TicketCodecInputLedger.InputStage(1, 0, 1, 2, 3),
+      TicketCodecInputLedger.InputStage(1, 1, 0, 2, 3),
+      TicketCodecInputLedger.InputStage(1, 1, 2, 1, 3),
+      TicketCodecInputLedger.InputStage(1, 1, 1, 3, 2)
+    )) {
+      assertThrows(IllegalArgumentException::class.java) { ledger.add(stage) }
+      assertEquals(0, ledger.size())
+    }
+    val stages = (0..7).map { TicketCodecInputLedger.InputStage(it + 1L, 1, 1, 2, it + 10L) }
+    stages.forEach { ledger.add(it) }
+    assertThrows(IllegalArgumentException::class.java) {
+      ledger.add(TicketCodecInputLedger.InputStage(9, 1, 1, 2, 16))
+    }
+    assertThrows(IllegalStateException::class.java) {
+      ledger.add(TicketCodecInputLedger.InputStage(9, 1, 1, 2, 20))
+    }
+    assertEquals(8, ledger.size())
+    assertSame(stages[0], ledger.take(100))
+    assertThrows(IllegalStateException::class.java) { ledger.take(100) }
+    assertSame(stages[1], ledger.take(101))
+    ledger.clear()
+    assertEquals(0, ledger.size())
+    ledger.add(stages[0])
+    assertSame(stages[0], ledger.take(100))
+  }
+
+  @Test fun captureVisibilityRequiresSparseHighlightsAndSubstantialBackground() {
+    fun samples(bright: Int, background: Int) = IntArray(3456) { index ->
+      if (index < bright) -1 else 0xff000000.toInt() or (background shl 16) or (background shl 8) or background
+    }
+    assertFalse(TicketCaptureVisibilityClassifier.looksVisible(null))
+    assertFalse(TicketCaptureVisibilityClassifier.looksVisible(intArrayOf()))
+    assertFalse(TicketCaptureVisibilityClassifier.looksVisible(samples(0, 0)))
+    assertFalse(TicketCaptureVisibilityClassifier.looksVisible(samples(0, 60)))
+    assertFalse(TicketCaptureVisibilityClassifier.looksVisible(samples(7, 35)))
+    assertFalse(TicketCaptureVisibilityClassifier.looksVisible(samples(8, 34)))
+    assertFalse(TicketCaptureVisibilityClassifier.looksVisible(samples(3455, 0)))
+    assertTrue(TicketCaptureVisibilityClassifier.looksVisible(samples(8, 35)))
+    assertTrue(TicketCaptureVisibilityClassifier.looksVisible(samples(17, 35)))
+  }
+
   private class Picture : AutoCloseable {
     var releases = 0
     override fun close() { releases++ }

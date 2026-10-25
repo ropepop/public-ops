@@ -37,7 +37,7 @@ It checks the exact command order and arguments, digit/coordinate refusals,
 split pipe output, visible-keyboard refusal, subprocess failures and timeouts,
 child reaping, settling intervals, and owner-death cancellation. An optional
 second executable runs the identical independently specified contract against
-the previous C implementation. `--init` is required: the helper intentionally
+another current build when explicitly supplied. `--init` is required: the helper intentionally
 rejects a caller whose process ID is 1.
 
 These are process-boundary checks. Live acceptance separately requires a signed-in

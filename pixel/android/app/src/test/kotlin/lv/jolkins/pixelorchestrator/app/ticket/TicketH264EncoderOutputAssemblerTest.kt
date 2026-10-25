@@ -18,6 +18,18 @@ class TicketH264EncoderOutputAssemblerTest {
     (nal.size ushr 8).toByte(), nal.size.toByte()
   ) + nal
 
+  @Test fun closedOwnerRejectsEveryOperationAndCloseIsIdempotent() {
+    val owner = assembler()
+    owner.accept(ByteArray(512 * 1024), true, true, false)
+    owner.close()
+    owner.close()
+    for (call in listOf<() -> Unit>(
+      { owner.accept(idr, false, false, false) }, { owner.reset() }, { owner.consumeOverflowed() }
+    )) {
+      assertEquals("assembler is closed", assertThrows(IllegalStateException::class.java, call).message)
+    }
+  }
+
   @Test fun configurationAndReturnedPayloadCannotChangeParameterCache() {
     val assembler = assembler()
     val configuration = annex(sps) + annex(pps)
@@ -85,4 +97,17 @@ class TicketH264EncoderOutputAssemblerTest {
     assertNull(assembler.accept(annex(idr), false, false, true))
     assertNotNull(assembler.accept(annex(idr), false, false, true))
   }
+  @Test fun emittedPayloadLimitIncludesCachedParameterSetsAndDelimiter() {
+    val owner = assembler()
+    assertNotNull(owner.accept(annex(sps) + annex(pps), false, true, false))
+    val maximum = 2 * 1024 * 1024
+    fun frame(size: Int) = ByteArray(size) { 0x55 }.also {
+      it[0] = 0; it[1] = 0; it[2] = 0; it[3] = 1; it[4] = 0x65
+    }
+    assertEquals(maximum, owner.accept(frame(maximum - 19), false, false, true)!!.payload.size)
+    assertNull(owner.accept(frame(maximum - 18), false, false, true))
+    assertTrue(owner.consumeOverflowed())
+    assertFalse(owner.consumeOverflowed())
+  }
+
 }

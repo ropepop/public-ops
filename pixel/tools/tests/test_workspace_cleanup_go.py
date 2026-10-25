@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Frozen old/native actual CLI and disposable Git/filesystem acceptance."""
+"""Current cleanup CLI over disposable Git/filesystem contracts."""
 import hashlib
 import os
 from pathlib import Path
@@ -11,16 +11,11 @@ import time
 
 REPO = Path(__file__).resolve().parents[2]
 NATIVE = REPO / 'tools/go/bin/pixel-workspace-cleanup'
-REF = '62d1023'
-OLD = {name: subprocess.check_output(['git','-C',str(REPO),'show',f'{REF}:tools/pixel/{name}']) for name in ('cleanup_workspace.sh','artifact_retention.sh')}
+
 
 
 def fixture(root, tracked=False):
     subprocess.run(['git','-C',str(root),'init','-q'],check=True)
-    for name in ('cleanup_workspace.sh','artifact_retention.sh'):
-        path=root/'tools/pixel'/name
-        path.parent.mkdir(parents=True,exist_ok=True)
-        path.write_bytes(OLD[name])
     for rel, stale in (
         ('output/old/deep/drop.txt',True),('output/mixed/drop.txt',True),('output/mixed/keep.txt',False),
         ('.artifacts/recent-parent/drop.txt',True),('.codex-tmp/old/drop.txt',True),
@@ -59,21 +54,27 @@ def snapshot(root):
 
 
 def case(options=(),hours='72',tracked=False,retention=False):
-    with tempfile.TemporaryDirectory(prefix='pixel-cleanup-parity-') as raw:
-        base=Path(raw);outputs=[]
-        for owner in ('old','native'):
-            root=base/owner;root.mkdir();fixture(root,tracked)
-            env=dict(os.environ,PIXEL_ARTIFACT_RETENTION_HOURS=hours,PYTHONDONTWRITEBYTECODE='1')
-            if retention:
-                args=['bash','-c','source "$1"; pixel_artifact_retention_prune "$2" "$3"', 'fixture',str(root/'tools/pixel/artifact_retention.sh'),hours,str(root/'output')] if owner=='old' else [str(NATIVE),'retention',hours,str(root/'output')]
-            else:
-                args=['bash',str(root/'tools/pixel/cleanup_workspace.sh'),*options] if owner=='old' else [str(NATIVE),'workspace',str(root),*options]
-            result=subprocess.run(args,env=env,capture_output=True,timeout=30)
-            outputs.append((result.returncode,normalize(result.stdout,root),normalize(result.stderr,root),snapshot(root)))
-            assert (root/'state/browser-use/keep').read_bytes()==b'fixture payload\n'
-            assert (root/'ops/evidence/keep').read_bytes()==b'fixture payload\n'
-            assert (root/'outside/keep').read_bytes()==b'fixture payload\n'
-        assert outputs[0]==outputs[1],(options,hours,tracked,retention,outputs)
+    with tempfile.TemporaryDirectory(prefix='pixel-cleanup-contract-') as raw:
+        root=Path(raw);fixture(root,tracked);before=snapshot(root)
+        env=dict(os.environ,PIXEL_ARTIFACT_RETENTION_HOURS=hours,PYTHONDONTWRITEBYTECODE='1')
+        args=[str(NATIVE),'retention',hours,str(root/'output')] if retention else [str(NATIVE),'workspace',str(root),*options]
+        result=subprocess.run(args,env=env,capture_output=True,timeout=30)
+        assert all((root/rel).read_bytes()==b'fixture payload\n' for rel in ('state/browser-use/keep','ops/evidence/keep','outside/keep'))
+        invalid=hours not in ('72','0','24.5','1e5','-1',' 72 ','7_2')
+        if retention:
+            assert result.returncode==0,result.stderr
+            if invalid:assert snapshot(root)==before
+            elif hours=='72':
+                assert not (root/'output/mixed/drop.txt').exists()
+                assert (root/'output/mixed/keep.txt').exists()
+            return
+        expected=2 if '--bad' in options else 0 if '--help' in options else 1 if options and options[-1]=='--check' or tracked and not options else 0
+        assert result.returncode==expected,(options,hours,tracked,result.stdout,result.stderr)
+        if options or tracked:
+            assert snapshot(root)==before,(options,tracked)
+        else:
+            assert not (root/'output/mixed/drop.txt').exists()
+            assert (root/'output/mixed/keep.txt').exists()
 
 
 count=0
@@ -83,14 +84,14 @@ for hours in ('0','24.5','1e5','-1',' 72 ','7_2'):
     case(('--dry-run',),hours=hours);count+=1
 for hours in ('72','0','-1','invalid'):
     case(hours=hours,retention=True);count+=1
-print(f'WORKSPACE_CLEANUP_CLI_PARITY_OK comparisons={count} protected_state_unchanged=true')
+print(f'WORKSPACE_CLEANUP_CLI_CONTRACTS_OK cases={count} protected_state_unchanged=true')
 
-# Demonstrate the two unsafe old inputs before proving the native guards. All
+# Verify unsafe retention and linked paths have no effects. All
 # effects are confined to this helper-owned directory.
 for defect in ('nan', 'linked-root', 'linked-workload'):
     with tempfile.TemporaryDirectory(prefix='pixel-cleanup-guard-') as raw:
         base=Path(raw)
-        for owner in ('old','native'):
+        for owner in ('native',):
             root=base/owner;root.mkdir();fixture(root)
             outside=root/'outside';victim=outside/'stale';victim.write_bytes(b'keep')
             os.utime(victim,(time.time()-300000,)*2)
@@ -102,19 +103,19 @@ for defect in ('nan', 'linked-root', 'linked-workload'):
                 victim=outside/'output/stale';victim.parent.mkdir();victim.write_bytes(b'keep')
                 os.utime(victim,(time.time()-300000,)*2)
                 (root/'workloads/linked').symlink_to('../outside',target_is_directory=True)
-                args=['bash',str(root/'tools/pixel/cleanup_workspace.sh')] if owner=='old' else [str(NATIVE),'workspace',str(root)]
-            else:args=['bash','-c','source "$1"; pixel_artifact_retention_prune "$2" "$3"','fixture',str(root/'tools/pixel/artifact_retention.sh'),hours,str(target)] if owner=='old' else [str(NATIVE),'retention',hours,str(target)]
+                args=[str(NATIVE),'workspace',str(root)]
+            else:args=[str(NATIVE),'retention',hours,str(target)]
             result=subprocess.run(args,capture_output=True,timeout=20)
             assert result.returncode==0,result.stderr
             if defect=='nan':
-                assert (root/'output/mixed/keep.txt').exists()==(owner=='native')
-            else:assert victim.exists()==(owner=='native')
-print('WORKSPACE_CLEANUP_GUARDS_OK old_unsafe_effect_reproduced=true native_effects=0')
+                assert (root/'output/mixed/keep.txt').exists()
+            else:assert victim.exists()
+print('WORKSPACE_CLEANUP_GUARDS_OK unsafe_inputs_rejected=true protected_effects=0')
 
-for owner in ('old','native'):
+for owner in ('native',):
     with tempfile.TemporaryDirectory(prefix='pixel-cleanup-failure-') as raw:
         root=Path(raw);fixture(root)
-        args=['bash',str(root/'tools/pixel/cleanup_workspace.sh')] if owner=='old' else [str(NATIVE),'workspace',str(root)]
+        args=[str(NATIVE),'workspace',str(root)]
         locked=root/'output/locked';locked.mkdir();victim=locked/'stale';victim.write_bytes(b'keep')
         os.utime(victim,(time.time()-300000,)*2);locked.chmod(0o500)
         try:

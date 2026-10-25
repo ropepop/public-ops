@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Run only inside a disposable Linux container, with no /system mount.
 
-python3 tests/process_contract.py /path/to/rust-helper [/path/to/old-c-helper]
+python3 tests/process_contract.py /path/to/go-helper [/path/to/another-current-build]
 
 Exercises real processes, pipes, deadlines and parent death using harmless
 stand-ins at Android's command paths. No production test flag or device input.
@@ -155,7 +155,7 @@ if __name__ == "__main__":
     if sys.platform != "linux" or not Path("/.dockerenv").exists() or Path("/system").exists():
         raise SystemExit("Requires a disposable Linux Docker container with no /system mount")
     if len(sys.argv) < 2:
-        raise SystemExit("Supply Rust executable, optionally followed by the old C executable")
+        raise SystemExit("Supply current Go executable, optionally followed by another current build")
     binaries = [Path(value).resolve(strict=True) for value in sys.argv[1:]]
     try:
         Path("/system/bin").mkdir(parents=True)

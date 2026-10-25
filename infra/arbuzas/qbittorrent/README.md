@@ -16,5 +16,5 @@ creation of the complete, fully allocated 25 GiB image was not established by
 the migration checks: the test host lacked sufficient free disk. Existing-volume
 installation and failure checks do not close that gap. Keep the creator until
 that exact full-size success is verified; do not shrink the geometry or add a
-test-only bypass. `tools/example.invalid/rust/tests/qbittorrent_storage_e2e.py` owns the
+test-only bypass. `tools/example.invalid/tests/qbittorrent_storage_e2e.py` owns the
 disposable Linux mount-namespace checks; never aim it at production storage.

@@ -1,4 +1,4 @@
-.PHONY: build test module-check module-test module-upgrade-test reporter-build reporter-test deploy-integration-test migration-test inventory-test
+.PHONY: build test module-check module-test reporter-build reporter-test deploy-integration-test migration-test inventory-test
 
 module-check:
 	cd ./spacetimedb && npm run check
@@ -8,9 +8,6 @@ build: module-check
 
 module-test:
 	python3 ./scripts/module_contract_test.py
-
-module-upgrade-test:
-	python3 ./scripts/module_contract_test.py --upgrade
 
 reporter-build:
 	$(MAKE) -C ../../tools/example.invalid/go build-deployment-reporter

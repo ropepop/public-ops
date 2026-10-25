@@ -74,7 +74,7 @@ machine and sends it with public CA trust and the small component manifest for
 the pinned Alpine runtime. The server verifies and runs it; it does not compile.
 The inactive public Rust compiler and comparison routes have been retired after
 the accepted Go cutover. Their exact source remains in Git; immutable historical
-images remain available for rollback. See [the source and comparison boundary](rust/SOURCE_RETIREMENT.md).
+images remain available for rollback. See [the source and comparison boundary](SOURCE_RETIREMENT.md).
 
 The reusable real-GPU HDR check lives at `web-client/client-hdr-real-gpu.html`. Serve that directory from localhost in a browser with WebGPU enabled; it renders and reads back the internal 1x identity patch plus the 2x, 3x, 4x, 5x, and 6x user-selectable patches through both the linear-canvas and encoded-sRGB paths. This verifies the GPU signal values, not physical display brightness.
 
@@ -84,9 +84,9 @@ The reusable real-GPU HDR check lives at `web-client/client-hdr-real-gpu.html`. 
 the existing native executable through thin launchers. They retain the installed
 Spacetime CLI's authentication and the original environment settings, dates,
 projections and limits. They query private state without starting the Ticket
-server or changing phone demand. `make reports-test` checks them against the
-frozen original scripts over an actual populated disposable database; see
-[the report verification](rust/OPERATOR_REPORTS_VERIFICATION.md). Keep trace
+server or changing phone demand. `make reports-test` checks their current behavior and independent expected
+results over an actual populated disposable database; see
+[the report verification](OPERATOR_REPORTS_VERIFICATION.md). Keep trace
 output private.
 
 ## Runtime Model

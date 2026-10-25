@@ -4,7 +4,6 @@ import argparse
 import json
 import os
 from pathlib import Path
-import random
 import stat
 import subprocess
 import tempfile
@@ -13,11 +12,9 @@ import tempfile
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('program', type=Path)
-    parser.add_argument('--oracle', type=Path)
     parser.add_argument('--validator', type=Path)
     args = parser.parse_args()
     program = args.program.resolve()
-    oracle = args.oracle.resolve() if args.oracle else None
     validator = args.validator.resolve() if args.validator else None
     checks = 0
     with tempfile.TemporaryDirectory(prefix='arbuzas-memory-report-test-') as temporary:
@@ -28,13 +25,10 @@ def main():
                   'AnonPages: 627172 kB\nSwapTotal: 0 kB\n')
         meminfo.write_text(sample)
 
-        def run(*options, label='example.invalid sample', compare=True):
+        def run(*options, label='example.invalid sample'):
             nonlocal checks
             command = ['--meminfo', str(meminfo), '--source-label', label, *options]
             result = subprocess.run([program, *command], capture_output=True, timeout=10)
-            if oracle and compare:
-                old = subprocess.run([oracle, *command], capture_output=True, timeout=10)
-                assert (result.returncode, result.stdout, result.stderr) == (old.returncode, old.stdout, old.stderr), (command, result, old)
             checks += 1
             return result
 
@@ -118,17 +112,6 @@ def main():
             meminfo.write_text(f'MemTotal: {total} kB\nMemFree: 0 kB\nMemAvailable: {total-1} kB\nCached: {cached} kB\n')
             assert run('--json').returncode == 0
 
-        # Ratios around decimal/exponent boundaries protect cross-language output.
-        if oracle:
-            generator = random.Random(264)
-            totals = [1, 3, 7, 1024, 2**53 + 1, 2**64 - 1]
-            for total in totals:
-                for _ in range(5):
-                    free = generator.randrange(total + 1)
-                    meminfo.write_text(f'MemTotal: {total} kB\nMemFree: {free} kB\nMemAvailable: {free} kB\n')
-                    for format in ['json', 'text', 'prometheus']:
-                        assert run('--format', format).returncode == 0
-
         # A blocked first replacement preserves the other snapshots and leaves no temp file.
         meminfo.write_text(sample)
         blocked = root / 'blocked'
@@ -148,9 +131,6 @@ def main():
             command = ['--meminfo', str(meminfo), '--source-label', 'example.invalid sample']
             failed = subprocess.run([program, *command], stdout=write_fd, stderr=subprocess.PIPE, timeout=10)
             assert failed.returncode == 1 and b'Broken pipe' in failed.stderr
-            if oracle:
-                old = subprocess.run([oracle, *command], stdout=write_fd, stderr=subprocess.PIPE, timeout=10)
-                assert (failed.returncode, failed.stderr) == (old.returncode, old.stderr)
         finally:
             os.close(write_fd)
     print(f'PASS: {checks} real CLI cases; formats, fallback, overflow, ASCII, atomic snapshots and failed-run preservation')

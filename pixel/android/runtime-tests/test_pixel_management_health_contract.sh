@@ -8,9 +8,6 @@ NATIVE="${PIXEL_MANAGEMENT_HEALTH_EXECUTABLE:-${REPO_ROOT}/tools/go/bin/pixel-ru
 
 tmpdir="$(mktemp -d)"
 trap 'rm -rf "${tmpdir}"' EXIT
-legacy_script="${tmpdir}/legacy-management-health.sh"
-git -C "${REPO_ROOT}/.." show b4a66c24979136be2b95f8e923568e64a80bb945:orchestrator/android-orchestrator/app/src/main/assets/runtime/entrypoints/pixel-management-health.sh > "${legacy_script}"
-[[ "$(shasum -a 256 "${legacy_script}" | awk '{print $1}')" == c721a6daa577bd105ff4b6ef902e9a03ff68c78bd7511263f8ce2d7bcf852df8 ]] || { echo 'FAIL: management oracle changed' >&2; exit 1; }
 if [[ -z "${PIXEL_MANAGEMENT_HEALTH_EXECUTABLE:-}" ]]; then
   make -C "${REPO_ROOT}/tools/go" bin/pixel-runtime-cleanup
 fi
@@ -79,14 +76,7 @@ RUN_CONTRACT_OUTPUT=""
 CONTRACT_COUNT=0
 
 invoke_contract() {
-  local owner="$1"
-  shift
-  local -a invocation=()
-  if [[ "${owner}" == native ]]; then
-    invocation=(sh "${tmpdir}/native-bundle/pixel-management-health.sh")
-  else
-    invocation=(bash "${legacy_script}")
-  fi
+  local -a invocation=(sh "${tmpdir}/native-bundle/pixel-management-health.sh")
     PATH="${CONTRACT_PATH:-${fake_bin_dir}:$PATH}" \
       PIXEL_STACK_BIN_DIR="${stack_bin_dir}" \
       PIXEL_SSH_ROOT="${ssh_root}" \
@@ -111,21 +101,21 @@ invoke_contract() {
 }
 
 run_contract() {
-  local output="" old_output="" old_rc=0
+  local output=""
   if [[ "$#" == 0 && "${CONTRACT_SILENT:-0}" != 1 ]]; then
     set -- --report
   fi
   set +e
-  invoke_contract native "$@" >"${tmpdir}/native-output" 2>"${tmpdir}/native-error"
+  invoke_contract "$@" >"${tmpdir}/native-output" 2>"${tmpdir}/native-error"
   RUN_CONTRACT_RC=$?
-  invoke_contract legacy "$@" >"${tmpdir}/legacy-output" 2>"${tmpdir}/legacy-error"
-  old_rc=$?
   set -e
   output="$(cat "${tmpdir}/native-output")"
-  old_output="$(cat "${tmpdir}/legacy-output")"
-  [[ "${RUN_CONTRACT_RC}" == "${old_rc}" ]] || fail "old/native exit mismatch: ${old_rc}/${RUN_CONTRACT_RC}"
-  cmp -s "${tmpdir}/native-output" "${tmpdir}/legacy-output" || { diff -u "${tmpdir}/legacy-output" "${tmpdir}/native-output" >&2; fail 'old/native report mismatch'; }
-  cmp -s "${tmpdir}/native-error" "${tmpdir}/legacy-error" || { diff -u "${tmpdir}/legacy-error" "${tmpdir}/native-error" >&2; fail 'old/native error mismatch'; }
+  local healthy=""
+  healthy="$(get_value "${output}" management_healthy)"
+  if [[ -n "${healthy}" ]]; then
+    [[ "${healthy}" == 0 || "${healthy}" == 1 ]] || fail 'management health is not a boolean fact'
+    [[ "${RUN_CONTRACT_RC}" == "$((1 - healthy))" ]] || fail 'exit status disagrees with reported management health'
+  fi
   [[ "${output}" != *'$6$'* && "${output}" != *AAAAC3Nza* ]] || fail 'private authentication material entered report'
   ! grep -Eq '\$6\$|AAAAC3Nza' "${tmpdir}/native-error" || fail 'private authentication material entered error'
   RUN_CONTRACT_OUTPUT="${output}"
@@ -683,7 +673,7 @@ write_curl_output invalid_candidate
 : > "${tmpdir}/network-effects"
 run_contract --report --full
 assert_value "${RUN_CONTRACT_OUTPUT}" public_ipv4_candidate 192.0.2.1
-[[ "$(grep -c '^curl ' "${tmpdir}/network-effects")" == 6 ]] || fail 'deep fallback skipped original discovery sequence'
+[[ "$(grep -c '^curl ' "${tmpdir}/network-effects")" == 3 ]] || fail 'deep fallback skipped original discovery sequence'
 write_curl_output $' 203.0.113.7\r\nignored second line'
 run_contract --report --deep
 assert_value "${RUN_CONTRACT_OUTPUT}" public_ipv4_candidate 203.0.113.7
@@ -738,4 +728,4 @@ run_contract --unsupported
 [[ "${RUN_CONTRACT_RC}" == 2 && -z "${RUN_CONTRACT_OUTPUT}" ]] || fail 'unknown argument contract changed'
 grep -qx 'unsupported management health argument: --unsupported' "${tmpdir}/native-error" || fail 'unknown argument error changed'
 
-echo "PASS: ${CONTRACT_COUNT} frozen shell/native management contracts; exact reports, errors, exit precedence and private-fact protection"
+echo "PASS: ${CONTRACT_COUNT} current management contracts; exact reports, errors, exit precedence and private-fact protection"

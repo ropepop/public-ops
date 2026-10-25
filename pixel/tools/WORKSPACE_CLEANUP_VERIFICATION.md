@@ -13,8 +13,7 @@ reporting pipe must fail before deletion. Permission failures report remaining
 output, and interrupted deletion must be safe to rerun without removing recent
 or protected files.
 
-`python3 pixel/tools/tests/test_workspace_cleanup_go.py` compares the real
-old executables frozen at `62d1023` with the native CLI over disposable Git/filesystem
+`python3 pixel/tools/tests/test_workspace_cleanup_go.py` checks the current CLI against explicit expectations over disposable Git/filesystem
 journeys. It also checks unsafe retention/link inputs, permission and reporting
 failures, interruption and restart. The deployment-artifact retention contract
 test exercises the actual packaging caller: full packaging may prune stale

@@ -132,8 +132,10 @@ retain entered-value/placeholder target admission, high-resolution sparse close
 proof with compact denial, static identity's metadata domain and malformed-probe
 rejection. Current primary suites retain storage/health/artifact/supervisor,
 media/codec/checkpoint/capture/brightness/calendar/redeploy and command replay
-checks. Dated original/current-native comparisons remain private migration
-evidence instead of ordinary bootstrap. Installed runtime/media/visual fixtures
+checks. Completed historical comparison runners and their generated legacy
+classes are retired. Current media wire, proof, bounds, artifact admission,
+codec lifecycle, config compatibility and telemetry limits run in the normal
+app/runtime-core unit suites. Installed runtime/media/visual fixtures
 remain separate from JVM and source proof; they cannot submit a phone action.
 
 The three Go CLI owners are separate: pixel-runtime-cleanup dispatches
@@ -147,8 +149,8 @@ Telemetry metadata policy executes directly in the existing typed Kotlin owner:
 validation, eviction/expiry, in-flight exclusion, due priority and retry arithmetic.
 Payload DTOs, the current lock, clock/entropy and transport await remain RAM-only.
 The eleven-scalar external reducer body and exact UTF-8 byte accounting are
-unchanged; no internal queue JSON/JNI conversion or NativeTelemetry remains. Run
-`tests/run-telemetry-parity.sh` for full former-owner queue effects; installed
+unchanged; no internal queue JSON/JNI conversion or NativeTelemetry remains.
+`OrchestratorTelemetryClientTest` owns queue effects and input limits; installed
 `OrchestratorTelemetryInstrumentedTest` uses synthetic RAM events and sends
 nothing to a network.
 

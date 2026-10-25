@@ -81,7 +81,7 @@ activation-report:
 	./scripts/report-activation-ledger.sh
 
 reports-test:
-	python3 ./rust/tests/operator_reports_e2e.py
+	python3 ./tests/operator_reports_e2e.py
 
 spacetime-sidecar-bindings: spacetime-build
 	$(SPACETIME) --config-path /dev/null generate --lang typescript --out-dir ./spacetime-sidecar/src/module_bindings --js-path "$(MODULE_BUNDLE)" --yes

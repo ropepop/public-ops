@@ -121,7 +121,7 @@ for arguments, expected in ((["validate", "--level", "invalid"], 2), (["validate
     if result.returncode != expected:
         raise SystemExit("tiny-VLESS native CLI accepted invalid options")
 # Populated SQLite, HTTP and transaction contracts are exercised at the
-# process boundary in rust/tests/manager_e2e.py. Linux artifact admission is
+# process boundary in tests/manager_e2e.py. Linux artifact admission is
 # exercised by manager_cache_e2e.py.
 
 
@@ -248,7 +248,7 @@ python3 "${TINY_VLESS_ROOT}/test_host_policy.py"
 # It covers Tiny-only empty arrays on macOS Bash3, fast Ticket, ordered scopes,
 # build/pull/tunnels, invalid plans before effects and the Tuvuma budget gate.
 make -C "${REPO_ROOT}/tools/example.invalid/go" build-validator
-python3 -B "${REPO_ROOT}/tools/example.invalid/rust/tests/deployment_service_plan_e2e.py" \
+python3 -B "${REPO_ROOT}/tools/example.invalid/tests/deployment_service_plan_e2e.py" \
   --native "${REPO_ROOT}/tools/example.invalid/go/bin/arbuzas-deployment-validate-native" \
   --candidate-deploy "${SCRIPT_PATH}"
 
@@ -257,7 +257,7 @@ python3 -B "${REPO_ROOT}/tools/example.invalid/rust/tests/deployment_service_pla
 # selection/argv/shell syntax/retry delivery, and denies absent native helpers.
 make -C "${REPO_ROOT}/tools/example.invalid/go" build-arbuzas-public-validate
 (cd "${REPO_ROOT}/tools/example.invalid/go" && GOENV=off GOFLAGS= GOWORK=off CGO_ENABLED=0 GOTOOLCHAIN=go1.26.10 go test ./cmd/arbuzas-public-validate)
-python3 -B "${REPO_ROOT}/tools/example.invalid/rust/tests/public_validate_e2e.py" \
+python3 -B "${REPO_ROOT}/tools/example.invalid/tests/public_validate_e2e.py" \
   "${REPO_ROOT}/tools/example.invalid/go/bin/arbuzas-public-validate-native" --deploy "${SCRIPT_PATH}"
 
 for ssh_known_hosts_contract in \
@@ -335,11 +335,11 @@ if ! grep -Fx 'exec /usr/local/bin/arbuzas-qbittorrent-runtime memory-health "$@
   exit 1
 fi
 # Complete frozen old/native memory admission and marker/init/exec behavior is
-# exercised by rust/tests/qbittorrent_runtime_e2e.py (37 actual CLI cases) and
-# rust/tests/qbittorrent_entrypoint_e2e.py (12 disposable namespace cases).
+# exercised by tests/qbittorrent_runtime_e2e.py (37 actual CLI cases) and
+# tests/qbittorrent_entrypoint_e2e.py (12 disposable namespace cases).
 
 # Capped-image/mount/permission/refusal policy is exercised at the actual CLI
-# by tools/example.invalid/rust/tests/qbittorrent_storage_e2e.py.
+# by tools/example.invalid/tests/qbittorrent_storage_e2e.py.
 
 if ! grep -Fx 'loop' "${QBITTORRENT_LOOP_MODULE_PATH}" >/dev/null; then
   echo "FAIL: qBittorrent boot policy does not load the loop driver" >&2
@@ -533,7 +533,7 @@ if "qbittorrent_private:" in jellyfin:
 # by the executable root/private-mount-namespace storage comparison.
 
 # Full setup, HTTP redaction and secret admission are exercised at the actual
-# CLI boundary by tools/example.invalid/rust/tests/jellyfin_e2e.py.
+# CLI boundary by tools/example.invalid/tests/jellyfin_e2e.py.
 
 required_deploy = (
     'JELLYFIN_REMOTE_ADMIN_PASSWORD_FILE="/etc/example.invalid/secrets/jellyfin/admin-password.secret"',
@@ -1138,7 +1138,7 @@ mesh_validator = script.split("validate_remote_meshcentral_workload_health() {",
 repo = script_path.parents[2]
 native = repo / "tools/example.invalid/go/bin/arbuzas-deployment-validate-native"
 subprocess.run(["make", "-C", str(repo / "tools/example.invalid/go"), "build-validator"], check=True)
-subprocess.run([sys.executable, "-B", str(repo / "tools/example.invalid/rust/tests/meshcentral_validate_e2e.py"),
+subprocess.run([sys.executable, "-B", str(repo / "tools/example.invalid/tests/meshcentral_validate_e2e.py"),
                 "--native", str(native), "--deploy", str(script_path)], check=True,
                stdout=subprocess.DEVNULL)
 
@@ -1798,10 +1798,10 @@ then
   exit 1
 fi
 
-python3 -B "${REPO_ROOT}/tools/example.invalid/rust/tests/public_bundle_cleanup_e2e.py" \
+python3 -B "${REPO_ROOT}/tools/example.invalid/tests/public_bundle_cleanup_e2e.py" \
   "${REPO_ROOT}/tools/example.invalid/go/bin/arbuzas-deployment-validate-native" \
   --locked --deploy "${SCRIPT_PATH}"
-python3 -B "${REPO_ROOT}/tools/example.invalid/rust/tests/deployment_pure_policy_e2e.py" \
+python3 -B "${REPO_ROOT}/tools/example.invalid/tests/deployment_pure_policy_e2e.py" \
   "${REPO_ROOT}/tools/example.invalid/go/bin/arbuzas-deployment-validate-native"
 
 if ! python3 - "${SCRIPT_PATH}" "${COMPOSE_PATH}" "${ARBUZAS_EXAMPLE_ENV_PATH}" <<'PY'
@@ -1910,7 +1910,7 @@ required_snippets = [
     '--exclude="${path}/spacetimedb/dist"',
     '--exclude="${path}/web-client/src/generated"',
     'copy_tree_into_release "tools/example.invalid"',
-    'tools/example.invalid test_arbuzas_deploy_contract.sh test_ticket_phone_bridge_hardening.sh',
+    'tools/example.invalid test_arbuzas_deploy_contract.sh',
     'MEMORY_REPORT_CONFIG_ROOT="${REPO_ROOT}/infra/example.invalid/memory-report"',
     'MEMORY_REPORT_REMOTE_SERVICE_FILE="/etc/systemd/system/arbuzas-memory-report.service"',
     'MEMORY_REPORT_REMOTE_TIMER_FILE="/etc/systemd/system/arbuzas-memory-report.timer"',
@@ -2699,7 +2699,7 @@ for rollback_hdr_snippet in (
 import importlib.util
 import tempfile
 repo = script_path.parents[2]
-spec = importlib.util.spec_from_file_location("deployment_validation", repo / "tools/example.invalid/rust/tests/deployment_validate_e2e.py")
+spec = importlib.util.spec_from_file_location("deployment_validation", repo / "tools/example.invalid/tests/deployment_validate_e2e.py")
 validation = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(validation)
 with tempfile.TemporaryDirectory(prefix="ticket-contract-") as temporary:
@@ -2856,7 +2856,7 @@ if '"${native_stage_root}/native/arbuzas-deployment-validate"' not in script.spl
     raise SystemExit("standalone Netdata upload does not use its already-staged native helper")
 import subprocess
 repo = script_path.parents[2]
-subprocess.run([sys.executable, "-B", str(repo / "tools/example.invalid/rust/tests/deployment_upload_e2e.py"),
+subprocess.run([sys.executable, "-B", str(repo / "tools/example.invalid/tests/deployment_upload_e2e.py"),
                 str(repo / "tools/example.invalid/go/bin/arbuzas-deployment-validate-native"),
                 "--deploy", str(script_path)], check=True)
 if "full validation refuses a dirty or unknown release snapshot" not in release_identity_block:

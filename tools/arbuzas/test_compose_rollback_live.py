@@ -45,11 +45,11 @@ def main():
 
         remote_root = remote('umask 077; mktemp -d /tmp/arbuzas-rollback-live.XXXXXX')
         suffix = uuid.uuid4().hex[:12]
-        main_service, peer, new_service = ['rust_rollback_' + n + '_' + suffix for n in ['main', 'peer', 'new']]
+        main_service, peer, new_service = ['go_rollback_' + n + '_' + suffix for n in ['main', 'peer', 'new']]
         names = [main_service, peer, new_service]
-        fallback_service = 'rust_rollback_expired_' + suffix
+        fallback_service = 'go_rollback_expired_' + suffix
         names.append(fallback_service)
-        pinned_service = 'rust_rollback_pinned_' + suffix
+        pinned_service = 'go_rollback_pinned_' + suffix
         names.append(pinned_service)
         owned_alias = 'example.invalid/compose-rollback-fixture:expired_' + suffix
         alias_created = False
@@ -147,10 +147,6 @@ def main():
             saved_pin['services'][0]['model']['services'][pinned_service]['image'] = pinned_image
             legacy_pin = local / 'pinned-legacy.json'
             legacy_pin.write_text(json.dumps(saved_pin)); legacy_pin.chmod(0o600)
-            pin_baseline = os.environ.get('ARBUZAS_ROLLBACK_PIN_BASELINE')
-            if pin_baseline:
-                subprocess.run([pin_baseline, 'restore', str(transport), str(legacy_pin)], check=True)
-                assert inspect(pinned_service)['Config']['Image'] == pinned_image
             subprocess.run([str(binary), 'restore', str(transport), str(legacy_pin)], check=True)
             assert inspect(pinned_service)['Image'] == pinned_image
             assert inspect(pinned_service)['Config']['Image'] == registry_pin
@@ -197,15 +193,8 @@ def main():
                                 f'printf config >> {q(str(config_calls))} ;; esac\n'
                                 'printf %s "$fixture_command_text" | ssh example.invalid sudo -n bash -s\n')
             nonstrict.chmod(0o600)
-            guard_baseline = os.environ.get('ARBUZAS_ROLLBACK_GUARD_BASELINE')
             remote('rm ' + q(fixed_marker))
             try:
-                if guard_baseline:
-                    admitted = local / 'unguarded-missing-source.json'
-                    old = subprocess.run([guard_baseline, 'capture', str(nonstrict), str(admitted), releases, current, fallback_service], capture_output=True)
-                    assert old.returncode == 0 and admitted.exists()
-                    assert config_calls.exists()
-                    config_calls.unlink()
                 rejected = local / 'guarded-missing-source.json'
                 result = subprocess.run([str(binary), 'capture', str(nonstrict), str(rejected), releases, current, fallback_service], capture_output=True)
                 assert result.returncode and not rejected.exists()
@@ -215,11 +204,6 @@ def main():
                 assert remote(f'docker exec {q(fallback_before["Id"])} cat /fixture-marker') == 'fixed'
             finally:
                 remote(f'printf fixed > {q(fixed_marker)}')
-            baseline_binary = os.environ.get('ARBUZAS_ROLLBACK_BASELINE')
-            if baseline_binary:
-                old = subprocess.run([baseline_binary, 'capture', str(transport), str(local / 'expired-old.json'), releases, current, fallback_service], capture_output=True)
-                assert old.returncode and not (local / 'expired-old.json').exists()
-                assert inspect(fallback_service)['Id'] == fallback_before['Id']
             fallback_state = local / 'expired.json'
             subprocess.run([str(binary), 'capture', str(transport), str(fallback_state), releases, current, fallback_service], check=True)
             fallback_saved = json.loads(fallback_state.read_text())['services'][0]

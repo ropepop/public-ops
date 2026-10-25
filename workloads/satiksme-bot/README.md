@@ -21,17 +21,16 @@ make run
 `make catalog-test live-test` checks the actual current native helpers, and
 `make test-js` covers browser behavior. `make vet` checks current Go source.
 `make spacetime-build` builds the canonical database module. The original Riga
-clock regression runs in the Go package checks. `make test-rust` is an optional
-historical check recovered from immutable Git source; ordinary checks and cloud
-setup do not compile or install Rust for this workload.
+clock regression runs in the Go package checks. The focused checks build only
+current Go owners in disposable source copies.
 `make docker-image-build` builds a Linux amd64 development image through the same
 six-program Go producer; ordinary deployment uses the ready bundle below.
 Prepare only dependencies needed by the task; do not overwrite an existing local
 configuration with an example.
 
 For runtime changes, run the repo-level `bash tools/cloud/check.sh satiksme`
-gate and the relevant [focused comparisons](rust/tests/server-verification.md).
-They recover replaced Go owners from pinned Git source into disposable storage.
+gate and the relevant [focused checks](tests/server-verification.md).
+They use explicit expected results and synthetic state.
 Rebuild changed Arrow source/dependencies with
 `(cd web-client && npm run build:arrow)`.
 
@@ -104,12 +103,13 @@ reports retain their original identities and matching behavior.
 Database publication is separate from the Docker deployment. Publish to the
 explicit configured server and database with `--delete-data=never`; never reset
 the database for this additive update. Before publishing, run
-`python3 rust/tests/runtime_database.py` from this workload. It upgrades a populated
-disposable baseline database with the canonical TypeScript module and current Go
+`python3 tests/runtime_database.py` from this workload. It populates a
+disposable database with the current canonical TypeScript module and current Go
 server/catalog/live helpers, checks reports/votes/comments and saved positions,
-then verifies persistence and older Go client compatibility after restart. All
-programs and module bundles are built on this machine into disposable storage;
-this publication check does not compile Rust or use live credentials.
+then republishes that same module and verifies persistence after restart. This
+proves the current source contract; accepted-release upgrade and rollback need
+separate retained release artifacts. All programs and module bundles are built
+on this machine into disposable storage; no live credentials are used.
 
 ## Private analyzer operations
 
@@ -213,7 +213,7 @@ The prior actual image belongs to `20261012T081411Z`; its rollback passed in
 rollbacks. Current measurements and qualifications live in
 [Cloud acceptance and timings](../../docs/runbooks/CLOUD_UNIFIED_TRIAL.md).
 Only after these checks were the 63 superseded Rust source/assets retired;
-optional historical assertions still recover their immutable Git source.
+Historical source remains archived evidence; current tests execute the current Go and TypeScript owners.
 
 Kontrole and Vilciens keep separate domains and Leaflet map owners while sharing
 [appearance, navigation and preferences](../shared-web/README.md). Dark is the
@@ -323,7 +323,7 @@ fabricate a public incident just to close acceptance.
 The September 30 peer-policy release had verified ingestion and a correct
 ignored outcome, but no fresh eligible report/delivery after that change.
 That historical acceptance gap and native enrollment remain explicit until
-fresh proof closes them. [Focused verification](rust/tests/server-verification.md)
+fresh proof closes them. [Focused verification](tests/server-verification.md)
 records further limits. The existing TypeScript database stays canonical;
 the unused Rust schema experiment was removed. Root guidance owns mirror/source
 handover.

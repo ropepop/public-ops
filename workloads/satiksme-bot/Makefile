@@ -1,4 +1,4 @@
-.PHONY: run test test-go test-rust test-js web-static-test live-client-build vet build linux runtime-owner-test session-native session-native-test catalog-build catalog-test live-test spacetime-build spacetime-publish tidy docker-image-build
+.PHONY: run test test-go test-js web-static-test live-client-build vet build linux runtime-owner-test session-native session-native-test catalog-build catalog-test live-test spacetime-build spacetime-publish tidy docker-image-build
 .NOTPARALLEL:
 
 export GOTOOLCHAIN := go1.27.3
@@ -21,10 +21,6 @@ test-go:
 vet:
 	test -z "$$(gofmt -l cmd internal)"
 	go vet -mod=readonly -p=1 -tags=timetzdata ./...
-
-# Optional original assertions recovered from immutable Git source.
-test-rust:
-	python3 ./rust/tests/legacy_source.py
 
 test-js:
 	node --test ./internal/web/static/*.test.js
@@ -51,23 +47,23 @@ linux:
 endif
 
 runtime-owner-test: build
-	python3 ./rust/tests/http_compat.py --program "$(CURDIR)/bin/satiksme-server"
+	python3 ./tests/http_compat.py --program "$(CURDIR)/bin/satiksme-server"
 
 # Retain the original SDK enrollment helper until fresh-account proof.
 session-native: build
 	SATIKSME_MTPROTO_EXECUTABLE="$(CURDIR)/bin/satiksme-mtproto" ./bin/satiksme-analyzer session $(SESSION_ARGS)
 
 session-native-test: build
-	python3 ./rust/tests/session_operator_e2e.py ./bin/satiksme-analyzer
+	python3 ./tests/session_operator_e2e.py ./bin/satiksme-analyzer
 
 catalog-build:
 	./scripts/build.sh native "$(CURDIR)/bin" satiksme-catalog satiksme-live
 
 catalog-test: catalog-build
-	python3 ./rust/tests/catalog_e2e.py ./bin/satiksme-catalog
+	python3 ./tests/catalog_e2e.py ./bin/satiksme-catalog
 
 live-test: catalog-build
-	python3 ./rust/tests/live_e2e.py ./bin/satiksme-live
+	python3 ./tests/live_e2e.py ./bin/satiksme-live
 
 spacetime-build:
 	cd ./spacetimedb && npm run build

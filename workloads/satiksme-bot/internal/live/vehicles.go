@@ -46,7 +46,7 @@ func FetchVehicles(ctx context.Context, client *http.Client, sourceURL string, c
 	return ParseVehicles(ctx, string(body), catalog, now)
 }
 
-// ParseVehicles delegates feed decisions to the packaged Rust helper. Only stop
+// ParseVehicles delegates feed decisions to the packaged Go helper. Only stop
 // aliases cross this boundary; routes and the rest of the catalog are unused.
 func ParseVehicles(ctx context.Context, raw string, catalog *model.Catalog, now time.Time) ([]model.LiveVehicle, error) {
 	var stops []model.Stop

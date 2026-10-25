@@ -2,6 +2,7 @@ package lv.jolkins.pixelorchestrator.coreconfig
 
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
+import kotlinx.serialization.json.*
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
@@ -11,6 +12,25 @@ import org.junit.rules.TemporaryFolder
 
 class StackStoreCompatibilityTest {
   @get:Rule val temporaryFolder = TemporaryFolder.builder().assureDeletion().build()
+
+  @Test fun aliasesRespectExplicitValuesAndRetainUnknownJsonFields() {
+    val json = Json { ignoreUnknownKeys = true }
+    for ((current, previous) in listOf("dohPathToken" to "dohSecretToken",
+      "adminUsername" to "adminBasicAuthUser", "adminPasswordFile" to "adminBasicAuthPasswordFile")) {
+      for ((value, expected) in listOf(
+        JsonPrimitive("kept") to "kept", JsonPrimitive("") to "prior", JsonPrimitive("\u2007") to "prior",
+        JsonPrimitive(7) to "prior", JsonNull to "prior"
+      )) {
+        val raw = """{"remote":{"$current":$value,"$previous":"prior"},"unknown":[{"label":"ā"},9223372036854775807,true]}"""
+        val migrated = json.parseToJsonElement(LegacyConfigCompat.migrateConfigJson(raw, json)).jsonObject
+        assertEquals(expected, migrated.getValue("remote").jsonObject.getValue(current).jsonPrimitive.content)
+        assertEquals("[{\"label\":\"ā\"},9223372036854775807,true]", migrated.getValue("unknown").toString())
+      }
+    }
+    for (raw in listOf("{", "[]", "null", "{\"remote\":7}")) {
+      assertEquals(raw, LegacyConfigCompat.migrateConfigJson(raw, json))
+    }
+  }
 
   @Test
   fun loadConfigOrDefaultMapsLegacyRemoteKeys() {

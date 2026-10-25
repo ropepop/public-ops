@@ -62,11 +62,11 @@ From the ops root, use the existing owner checks:
 (cd workloads/shared-go && GOTOOLCHAIN=go1.26.10 go test -mod=readonly -p=1 ./telegramweb)
 ```
 
-The retained executable authentication and SSO contracts are documented in
-[retained comparisons](../shared-rust/telegramweb/README.md). Build
+The executable authentication and SSO contracts are documented in
+[process contracts](telegramweb/README.md). Build
 `./telegramweb/tests/go_probe` from this module in disposable storage and pass
 that executable to `tests/auth_e2e.py` and `tests/sso_e2e.py` in the retained
-comparison directory. Synthetic keys and loopback peers are cleaned afterward.
+current test directory. Synthetic keys and loopback peers are cleaned afterward.
 These checks prove library/process contracts. The retained
 `tests/native_sso_journey.py` also exercises both current workload HTTP adapters
 with disposable keys, sessions and loopback peers. Actual Telegram login,

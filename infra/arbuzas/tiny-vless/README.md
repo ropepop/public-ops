@@ -45,9 +45,9 @@ VPN. A source rollout or recreation requires `--services tiny_vless`, so an
 unrelated application release cannot interrupt connected clients.
 
 The native manager and host policy own deployment and recovery. Focused tests
-are `rust/tests/manager_e2e.py`, `manager_cache_e2e.py`, `manager_caller_e2e.py`
+are `tests/manager_e2e.py`, `manager_cache_e2e.py`, `manager_caller_e2e.py`
 and `kernel_e2e.sh`; inspect their required arguments before running. The manager
-fixture requires a marked disposable Linux container and frozen baseline, never
+fixture requires a marked disposable Linux container and current Go release artifacts, never
 the real host's SQLite or firewall. The policy installs before its launchers;
 rollback restores launchers first. Files are closed before atomic publication.
 The cache fixture also takes the native preparation helper and full deployment
@@ -57,9 +57,11 @@ The current-source contract builds both native programs into each release's
 firewall launchers share one policy program at
 `/usr/local/libexec/tiny-vless-host-policy`; the manager snapshots and restores
 that program together with the launchers. Its existing lock and database paths
-stay unchanged. Retained Rust releases admit their own source-bound prebuilt
-pair; older releases without a native manifest use their frozen Python manager
-for explicit rollback, until those releases retire.
+stay unchanged. Supported rollback targets must contain the current Go source
+and its matching native pair, source receipt and binary receipt. The full
+rollback command checks that target before changing permissions, the current
+release pointer or services. Unsupported historical targets fail before effects;
+retained release files and data remain preserved.
 
 ## Go development and deployment
 
@@ -70,13 +72,12 @@ and static Linux AMD64 release programs on the active Mac or cloud machine.
 The server validates the existing source/binary receipts, installs and runs them;
 it does not compile. The existing six manager actions, timer/firewall launchers,
 pending rollback record and separate VPN project remain unchanged. Native AMD64
-process/publication and fresh-namespace tc/firewall checks passed before this
-route changed. Superseded Rust/Cargo build inputs are removed after live
-rollout and retained-release rollback acceptance. Retained releases keep their
-frozen source-bound prebuilt pair. The original manager and kernel fixtures
-stay at their existing `rust/tests/` paths. Historical build inputs are
-recoverable from [the pre-retirement source](https://github.com/ropepop/ops/tree/ce958b2b72aadb4148ac699b3076d40db7b95d05/infra/example.invalid/tiny-vless/rust)
-when rerunning retained-source fixtures.
+process/publication and fresh-namespace tc/firewall checks are covered by the
+current manager and kernel fixtures under `tests/`. Current Go restore, database
+and firewall recovery must pass in isolation before deployment. Source and
+receipts on the chosen recovery release must be verified before live rollout.
+Historical build inputs remain preserved as evidence in [the pre-retirement source](https://github.com/ropepop/ops/tree/ce958b2b72aadb4148ac699b3076d40db7b95d05/infra/example.invalid/tiny-vless/rust)
+; ordinary checks and supported rollback do not execute those retired inputs.
 
 ## Security image builds
 
@@ -94,7 +95,7 @@ Compose file; the public source fingerprint remains independent of release IDs.
 Before activation, test the running configuration with the patched Xray, then
 complete the existing database/profile and tunnel checks. Subsequent unrelated
 full deployments validate the VPN through its retained release owner. Explicit
-rollback still uses the previous frozen owner and exact image. After rolling
+rollback uses an admitted current Go recovery target and its exact image. After rolling
 back to a legacy vendor image, run the targeted `tiny_vless` security deployment
 again before a new-source unscoped deployment; an early read-only check rejects
 that case before host changes and prints the repair command.

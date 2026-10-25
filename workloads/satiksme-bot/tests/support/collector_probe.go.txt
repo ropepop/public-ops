@@ -1,0 +1,49 @@
+package chatanalyzer
+
+import (
+ "bufio"
+ "context"
+ "encoding/json"
+ "io"
+ "net/http"
+ "os"
+ "strings"
+ "testing"
+ "time"
+ "satiksmebot/internal/config"
+ "satiksmebot/internal/spacetime"
+ "satiksmebot/internal/store"
+)
+
+type checkpointTransport func(*http.Request)(*http.Response,error)
+func (f checkpointTransport) RoundTrip(r *http.Request)(*http.Response,error){return f(r)}
+func TestCollectorProbe(t *testing.T){
+ scanner:=bufio.NewScanner(os.Stdin)
+ for scanner.Scan(){
+  var q struct{Operation,Descriptor,Executable string}
+  if err:=json.Unmarshal(scanner.Bytes(),&q);err!=nil{t.Fatal(err)}
+  value:=map[string]any{}
+  if q.Operation=="peer"{
+   peer,err:=peerDescriptor(q.Descriptor);if err!=nil{value["error"]=err.Error()}else{value=peer}
+  }else{
+   cfg,err:=config.LoadAnalyzerOnly();if err!=nil{t.Fatal(err)}
+   calls:=[]any{}
+   previous:=http.DefaultTransport
+   http.DefaultTransport=checkpointTransport(func(r *http.Request)(*http.Response,error){
+    if r.Method!="POST"||r.URL.Path!="/v1/database/owned-unused-database/call/satiksmebot_service_get_chat_analyzer_checkpoint"{t.Fatalf("unexpected database request %s %s",r.Method,r.URL)}
+    var args []any;if err:=json.NewDecoder(r.Body).Decode(&args);err!=nil{t.Fatal(err)};calls=append(calls,args)
+    return &http.Response{StatusCode:200,Header:make(http.Header),Body:io.NopCloser(strings.NewReader(`{"lastMessageId":0,"found":false}`)),Request:r},nil
+   })
+   syncer,err:=spacetime.NewSyncer(spacetime.SyncConfig{Host:cfg.SatiksmeRuntimeSpacetimeHost,Database:cfg.SatiksmeRuntimeSpacetimeDatabase,Issuer:cfg.SatiksmeRuntimeSpacetimeOIDCIssuer,Audience:cfg.SatiksmeRuntimeSpacetimeOIDCAudience,JWTPrivateKeyFile:cfg.SatiksmeRuntimeSpacetimeJWTPrivateKeyFile,ServiceSubject:cfg.SatiksmeRuntimeSpacetimeServiceSubject,ServiceRoles:cfg.SatiksmeRuntimeSpacetimeServiceRoles,TokenTTL:time.Minute,HTTPTimeout:time.Second})
+   if err!=nil{t.Fatal(err)}
+   collector:=&Collector{Options:cfg,Executable:q.Executable}
+   result,err:=collector.Collect(context.Background(),store.NewSpacetimeStore(syncer),time.Date(2026,9,30,0,0,0,0,time.UTC))
+   collector.Shutdown();http.DefaultTransport=previous
+   if collector.transport!=nil{t.Fatal("child retained after shutdown")}
+   if err!=nil{value["error"]=err.Error()}else{value["value"]=result};value["calls"]=calls
+  }
+  if err:=json.NewEncoder(os.Stdout).Encode(value);err!=nil{t.Fatal(err)}
+ }
+ if err:=scanner.Err();err!=nil{t.Fatal(err)}
+ os.Exit(0)
+}

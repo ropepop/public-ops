@@ -20,8 +20,6 @@ func run(args []string) {
 		case args[0] == "private-log-inventory":
 			require(len(args) > 1, "private-log-inventory requires classification file")
 			os.Exit(runInventory(args[1], args[2:]))
-		case args[0] == "source-footprint":
-			os.Exit(runFootprint(args[1:]))
 		}
 		switch args[0] {
 		case "private-configuration":

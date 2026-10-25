@@ -94,10 +94,6 @@ def main():
         index = module / "src/index.ts"
         index.write_text(index.read_text() + "\nexport {fixture_monitoring} from './fixture_monitoring';\n")
         (module / "src/fixture_monitoring.ts").write_text(FIXTURE)
-        # Optional baseline proof changes only this disposable module copy.
-        if os.environ.get("TICKET_MONITORING_BASELINE") == "1":
-            original = subprocess.check_output(["git", "show", "HEAD:workloads/ticket-remote/spacetimedb/src/monitoring.ts"], cwd=SOURCE, text=True)
-            (module / "src/monitoring.ts").write_text(original)
         run([*cli, "build", "--module-path", str(module)], cwd=directory)
         with socket.socket() as probe:
             probe.bind(("127.0.0.1", 0))

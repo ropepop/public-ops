@@ -38,9 +38,12 @@ existing native checks. Stored table definitions, privacy boundaries and existin
 action signatures remain unchanged. Older check-in pages require a refresh as
 described in README. Selected production membership, invitation and history counts
 survived the actual update, Rust rollback and TypeScript restore. Arbitrary
-population of all 62 tables is not claimed. The previous Rust producer is
-recoverable from Git for an explicit retained-data upgrade or rollback comparison;
-it is not part of ordinary development checks.
+population of all 62 tables is not claimed. Current invitation checks republish
+their TypeScript fixture over populated state and verify preserved admissions,
+private delivery and acknowledgement. This source-local proof does not identify
+a saved production rollback artifact. Production recovery requires an exact
+verified current-language bundle retaining the complete schema; retired
+cross-language execution is no longer part of the checks.
 
 ## Current behavior
 

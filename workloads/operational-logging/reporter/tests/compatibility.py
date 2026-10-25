@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Actual old/new command, retry, detach and interruption contracts, synthetic CLI only."""
+"""Current command, retry, detach and interruption contracts, synthetic CLI only."""
 import hashlib
 import json
 import os
@@ -12,7 +12,6 @@ import time
 
 PACKAGE=Path(__file__).resolve().parents[1]
 REPO=PACKAGE.parents[2]
-BASELINE_BLOB='3beff75066537afc37fa4ab6043560e265481900'
 BASE=['run-start','--run-id','fixture-run','--source','ops','--action','deploy']
 COMPLETE=['run-complete','--run-id','fixture-run','--source','pixel','--action','redeploy_component','--status','ok','--phase-bundle','build=ok=12=15@verify=skipped=0=15','--total-duration-ms','15']
 
@@ -45,7 +44,7 @@ def main():
     native=Path(sys.argv[1]).resolve() if len(sys.argv)>1 else PACKAGE/'target/release/operational-deployment-report'
     assert native.is_file(),'build release reporter first'
     with tempfile.TemporaryDirectory(prefix='operational-reporter-compat-') as temp:
-        root=Path(temp);old=root/'baseline.sh';old.write_bytes(subprocess.check_output(['git','cat-file','blob',BASELINE_BLOB],cwd=REPO));old.chmod(0o755)
+        root=Path(temp)
         fake=root/'spacetime';fake.write_text(FAKE);fake.chmod(0o755)
         denied=root/'not-executable';denied.write_text(FAKE);denied.chmod(0o644)
         launcher=PACKAGE.parent/'scripts/report-deployment.sh'
@@ -59,30 +58,49 @@ def main():
             process=subprocess.run([str(binary),*args],env=configured,capture_output=True,timeout=8)
             calls=[json.loads(row) for row in capture.read_text().splitlines()] if capture.exists() else []
             return process.returncode,process.stdout,process.stderr,calls
-        cases=[([],{}),(['--help'],{}),(['run-start','--help'],{}),(BASE+['--strict'],{}),(COMPLETE+['--strict'],{}),
-            (BASE+['--wait','--spacetime-root',str(root/'auth fixture'),'--database','db-1','--server','https://fixture.invalid'],{}),
-            (BASE+['--wait','--status','running','--event-id','custom:identity'],{}),
-            (BASE+['--wait'],{'REPORTER_FIXTURE_MODE':'retry'}),(BASE+['--wait'],{'REPORTER_FIXTURE_MODE':'lost_ack'}),
-            (COMPLETE+['--wait'],{'REPORTER_FIXTURE_MODE':'fail'}),(COMPLETE+['--strict'],{'REPORTER_FIXTURE_MODE':'retry'}),
-            (BASE+['--wait','--spacetime',str(root/'missing')],{}),(BASE+['--strict','--spacetime',str(root/'missing')],{}),(BASE+['--wait','--spacetime',str(denied)],{}),(BASE+['--strict','--spacetime',str(denied)],{})]
-        for flag in ['--run-id','--source','--action','--status','--release-id','--profile','--target','--total-duration-ms','--event-id','--database','--server','--spacetime','--spacetime-root','--phase-bundle','--unknown']:
-            cases.append((BASE+[flag],{}))
+        # These expectations are public CLI contracts, independent of retired code.
+        for args in (['run-start','--help'], ['run-complete','--help']):
+            code,out,err,calls=execute(native,args)
+            assert code==0 and b'run-start' in out and not err and not calls
+        invalid=[[], ['--help'], BASE+['--unknown'], COMPLETE+['--total-duration-ms','604800001'],
+            COMPLETE+['--phase-bundle','a=bad=0=0'], COMPLETE+['--phase-bundle','@'.join(['a=ok=0=0']*65)]]
+        for flag in ['--run-id','--source','--action','--status','--release-id','--profile','--target','--total-duration-ms','--event-id','--database','--server','--spacetime','--spacetime-root','--phase-bundle']:
+            invalid.append(BASE+[flag])
         for flag in ['--run-id','--source','--action','--release-id','--profile','--target','--database','--event-id']:
-            for value in ['', 'bad value','😀','-unsafe','ok;echo','a"b','a\nb','a'*181]:cases.append((BASE+['--strict',flag,value],{}))
-        for value in ['0','00001','604800000','604800001','9999999999','-1','1.0','NaN','', '0000000000']:
-            cases.append((COMPLETE+['--strict','--total-duration-ms',value],{}))
-        for value in ['-', '', 'a=ok=0=0','a=ok=0=0=','a=ok=0=0==','a=ok=0=0===','a=ok=0=0=x=','a=ok=0=0\ntrailing','a=ok=0=0\n','a=bad=0=0','a=ok=0','a=ok=-1=0','a=ok=0=0@','@a=ok=0=0','a=ok=0=0@@b=ok=0=0','@'.join(['a=ok=0=0']*64),'@'.join(['a=ok=0=0']*65)]:
-            cases.append((COMPLETE+['--strict','--phase-bundle',value],{}))
-        for key in ['OPERATIONAL_LOGGING_RETRY_ATTEMPTS','OPERATIONAL_LOGGING_RETRY_BASE_DELAY_SECONDS']:
-            for value in ['0','1','10','11','30','31','-1','wat','01','08','']:
-                cases.append((BASE+['--strict'],{key:value}))
-        for args,settings in cases:
-            a=execute(old,args,settings);b=execute(native,args,settings)
-            assert (a[0],a[1],a[3])==(b[0],b[1],b[3]),{'args':args,'settings':settings,'old':a,'new':b}
-            # Shell's own octal syntax diagnostic contains source path/line.
-            if settings.get('OPERATIONAL_LOGGING_RETRY_ATTEMPTS')!='08' and settings.get('OPERATIONAL_LOGGING_RETRY_BASE_DELAY_SECONDS')!='08':
-                assert a[2]==b[2],{'args':args,'settings':settings,'stderrOld':a[2],'stderrNew':b[2]}
-        for binary in (old,native):
+            for value in ['', 'bad value','😀','-unsafe','ok;echo','a"b','a\nb','a'*181]:
+                if flag=='--event-id' and not value:continue
+                invalid.append(BASE+['--strict',flag,value])
+        for value in ['-1','1.0','NaN','']:
+            invalid.append(COMPLETE+['--strict','--total-duration-ms',value])
+        for value in ['','a=bad=0=0','a=ok=0','a=ok=-1=0','a=ok=0=0@','@a=ok=0=0','a=ok=0=0@@b=ok=0=0']:
+            invalid.append(COMPLETE+['--strict','--phase-bundle',value])
+        for args in invalid:
+            code,out,err,calls=execute(native,args)
+            assert code==2 and not out and err and not calls,(args,code,out,err,calls)
+        for key,values in [('OPERATIONAL_LOGGING_RETRY_ATTEMPTS',['0','11','-1','wat','08']),('OPERATIONAL_LOGGING_RETRY_BASE_DELAY_SECONDS',['31','-1','wat','08'])]:
+            for value in values:
+                code,out,err,calls=execute(native,BASE+['--strict'],{key:value})
+                assert code==2 and not out and err and not calls,(key,value,code,calls)
+        expected=['call','--no-config','-y','--server','https://maincloud.spacetimedb.com','operational-logging-prod',
+            'operationallog_append_deployment_run','"fixture-run:run:started:0"','"fixture-run"','"ops"','"deploy"','"started"','"running"','"none"','"none"','"none"','0']
+        auth_root=root/'auth fixture'
+        code,out,err,calls=execute(native,BASE+['--wait','--status','running','--event-id','custom:identity',
+            '--spacetime-root',str(auth_root),'--database','db-1','--server','https://fixture.invalid'])
+        routed=['--root-dir',str(auth_root),'call','--no-config','-y','--server','https://fixture.invalid','db-1',
+            'operationallog_append_deployment_run','"custom:identity"','"fixture-run"','"ops"','"deploy"','"started"','"running"','"none"','"none"','"none"','0']
+        assert code==0 and calls==[routed] and out==b'synthetic CLI output\n' and not err,(code,calls,out,err)
+        for mode,strict,attempts,status in [('ok',False,1,0),('retry',False,3,0),('lost_ack',False,2,0),('fail',False,3,0),('retry',True,1,1),('fail',True,1,1)]:
+            code,out,err,calls=execute(native,BASE+(['--strict'] if strict else ['--wait']),{'REPORTER_FIXTURE_MODE':mode})
+            assert code==status and len(calls)==attempts and all(call==expected for call in calls),(mode,strict,code,calls)
+            assert out==(b'synthetic CLI output\n' if mode in ('ok','lost_ack') or mode=='retry' and not strict else b''),(mode,out)
+        code,out,err,calls=execute(native,COMPLETE+['--strict'])
+        assert code==0 and len(calls)==1 and calls[0][6]=='operationallog_append_deployment_completed_run',calls
+        assert calls[0][-2:]==['15','"build=ok=12=15@verify=skipped=0=15"'],calls
+        for program in (root/'missing',denied):
+            for strict in (False,True):
+                code,out,err,calls=execute(native,BASE+['--spacetime',str(program)]+(['--strict'] if strict else ['--wait']))
+                assert code==int(strict) and not calls and not out and err,(program,strict,code,calls)
+        for binary in (native,):
             capture=root/f'detach-{binary.name}';settings={**env,'REPORTER_FIXTURE_CAPTURE':str(capture),'REPORTER_FIXTURE_DELAY':'.7','OPERATIONAL_LOGGING_SPACETIME_BIN':str(fake)}
             started=time.monotonic();p=subprocess.Popen([str(binary),*BASE],env=settings,stdout=subprocess.PIPE,stderr=subprocess.PIPE,start_new_session=True)
             out,err=p.communicate(timeout=2);elapsed=time.monotonic()-started
@@ -98,7 +116,7 @@ def main():
         for strict in (False,True):
             p=subprocess.run([str(launcher),*BASE,*(['--strict'] if strict else [])],env={**env,'PATH':str(fake_bin)+os.pathsep+env['PATH']},capture_output=True,timeout=5)
             assert p.returncode==int(strict) and b'native build unavailable' in p.stderr
-        print(json.dumps({'commandComparisons':len(cases),'signals':'both detach/SIGHUP and interrupted foreground pass','retry':'same arguments and ID after lost receipt, bounded3, strict1, failure isolated','nativeSha256':hashlib.sha256(native.read_bytes()).hexdigest(),'baselineGitBlob':BASELINE_BLOB}))
+        print(json.dumps({'commandContracts':checks,'signals':'detach/SIGHUP and interrupted foreground pass','retry':'same arguments and ID after lost receipt, bounded3, strict1, failure isolated','nativeSha256':hashlib.sha256(native.read_bytes()).hexdigest()}))
         print('PASS: all synthetic CLI processes finished or terminated; owned temporary files removed')
 
 if __name__=='__main__':main()

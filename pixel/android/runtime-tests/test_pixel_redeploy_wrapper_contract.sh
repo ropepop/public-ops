@@ -1232,16 +1232,13 @@ done
 echo "PASS: ${PHONE_SCOPE_CASES} actual phone entrypoint admission cases; default/full/platform complete only Ticket/orchestrator"
 
 # Exercise the actual root-shell dispatch assembly in an ordinary owned shell.
-# The frozen caller demonstrates the old extra effect; the current caller must
-# deliver the entire hostile-looking run ID as one literal Android argument.
-git -C "${WORKSPACE_ROOT}" show 2e7e783:orchestrator/scripts/android/deploy_orchestrator_apk.sh > "${TMP_ROOT}/dispatch-former.sh"
-python3 - "${TMP_ROOT}/dispatch-former.sh" "${REPO_ROOT}/tools/deploy_orchestrator_apk.sh" "${TMP_ROOT}" <<'PY_DISPATCH'
+# The current caller delivers the entire hostile-looking run ID as one literal Android argument.
+python3 - "${REPO_ROOT}/tools/deploy_orchestrator_apk.sh" "${TMP_ROOT}" <<'PY_DISPATCH'
 import pathlib, sys
-for label, source in (("former", sys.argv[1]), ("current", sys.argv[2])):
-    lines = pathlib.Path(source).read_text().splitlines(keepends=True)
-    start = lines.index("dispatch_orchestrator_action() {\n")
-    end = next(i for i in range(start + 1, len(lines)) if lines[i] == "}\n")
-    pathlib.Path(sys.argv[3], f"dispatch-{label}-function.sh").write_text("".join(lines[start:end+1]))
+lines = pathlib.Path(sys.argv[1]).read_text().splitlines(keepends=True)
+start = lines.index("dispatch_orchestrator_action() {\n")
+end = next(i for i in range(start + 1, len(lines)) if lines[i] == "}\n")
+pathlib.Path(sys.argv[2], "dispatch-current-function.sh").write_text("".join(lines[start:end+1]))
 PY_DISPATCH
 cat > "${BIN_DIR}/am" <<'EOF_AM'
 #!/usr/bin/env bash
@@ -1253,7 +1250,7 @@ PY_AM
 printf 'Starting service: owned witness\n'
 EOF_AM
 chmod +x "${BIN_DIR}/am"
-for label in former current; do
+for label in current; do
   owned="${TMP_ROOT}/dispatch-${label}"
   mkdir -p "${owned}"
   id="scope; printf owned > '${owned}/extra-effect'; # quote' dollar\$(printf ignored)"
@@ -1270,9 +1267,6 @@ ACTION=health COMPONENT= ENABLE_TICKET_SERVICE=0 DRY_RUN=0
 SUPERVISOR=lv.jolkins.pixelorchestrator/.app.SupervisorService
 dispatch_orchestrator_action
 ' -- "${WORKSPACE_ROOT}/tools/transport.sh" "${TMP_ROOT}/dispatch-${label}-function.sh" >"${owned}/command.log" 2>&1
-  if [[ "${label}" == former ]]; then
-    [[ "$(cat "${owned}/extra-effect")" == owned ]] || { echo "FAIL: frozen run-ID dispatch did not reproduce the extra owned effect" >&2; exit 1; }
-  else
     [[ ! -e "${owned}/extra-effect" ]] || { echo "FAIL: current run-ID dispatch still executed an extra command" >&2; exit 1; }
     python3 - "${owned}/argv.json" "${id}" <<'PY_LITERAL_ID'
 import json, sys
@@ -1282,9 +1276,8 @@ index = args.index("pixel_run_id")
 assert args[index + 1] == sys.argv[2], args
 assert index + 2 == len(args), args
 PY_LITERAL_ID
-  fi
 done
-echo "PASS: frozen run-ID extra effect reproduced; current Android dispatch preserves the literal argument"
+echo "PASS: current Android dispatch preserves the literal run-ID argument without extra effects"
 
 # DNS is retired on the target Pixel. The remaining fixture below documents the
 # legacy DNS redeploy path but is intentionally not executed by the active suite.

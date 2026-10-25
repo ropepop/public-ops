@@ -35,6 +35,6 @@ spacetime-build:
 sdk: spacetime-build
 	$(SPACETIME) --config-path /dev/null generate --js-path spacetimedb/dist/bundle.js --lang typescript --out-dir server/src/module_bindings --no-config --yes
 
-# Explicit migration/scan proof retains its immutable pre-change Rust baseline.
+# Current-module republication, history backfill and scan-counter proof.
 history-test: server-build spacetime-build
-	cd server && env -u MAKEFLAGS -u MFLAGS -u CARGO_MAKEFLAGS node --import tsx test/history-integration.ts
+	cd server && env -u MAKEFLAGS -u MFLAGS node --import tsx test/history-integration.ts

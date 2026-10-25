@@ -485,7 +485,7 @@ host compiler provisioning. Existing process-retention and privileged-installati
 assertions are unchanged. The host-mirror convenience check also stops invoking
 a deleted Cargo manifest. Current Kontrole database publication, product security
 and cancellation checks use Go and TypeScript, retaining all 83 original Python
-assertions; historical Rust comparisons remain optional.
+assertions. Historical Rust comparison results remain archived evidence; ordinary checks execute current owners.
 
 | October 15 operation | Mac seconds | Cursor seconds | Scope/result |
 | --- | ---: | ---: | --- |
@@ -2578,7 +2578,7 @@ the later bounded processing result is recorded with the current Kontrole releas
 above. No synthetic production report, vote, comment or fresh enrollment ran.
 Only after acceptance were 63 superseded Rust source/assets (20,002 lines)
 retired; five prompt/schema counterparts remain byte-identical in Go. The
-optional historical assertions recover immutable source from Git.
+historical sources remain archived evidence; ordinary checks execute current owners.
 
 The first 79.478913-second deployment was rejected before Compose activation
 because the validator misread Compose's escaped dollar signs; it automatically

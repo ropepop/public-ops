@@ -35,21 +35,21 @@ vet:
 	go vet -mod=readonly -p=1 ./...
 
 http-probe:
-	python3 rust/tests/build_probes.py http
+	python3 tests/build_probes.py http
 bot-probe:
-	python3 rust/tests/build_probes.py bot
+	python3 tests/build_probes.py bot
 runtime-probe:
-	python3 rust/tests/build_probes.py runtime
+	python3 tests/build_probes.py runtime
 runtime-http-test: http-probe
-	python3 rust/tests/http_compat.py --probe "$(CURDIR)/bin/train-http-probe"
+	python3 tests/http_compat.py --probe "$(CURDIR)/bin/train-http-probe"
 runtime-owner-test: build runtime-probe spacetime-build
-	python3 rust/tests/runtime_journey.py --program "$(CURDIR)/bin/train-bot-fixture" --scraper "$(CURDIR)/bin/train-scrape" --publisher "$(CURDIR)/bin/train-bundle" --bundle "$(MODULE_BUNDLE)"
-	python3 rust/tests/notification_journey.py --program "$(CURDIR)/bin/train-bot-fixture" --scraper "$(CURDIR)/bin/train-scrape" --publisher "$(CURDIR)/bin/train-bundle" --bundle "$(MODULE_BUNDLE)"
+	python3 tests/runtime_journey.py --program "$(CURDIR)/bin/train-bot-fixture" --scraper "$(CURDIR)/bin/train-scrape" --publisher "$(CURDIR)/bin/train-bundle" --bundle "$(MODULE_BUNDLE)"
+	python3 tests/notification_journey.py --program "$(CURDIR)/bin/train-bot-fixture" --scraper "$(CURDIR)/bin/train-scrape" --publisher "$(CURDIR)/bin/train-bundle" --bundle "$(MODULE_BUNDLE)"
 runtime-test: runtime-http-test runtime-owner-test
 operator-test: build spacetime-build
-	python3 rust/tests/operator_journey.py --program "$(CURDIR)/bin/train-bot" --bundle "$(MODULE_BUNDLE)"
+	python3 tests/operator_journey.py --program "$(CURDIR)/bin/train-bot" --bundle "$(MODULE_BUNDLE)"
 bot-test: bot-probe
-	python3 rust/tests/bot_http_journeys.py --probe "$(CURDIR)/bin/train-bot-probe"
+	python3 tests/bot_http_journeys.py --probe "$(CURDIR)/bin/train-bot-probe"
 check: test vet web-static-test runtime-test operator-test bot-test
 
 spacetime-install:

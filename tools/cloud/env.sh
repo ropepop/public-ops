@@ -74,7 +74,7 @@ CLOUD_WORKSPACE_TOOLS="$(cd "$CLOUD_ENV_DIR/../.." && pwd)/.artifacts/ops-cloud"
 CLOUD_CREDENTIALS_DIR="$(cd "$CLOUD_ENV_DIR" && pwd)/credentials"
 if [[ "$(ops_native uname -s)" == Linux ]]; then
   CLOUD_PYTHON_ENV="$HOME/.local/share/ops-cloud/python-$CLOUD_PYTHON_VERSION"
-  export PATH="$CLOUD_PYTHON_ENV/bin:$HOME/.local/share/ops-cloud/node/bin:$HOME/.local/share/ops-cloud/go/bin:$HOME/.local/share/ops-cloud/binaryen/bin:$HOME/.local/share/ops-cloud/tailscale:$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
+  export PATH="$CLOUD_PYTHON_ENV/bin:$HOME/.local/share/ops-cloud/node/bin:$HOME/.local/share/ops-cloud/go/bin:$HOME/.local/share/ops-cloud/binaryen/bin:$HOME/.local/share/ops-cloud/tailscale:$HOME/.local/bin:$PATH"
   # Workspace installs supplement prepared tools; a read-only cache is still useful.
   if [[ -x "$CLOUD_WORKSPACE_TOOLS/python-$CLOUD_PYTHON_VERSION/bin/python3" ]] &&
      [[ "$(cloud_public_tool "$CLOUD_WORKSPACE_TOOLS/python-$CLOUD_PYTHON_VERSION/bin/python3" --version 2>/dev/null)" == "Python $CLOUD_PYTHON_VERSION" ]]; then
@@ -115,10 +115,9 @@ if [[ "$(ops_native uname -s)" == Linux ]]; then
     export PLAYWRIGHT_BROWSERS_PATH="${PLAYWRIGHT_BROWSERS_PATH:-$(cd "$CLOUD_ENV_DIR/../.." && pwd)/.artifacts/playwright}"
   fi
 else
-  export PATH="$CLOUD_PYTHON_ENV/bin:$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
+  export PATH="$CLOUD_PYTHON_ENV/bin:$HOME/.local/bin:$PATH"
 fi
 export OPS_BROWSER_PYTHON="$CLOUD_PYTHON_ENV/bin/python3"
-export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-1}"
 
 # This access prerequisite must work without profile provisioning or private inputs.
 # Its optional private argument is a same-description copy of a held deployment

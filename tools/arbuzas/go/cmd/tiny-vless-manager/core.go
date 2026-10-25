@@ -285,7 +285,9 @@ func restore(path string, s snapshot) {
 		info, err := os.Lstat(path)
 		checked(err)
 		require(!info.IsDir(), "rollback_path_not_file")
-		checked(syscall.Unlink(path))
+		if s.Kind != "file" {
+			checked(syscall.Unlink(path))
+		}
 	}
 	switch s.Kind {
 	case "missing":
