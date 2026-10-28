@@ -89,7 +89,38 @@ automatically replayed. Keep its state, inspect it, and use cleanup for known
 identities; an unidentified creation or failed cleanup remains explicitly
 unverified. Never substitute a real account's capability to finish a fixture.
 
-The fixture's local tests cover all phases against a populated loopback database.
-Record the actual release and separate browser approval/render/reply/cleanup
-evidence for each authorized live run; a historical fixture pass is not current
-acceptance.
+The scoped checks cover the underlying HTTP/database journeys. Record the actual
+release and separate browser approval/render/reply/cleanup evidence for each
+authorized live run; a historical fixture pass is not current acceptance.
+
+## Explicit temporary map acceptance
+
+Only use these phases when temporary public map fixtures are authorized. Use a
+separate private state file; ordinary `seed`, `verify`, `privacy`, `contact`,
+`reply` and `cleanup` refuse map state, and the location-free guard stays intact.
+
+```sh
+node test/live-verification.mjs map-seed https://CURRENT-ORIGIN /tmp/tuvuma-map-RUN/state.json RELEASE-ID
+node test/live-verification.mjs map-verify /tmp/tuvuma-map-RUN/state.json
+node test/live-verification.mjs map-cleanup /tmp/tuvuma-map-RUN/state.json
+```
+
+Map seed creates two adult guests with blank nicknames, undisclosed ages and
+clearly labelled **TEMPORARY MAP TEST** biographies containing the run ID. It uses
+only the invented rounded points `56.95, 24.11` and `56.96, 24.12`, uploads no
+images, and never contacts an existing person. Each operation verifies the
+recorded identity, absence of account/admin privileges, biography and intended
+point. A location intent is saved before publication; an interrupted request
+can be inspected without replaying it or accepting an unexpected point.
+
+Map verify checks mutual discovery without profile setup, exchanges text only
+between those two guests, verifies duplicate-send protection and unread/read
+state. These are deployed API and saved-state checks; browser navigation and
+rendering must still be recorded separately. Map cleanup uses the existing
+owner deletion path, verifies ended sessions and the first removed pin and
+conversation through the surviving peer. Both deleted IDs are also checked
+directly in the disposable database during local integration acceptance.
+
+Remove the now-dead private state directory after preserving its sanitized check
+summary. A failure leaves the state for inspection; do not substitute an existing
+person's account or change the recorded locations to complete cleanup.

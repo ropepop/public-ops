@@ -76,16 +76,16 @@ async function ready(){for(let n=0;n<100;n++){try{if((await fetch(base+'/healthz
 async function restart(){await stop(server);server=launch();await ready();}
 const json=async(path:string,cookie='',data?:unknown)=>{const r=await fetch(base+path,{method:data===undefined?'GET':'POST',headers:{Cookie:cookie,Origin:base,'Content-Type':'application/json'},body:data===undefined?undefined:JSON.stringify(data)});return{r,v:await r.json()};};
 const sessionCookie=(r:Response)=>r.headers.getSetCookie().find(x=>x.startsWith('tuvuma_session='))!.split(';')[0];
-async function login(cookie='',badState=false){
+async function login(cookie='',badState=false,providerError=''){
   const start=await fetch(base+'/auth/login',{headers:{Cookie:cookie},redirect:'manual'});assert.equal(start.status,302);
   let authCookie=start.headers.getSetCookie().find(x=>x.startsWith('tuvuma_auth='))!.split(';')[0];
   // Node's independent AES-GCM implementation checks both directions of the retained cookie format.
   const sealed=Buffer.from(authCookie.split('=')[1],'base64url'),key=createHash('sha256').update(cookieSecret).digest();
   const decipher=createDecipheriv('aes-256-gcm',key,sealed.subarray(0,12));decipher.setAuthTag(sealed.subarray(12,28));const saved=Buffer.concat([decipher.update(sealed.subarray(28)),decipher.final()]);
   const iv=randomBytes(12),cipher=createCipheriv('aes-256-gcm',key,iv),encrypted=Buffer.concat([cipher.update(saved),cipher.final()]);authCookie='tuvuma_auth='+Buffer.concat([iv,cipher.getAuthTag(),encrypted]).toString('base64url');
-  const auth=await fetch(start.headers.get('location')!,{redirect:'manual'});const callback=new URL(auth.headers.get('location')!);if(badState)callback.searchParams.set('state','tampered');
+  const auth=await fetch(start.headers.get('location')!,{redirect:'manual'});const callback=new URL(auth.headers.get('location')!);if(badState)callback.searchParams.set('state','tampered');if(providerError){callback.searchParams.delete('code');callback.searchParams.set('error',providerError);}
   if(slowAuth)await restart();
-  return fetch(callback,{headers:{Cookie:authCookie},redirect:'manual'});
+  return fetch(callback,{headers:{Cookie:[cookie,authCookie].filter(Boolean).join('; ')},redirect:'manual'});
 }
 try{
   keys=await generateKeyPair('RS256');jwk=await exportJWK(keys.publicKey);jwk.kid=randomUUID();
@@ -103,16 +103,24 @@ try{
     assert.equal(denied.r.status,400,'Adult entry requires the literal boolean true');assert.equal(denied.v.error,'adults_only');
     assert(!denied.r.headers.getSetCookie().length,'Rejected attestation must not create a guest session');
   }
+  const profileCount=()=>cli(['sql',name,'SELECT COUNT(*) AS count FROM profile']).toString();
+  const beforeLogin=profileCount(),unlinked=await login();assert.equal(unlinked.status,302);assert.equal(unlinked.headers.get('location'),'/?signin=adult-required');assert.equal(profileCount(),beforeLogin,'Direct sign-in must not create an adult guest');
+  assert(!unlinked.headers.getSetCookie().some(value=>value.startsWith('tuvuma_session=')));
   const guest=await json('/api/session','',{adult:true,language:'lv'});current=sessionCookie(guest.r);const originalId=guest.v.profile.id;
-  await json('/api/action',current,{type:'profile',name:'Account test',age:32,bio:'Preserve me',interests:[],language:'lv'});
+  await json('/api/action',current,{type:'profile',name:'Account test',age:32,ageDisclosed:true,bio:'Preserve me',interests:[],language:'lv'});
   await json('/api/action',current,{type:'location',lat:56.961234,lng:24.123456,source:'city'});
   const oldGuest=await connect(current.split('=')[1]);
-  const rejected=await login(current,true);assert.equal(rejected.status,400,'State mismatch is rejected');
-  for(const fault of ['signature','nonce','issuer','audience','audience-extra','expiry']){tokenFault=fault;const denied=await login(current);assert.equal(denied.status,400,`Invalid ${fault} must fail before account claim`);assert(!denied.headers.getSetCookie().some(v=>v.startsWith('tuvuma_session=')));}tokenFault='';
-  for(const fault of ['nbf-negative','nbf-overflow','issuer-array-other']){tokenFault=fault;const denied=await login(current);assert.equal(denied.status,400,`Invalid ${fault} denied before claim`);assert(!denied.headers.getSetCookie().some(v=>v.startsWith('tuvuma_session=')));}
+  const failedReturn=(response:Response,status='failed')=>{assert.equal(response.status,302);assert.equal(response.headers.get('location'),'/?signin='+status);assert(!response.headers.getSetCookie().some(value=>value.startsWith('tuvuma_session=')),'A failed sign-in never replaces or clears the guest cookie');assert(response.headers.getSetCookie().some(value=>value.startsWith('tuvuma_auth=;')&&value.includes('Max-Age=0')),'Temporary auth cookie is cleared');};
+  const rejected=await login(current,true);failedReturn(rejected);
+  failedReturn(await login(current,false,'access_denied'),'cancelled');
+  failedReturn(await login(current,true,'access_denied'));
+  failedReturn(await login(current,false,'server_error'));
+  const retainedGuest=(await json('/api/session',current)).v.profile;assert.equal(retainedGuest.id,originalId);assert.equal(retainedGuest.bio,'Preserve me','Cancelled/invalid callbacks preserve guest data');
+  for(const fault of ['signature','nonce','issuer','audience','audience-extra','expiry']){tokenFault=fault;const denied=await login(current);failedReturn(denied);assert(!denied.headers.getSetCookie().some(v=>v.startsWith('tuvuma_session=')));}tokenFault='';
+  for(const fault of ['nbf-negative','nbf-overflow','issuer-array-other']){tokenFault=fault;const denied=await login(current);failedReturn(denied);assert(!denied.headers.getSetCookie().some(v=>v.startsWith('tuvuma_session=')));}
   tokenFault='nbf-rounded';const rounded=await login(current);assert.equal(rounded.status,302,'Finite nonnegative nbf rounds as the current signed-claim owner does');current=sessionCookie(rounded);
   tokenFault='audience-array';const arrayAudience=await login(current);assert.equal(arrayAudience.status,302,'The configured audience may use the JWT singleton-array form');current=sessionCookie(arrayAudience);
-  tokenFault='issuer-array';const arrayIssuer=await login(current);assert.equal(arrayIssuer.status,400,'Issuer must be a URL string and be rejected before account claim');assert(!arrayIssuer.headers.getSetCookie().some(v=>v.startsWith('tuvuma_session=')));tokenFault='';
+  tokenFault='issuer-array';const arrayIssuer=await login(current);failedReturn(arrayIssuer);assert(!arrayIssuer.headers.getSetCookie().some(v=>v.startsWith('tuvuma_session=')));tokenFault='';
   // Each provider step fits its own deadline; request receipt must not impose
   // a shorter overall deadline on a valid callback after its body is complete.
   slowAuth=true;const result=await login(current);slowAuth=false;assert.equal(result.status,302,await result.text());assert(pkceVerified);current=sessionCookie(result);
@@ -145,7 +153,7 @@ try{
   assert.equal((await json('/api/action',current,{type:'appeal',caseId:restrictionCase.id,decisionId:restrictionCase.decisions[0].id,text:'Synthetic linked appeal'})).r.status,200);
   await json('/api/action',current,{type:'deleteAccount'});current='';
   assert.equal((await json('/api/action',reviewCookie,{type:'deleteAccount'})).r.status,200);
-  assert.equal((await login()).status,400,'Deleted account cannot recover deleted profile without new adult entry');
+  failedReturn(await login(),'adult-required');
   const outageGuest=await json('/api/session','',{adult:true,language:'lv'});current=sessionCookie(outageGuest.r);
   const stream=new WebSocket(base.replace('http','ws')+'/api/events',{headers:{Cookie:current,Origin:base}});
   await new Promise<void>((yes,no)=>{stream.on('open',yes);stream.on('error',no);});

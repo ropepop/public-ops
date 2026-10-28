@@ -5,7 +5,31 @@ guest sessions and optional linked recovery. The account owner is the sole
 moderator. Age is self-attested; this is not identity verification or broader
 launch certification. No real name is requested.
 
+## Entry and optional profile
+
+One explicit adult-and-community-rules confirmation opens the map. Nickname,
+exact age, profile details, photos and account linking are optional. Map, Chats
+and Profile are the main controls; More contains Places, Gatherings and Settings.
+Text chat does not require private-photo consent. Photo and exact-location
+sharing retain their separate controls and permissions.
+
+New guests have an empty nickname and numeric age `0`, meaning undisclosed.
+`profile` requests accept only integer `0` or `18–99`. Changing a stored
+undisclosed age to a supplied age requires literal `ageDisclosed: true` in that
+request, so an older page cannot silently save its default age. Clearing age
+sends `0`. Existing saved ages remain unchanged. No new schema is needed.
+
+Returning sign-in goes directly to `/auth/login` without creating a guest.
+Cancelled, failed and unlinked-account navigation returns to the app with a
+translated status. Failures before account linking commits preserve the guest;
+an interrupted completed link is recovered by signing in with the same account.
+
 ## Discovery
+
+An adult guest with a saved approximate location is discoverable without a
+nickname or supplied age. Unnamed profiles use the translated Guest label.
+No location is fabricated. The default full age range includes undisclosed
+ages; narrowing either age bound excludes them. Age `0` is never displayed.
 
 Public optional multi-choice labels live in a private companion row, projected
 with the public profile. Gender choices are man, woman, non-binary and

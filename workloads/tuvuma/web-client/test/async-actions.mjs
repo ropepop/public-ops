@@ -23,6 +23,21 @@ function setup() {
   return { context, calls, input, form, s, converted, uploaded, sent, change() { context.locationSequence++; s.selected = 'recipient-B'; } };
 }
 const cases = {
+  async 'optional profile fields stay empty without inventing a name or age'() {
+    const x = setup(); x.s.pane = 'edit'; x.s.snap.me.age = 0;
+    x.form.values = { name: '', age: '', bio: '', interests: '' };
+    const pending = x.context.saveProfile({ target: x.form, preventDefault() {} });
+    const payload = x.calls.messages[0][1];
+    assert.equal(payload.name, ''); assert.equal(payload.age, 0); assert.equal(payload.ageDisclosed, undefined);
+    x.sent.resolve(true); await pending;
+  },
+  async 'supplying an optional age explicitly confirms its disclosure'() {
+    const x = setup(); x.s.pane = 'edit'; x.s.snap.me.age = 0;
+    x.form.values = { name: '', age: '18', bio: '', interests: '' };
+    const pending = x.context.saveProfile({ target: x.form, preventDefault() {} });
+    assert.equal(x.calls.messages[0][1].age, 18); assert.equal(x.calls.messages[0][1].ageDisclosed, true);
+    x.sent.resolve(true); await pending;
+  },
   async 'leaving a report form preserves the newer pane after save'() {
     const x = setup(); x.s.pane = 'report';
     const submit = x.context.reportPane()[0];

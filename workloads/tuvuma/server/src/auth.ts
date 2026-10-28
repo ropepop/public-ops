@@ -53,7 +53,9 @@ export async function callback(app:App,request:IncomingMessage,url:URL,signal:Ab
   if(!app.config.clientId)throw Error('authentication_not_configured');
   const saved=unseal(app.config.secret,cookie(request,'tuvuma_auth')),state=Buffer.from(param(url,'state')),expected=Buffer.from(field(saved,'state'));
   const expires=unsignedField(saved,'expires'),code=param(url,'code');
-  if(expires===undefined||expires<BigInt(Date.now())||state.length!==expected.length||!timingSafeEqual(state,expected)||!code)throw Error('invalid_login');
+  if(expires===undefined||expires<BigInt(Date.now())||state.length!==expected.length||!timingSafeEqual(state,expected))throw Error('invalid_login');
+  if(param(url,'error')==='access_denied')throw Error('authentication_cancelled');
+  if(param(url,'error')||!code)throw Error('invalid_login');
   const data=await discovery(app,signal),form=new URLSearchParams({grant_type:'authorization_code',client_id:app.config.clientId,code,
     redirect_uri:app.origin(request)+'/auth/callback',code_verifier:field(saved,'verifier')});
   if(process.env.OIDC_CLIENT_SECRET)form.set('client_secret',process.env.OIDC_CLIENT_SECRET);

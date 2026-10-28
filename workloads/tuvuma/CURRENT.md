@@ -13,8 +13,11 @@ public origin and provider cap before reporting current availability.
   NIC.lv retains registration; Cloudflare Free owns authoritative DNS and
   traffic protection. HTTPS, the path/query-preserving `www` redirect and
   DNSSEC validation passed. Public NIC WHOIS hides both natural-person contacts.
-- Active application release: `tuvuma-auto-location-20261021`, clean source
-  `288b3c0d0a1ec94e3c76a15c3f20ab1b645cab28`. The
+- Application package verified October 28: `20261022T005603Z`, release source
+  SHA256 `3a06e612836a53640598976fc406f839245562bef28e0dc2b45ff0dc3333df5e`
+  (not a Git commit). Its server and web-index hashes still match those below.
+  The entry/location behavior was released as `tuvuma-auto-location-20261021`
+  from clean source `288b3c0d0a1ec94e3c76a15c3f20ab1b645cab28`. The
   [public-preview contract](PUBLIC_PREVIEW.md) defines inclusive individual adult
   profiles, optional public labels, discovery-only filters, selected report
   evidence, reasoned decisions, one appeal per original decision and restricted
@@ -66,6 +69,11 @@ public origin and provider cap before reporting current availability.
 
 ## Product constraints and remaining proof
 
+The [October 28 candidate report](QA_2026-10-28.md) records the locally checked
+entry simplification, optional age/nickname and direct sign-in recovery. It has
+not been published or deployed. Browser access and fresh provider-limit proof
+remain release gates; do not describe the candidate as the running behavior.
+
 The interface is dark-only, map-first and complete in Latvian, English and
 Russian; [design reference](design/README.md) owns the visual requirements.
 Public coordinates are rounded to 0.01 degrees. No fabricated own pin or public
@@ -98,10 +106,10 @@ do not close the public-origin guest upload gap. Keep these boundaries explicit.
 
 ## Operations
 
-The fresh private server mirror was audited clean after the Ticket handoff.
-The canonical local mirror retains a pre-existing edited ignored tunnel token
-and older release metadata; do not push that token or bypass the guarded pull.
-The report records this known local drift separately from the running release.
+The canonical local mirror audit was clean in the October 28 read-only preflight.
+The older October 21 report records drift that was present then; it is not the
+current audit result. Recheck the mirror before any deployment and preserve the
+private tunnel token and unrelated configuration.
 
 Follow [README](README.md) for setup, checks, database safeguards and deployment,
 and [service guidance](AGENTS.md) for privacy and product requirements.

@@ -15,7 +15,7 @@ function setup(authenticated = false, locationSet = false) {
   const calls = { requests: [], actions: [], views: [], redirects: [], timers: [], queries:0, permissionState:"prompt", refreshes:0, now:0 };
   const s = { authenticated: false, connected: true, busy: false, locating: false, pane: '', selected: '', snap: { me: null }, error: '' };
   const context = vm.createContext({ s, empty: { me: null }, locationSequence: 0, entryLocation: undefined,lastVisibleRefresh:0,refreshingLocation:false, document:{hidden:false},socket:{readyState:1},WebSocket:{OPEN:1},lastSelection:0,Date:{now:()=>calls.now},setTimeout:(callback,ms)=>{calls.timers.push({callback,ms});return calls.timers.length;},clearTimeout(){},own: () => s.snap.me, t: key => key,
-    api: async (_path, body) => body ? {} : ({ authenticated, profile }), refresh: async () => { calls.refreshes++;if(s.authenticated&&!s.snap.me)s.snap.me={id:'synthetic-new',locationSet:false}; }, open: pane => { context.cancelLocation();s.pane=pane; }, connectEvents() {}, syncFocus() {}, setLanguage() {}, error: e => { throw e; },
+    api: async (_path, body) => body ? {} : ({ authenticated, profile }), refresh: async () => { calls.refreshes++;if(s.authenticated&&!s.snap.me)s.snap.me={id:'synthetic-new',locationSet:false}; }, open: pane => { context.cancelLocation();s.pane=pane; }, connectEvents() {}, syncFocus() {}, signInReturn() {}, setLanguage() {}, error: e => { throw e; },
     location: {assign: url => calls.redirects.push(url)}, navigator: { permissions:{query:()=>{calls.queries++;return calls.permissionWait||Promise.resolve({state:calls.permissionState});}},geolocation: { getCurrentPosition: (resolve, reject, options) => calls.requests.push({ resolve, reject, options }) } },
     map: { setView: point => calls.views.push(Array.from(point)) }, action: async (...args) => { calls.actions.push(args); return true; }, close() {}, crypto: { randomUUID: () => 'nonce' } });
   vm.runInContext(code+periodic, context);
@@ -32,15 +32,14 @@ guest.calls.requests[0].resolve(position); await tick();
 assert.deepEqual(guest.calls.views, [[56.95, 24.11]]);
 assert.equal(guest.calls.actions.length, 0, 'before entry, location is not published');
 await guest.context.enter(entryEvent); await tick();
+assert.equal(guest.s.pane, '', 'adult entry opens the map without a profile-setup detour');
 assert.equal(guest.calls.requests.length,1,'adult entry reuses the acquired point without asking again');
 assert.equal(guest.calls.actions.length,1,'adult entry publishes the already acquired location');
 assert.equal(guest.calls.actions[0][1].lat,56.95);assert.equal(guest.calls.actions[0][1].lng,24.11);
-const signin=setup();await signin.context.boot();signin.s.authEnabled=true;signin.calls.requests[0].resolve(position);await tick();await signin.context.enter({preventDefault(){},submitter:{getAttribute:()=> 'signin'}});assert.equal(signin.calls.actions.length,1,'sign-in publishes the adult guest point before full navigation');assert.deepEqual(signin.calls.redirects,['/auth/login']);
-const signinTimeout=setup();await signinTimeout.context.boot();signinTimeout.s.authEnabled=true;const redirecting=signinTimeout.context.enter({preventDefault(){},submitter:{getAttribute:()=> 'signin'}});await tick();assert.equal(signinTimeout.calls.timers[0].ms,15000);signinTimeout.calls.timers[0].callback();await redirecting;assert.deepEqual(signinTimeout.calls.redirects,['/auth/login'],'unanswered location cannot indefinitely block sign-in');assert.equal(signinTimeout.calls.actions.length,0);
 const retry=setup();await retry.context.boot();await retry.context.boot();assert.equal(retry.calls.requests.length,1,'boot retry preserves the existing native request');retry.calls.requests[0].resolve(position);await tick();await retry.context.enter(entryEvent);await tick();assert.equal(retry.calls.actions.length,1);
 const inFlight=setup();await inFlight.context.boot();await inFlight.context.enter(entryEvent);
 assert.equal(inFlight.calls.actions.length,0);inFlight.calls.requests[0].resolve(position);await tick();
-assert.equal(inFlight.calls.requests.length,1);assert.equal(inFlight.calls.actions.length,1,'in-flight pre-entry position publishes after adult entry opens edit');
+assert.equal(inFlight.calls.requests.length,1);assert.equal(inFlight.calls.actions.length,1,'in-flight pre-entry position publishes after adult entry opens the map');
 const changed=setup();await changed.context.boot();await changed.context.enter(entryEvent);changed.s.snap.me={id:'different-account',locationSet:false};changed.calls.requests[0].resolve(position);await tick();assert.equal(changed.calls.actions.length,0,'a different account cannot inherit the pending location');
 const saved=setup(true,true);await saved.context.boot();assert.equal(saved.calls.requests.length,0,'a located session reload uses its saved location without a new permission request');
 for (const [code, expected] of [[1, 'locationDenied'], [2, 'locationUnavailable'], [3, 'locationTimeout']]) {

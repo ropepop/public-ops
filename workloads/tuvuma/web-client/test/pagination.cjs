@@ -9,15 +9,16 @@ const source = fs.readFileSync(process.argv[2] || new URL('../src/app.ts', pathT
 const i18n = { exports: {} };
 vm.runInNewContext(ts.transpileModule(fs.readFileSync(new URL('../src/i18n.ts', pathToFileURL(`${__dirname}/`)), 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText, { exports: i18n.exports });
 const mounts = new Map();
+const mapMarkers = [];
 const html = (parts, ...values) => { const template = target => mounts.set(target, template); return Object.assign(template, { parts, values }); };
 const render = value => Array.isArray(value) ? value.map(render).join('') : value?.parts ? value.parts.map((part, i) => part + (i < value.values.length && !/@\w+="$/.test(part) ? render(value.values[i]) : '')).join('') : typeof value === 'function' ? render(value()) : String(value ?? '');
 const chain = new Proxy({}, { get: (_object, key) => key === 'getBounds' ? () => ({ getWest: () => 23, getEast: () => 25, getSouth: () => 56, getNorth: () => 58 }) : () => chain });
 const localModules = new Map();
 const context = vm.createContext({
   console, URLSearchParams, Map, Set, Date, Intl, Promise, Math, Array, Number, String, JSON,
-  exports: {}, require: id => id === '@arrow-js/core' ? { html, reactive: value => value } : id === 'leaflet' ? { map: () => chain, tileLayer: () => chain, layerGroup: () => chain, marker: () => chain, circleMarker: () => chain } : id === './i18n' ? i18n.exports : localModules.get(id) || {},
+  exports: {}, require: id => id === '@arrow-js/core' ? { html, reactive: value => value } : id === 'leaflet' ? { map: () => chain, tileLayer: () => chain, layerGroup: () => chain, marker: (_point, options) => { mapMarkers.push(options); return chain; }, divIcon: () => ({}), circleMarker: () => chain } : id === './i18n' ? i18n.exports : localModules.get(id) || {},
   localStorage: { getItem: () => 'lv', setItem: () => {} },
-  document: { hidden: false, documentElement: { dataset: {} }, querySelector: selector => selector, getElementById: () => null, addEventListener: () => {} },
+  document: { hidden: false, documentElement: { dataset: {} }, querySelector: selector => selector, getElementById: () => null, addEventListener: () => {}, createElement: () => ({ append() {} }) },
   window: { addEventListener: () => {} }, queueMicrotask: () => {}, setTimeout: () => 1, clearTimeout: () => {}, setInterval: () => 1,
   location: { protocol: 'http:', host: 'localhost' }, navigator: {}, WebSocket: class { static OPEN = 1 },
   fetch: async () => ({ status: 200, ok: true, json: async () => ({ authenticated: false, authEnabled: false }) }),
@@ -65,6 +66,38 @@ setImmediate(async () => {
       vm.runInContext(`error(new Error('${code}'), ${isPrivate})`, context);
       assert(render(mounts.get('#notices')).includes(i18n.exports.translate(key, 'ru')), `Failure ${code} must explain the applicable upload limit`);
     }
+    for (const [status, key] of [['cancelled', 'signInCancelled'], ['failed', 'signInFailed'], ['adult-required', 'signInAdultRequired']]) {
+      let replaced;
+      context.location = { ...context.location, search: `?keep=1&signin=${status}`, pathname: '/', hash: '#nearby' };
+      context.window.history = { replaceState: (_state, _title, url) => { replaced = url; } };
+      vm.runInContext('signInReturn()', context);
+      assert.equal(replaced, '/?keep=1#nearby', 'Only the handled sign-in status leaves the address');
+      for (const language of ['lv', 'en', 'ru']) {
+        vm.runInContext(`setLanguage('${language}', false)`, context);
+        assert(render(mounts.get('#notices')).includes(i18n.exports.translate(key, language)), 'Sign-in returns remain translated in the visible notices');
+      }
+    }
+    context.location.search = '?signin=untrusted';
+    vm.runInContext("s.error = ''; signInReturn()", context);
+    assert.equal(vm.runInContext('s.error', context), '', 'An unknown sign-in status is never reflected as a message');
+    vm.runInContext('s.authenticated = false; s.authEnabled = true', context);
+    const gate = render(mounts.get('#gate'));
+    assert.equal(Array.from(gate.matchAll(/<input[^>]+type="checkbox"/g)).length, 1, 'Entry has one combined adult/rules confirmation');
+    assert(gate.indexOf('href="/auth/login"') > gate.indexOf('</form>'), 'Returning sign-in bypasses the guest entry form');
+    const navigation = render(mounts.get('#navigation'));
+    assert.equal(Array.from(navigation.matchAll(/<button\b/g)).length, 4, 'Main navigation exposes map, chats, profile and More');
+    vm.runInContext('s.authenticated = true', context);
+    context.ageProfiles = [{ id: 'unknown-age', name: '', age: 0, bio: '', interests: [], photos: [] }, { id: 'known-age', name: 'Synthetic', age: 25, bio: '', interests: [], photos: [] }];
+    vm.runInContext('s.snap.profiles = ageProfiles; s.minAge = 18; s.maxAge = 99; drawMap()', context);
+    assert.equal(vm.runInContext('filteredProfiles().length', context), 2, 'Default discovery includes undisclosed ages');
+    assert.equal(mapMarkers.at(-2).title, i18n.exports.translate('guest', 'ru'), 'The unnamed marker exposes Guest without a made-up age');
+    vm.runInContext('s.minAge = 19', context);
+    assert.deepEqual(Array.from(vm.runInContext('filteredProfiles().map(p => p.id)', context)), ['known-age'], 'Narrowed ages exclude undisclosed profiles');
+    vm.runInContext('s.minAge = 18; s.maxAge = 98', context);
+    assert.deepEqual(Array.from(vm.runInContext('filteredProfiles().map(p => p.id)', context)), ['known-age']);
+    vm.runInContext('s.maxAge = 99; latestSnapshot = { ...s.snap, me: { ...s.snap.me, name: "", age: 0, interests: [] } }', context);
+    const editor = render(vm.runInContext('editPane()', context));
+    assert.match(editor, /name="age"[^>]*value=""/);assert.doesNotMatch(editor, /name="(?:age|name)"[^>]*required/, 'Nickname and age are optional');
     const focusNode = (insideSheet = false) => ({ isConnected: true, closest: selector => insideSheet && selector === '.sheet' ? {} : null, focus() { if (this.isConnected) context.document.activeElement = this; } });
     const body = focusNode(), opener = focusNode(), nestedButton = focusNode(true), outsideControl = focusNode(), fallback = focusNode();
     context.document.body = body;
