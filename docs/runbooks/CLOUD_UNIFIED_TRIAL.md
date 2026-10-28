@@ -1,10 +1,52 @@
-# Cloud acceptance and timings - October 15–21, 2026
+# Cloud acceptance and timings - October 15–28, 2026
 
 All durations are seconds. The current migration targets **the fastest practical development and deployment from Mac, Codex Cloud and Cursor Cloud**, with network time reported separately. The requested Mac/cloud comparison remains **parity within ±10% for equivalent work**; out-of-range or unproved comparisons remain open. Comparisons require the same operation and consumed public inputs, comparable cache conditions, and equivalent whole-command clock boundaries. Existing single observations remain single observations; retained medians remain historical medians. No new five-run requirement or 0.90 multiplier applies.
 
 This table preserves measured outcomes, including failures. Passing a source check, generating an artifact, delivering it, verifying the running service, and observing the phone are separate results. Nested phases overlap whole-command clocks and must not be added into a fabricated journey total. Model scheduling/thinking is excluded except where explicitly stated. The active machine now generates artifacts; the server receives and runs them.
 
 ## Current proof and targets
+
+### Dzimumakts simplified entry — October 28
+
+Release `20261028T121118Z` delivered clean source
+`4467ccee20e9dc0ddf3c7fd695c00de5c4e0670a`; source SHA256
+`d0975a3fd72022f8dbfdb23830f3197da98e68d5eea3aa6d3e180149000d8f90`.
+The [release report](../../workloads/tuvuma/QA_2026-10-28.md#release-continuation)
+records one-confirmation map entry, optional age/nickname and direct sign-in.
+The user explicitly waived the fresh provider-energy-limit check; the existing
+40,000-TeV setting was not changed or freshly verified.
+
+Module `f24a2897…` was published with deletion disabled after complete schema
+comparison. All 25 table counts and exact configuration were preserved. The
+app-only standard deployment activated at 12:12:09 UTC and validated at
+12:12:17 UTC. Archive: 569,134 bytes. Package: 1.462 seconds; build: 5.097;
+upload: 8.861; activation: 2.727; validation: 4.747; normal maintenance: 20.788;
+whole deployment: 78.646. These nested timings are not additive comparisons.
+Mounted server/index and public index/script/style bytes matched the candidate.
+All fifteen nonselected containers, including the named tunnel, Ticket and VPN,
+kept their identities. App rollback references actual package
+`20261022T005603Z`; keep the current age-0-compatible database logic.
+
+Local Brave entry/profile/reload/manual-city/phone-width checks passed. Live
+Brave preserved the moderator session, rendered and approved only the labelled
+neutral photo in LV/EN/RU, showed unnamed age-undisclosed map profiles and the
+text composer, and verified age-filter exclusion/reset. Deployed fixtures
+proved mutual discovery, two-way text/read state, private-photo consent,
+blocking, unauthorized-access denial, streaming/reconnect and cleanup. All
+four synthetic profiles/content were removed; one minimized anonymous receipt
+retains the existing 30-day expiry. Language switching created an empty labels
+row for the existing moderator; Latvian and empty optional values were verified.
+
+Raw browser-network inspection was denied, so response-to-DOM comparison is not
+claimed. Fresh provider magic-link sign-in returned to the same linked profile
+and moderator controls. Native reads confirmed the unchanged account mapping,
+configuration and profile count, with one new normal session. No empty-browser
+or cross-device sign-in is claimed; the existing Brave session was preserved.
+Native upload selection, real GPS and physical-phone results remain unproved.
+Mirror audit → guarded pull → exact release-metadata diff → clean re-audit
+passed. The generated MeshCentral tag changed only as release metadata; its
+running container was unchanged. This later documentation/mirror handover does
+not change the deployed source commit.
 
 ### Dzimumakts automatic map location — October 21
 

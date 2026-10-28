@@ -13,30 +13,34 @@ public origin and provider cap before reporting current availability.
   NIC.lv retains registration; Cloudflare Free owns authoritative DNS and
   traffic protection. HTTPS, the path/query-preserving `www` redirect and
   DNSSEC validation passed. Public NIC WHOIS hides both natural-person contacts.
-- Application package verified October 28: `20261022T005603Z`, release source
-  SHA256 `3a06e612836a53640598976fc406f839245562bef28e0dc2b45ff0dc3333df5e`
-  (not a Git commit). Its server and web-index hashes still match those below.
-  The entry/location behavior was released as `tuvuma-auto-location-20261021`
-  from clean source `288b3c0d0a1ec94e3c76a15c3f20ab1b645cab28`. The
+- Application package verified October 28: `20261028T121118Z`, clean source
+  `4467ccee20e9dc0ddf3c7fd695c00de5c4e0670a`, release source SHA256
+  `d0975a3fd72022f8dbfdb23830f3197da98e68d5eea3aa6d3e180149000d8f90`.
+  One adult/rules confirmation opens the map; nickname, age and photos are
+  optional. Map, Chats and Profile are primary; More holds secondary features.
+  Unnamed profiles become discoverable only after an approximate location is
+  set. Undisclosed age is included by default and excluded by narrowed age
+  filters. Returning sign-in bypasses guest creation and location waits. The
   [public-preview contract](PUBLIC_PREVIEW.md) defines inclusive individual adult
   profiles, optional public labels, discovery-only filters, selected report
   evidence, reasoned decisions, one appeal per original decision and restricted
   own-account access. All user-facing flows have Latvian, English and Russian copy.
 - Database module SHA256:
-  `568718362a4798625d1a06f5cf29094c111e64de30dd5ff1835744a4bb992003`.
+  `f24a289713a99ba8687c0730021f357353e96dc72a3e1bc12209d985c94ccb09`.
   Server SHA256:
-  `b55e01d32b207cc5626c12ef9b99f799bfd8e8cdff09cfc505ea4bff4ddb5472`.
+  `b4115cbfca2f9429a69968001ef9dba4247e0b225e581565e1091dddccb08bb5`.
   Web index SHA256:
-  `ec9f681679c3e40d490acb446f004e0de94368d17c3bf4a12ff5c76b77a37dfa`;
-  script `app-46VWJKLF.js` SHA256:
-  `ac671425d0645fd18603b82bb441382bb6a5b2ba068b13a27b7a1d59c3c1e96f`.
-  This location update changed only the client; server and database artifacts
-  remain from the earlier public-preview release.
-  Additive publication preserved all sixteen original table counts and the exact
-  authentication/role configuration. The app-only deployment preserved the named
-  tunnel, Ticket and VPN processes. Public anonymous health and exact served
-  bytes passed; deployment validation and direct configuration/count checks
-  established database readiness.
+  `a5e709594861daa7e20c8d8a6940c969c39d9070dde87df48dfd9f0a419f095d`;
+  script `app-ZCJDA5RX.js` SHA256:
+  `4375c5d55e4605709a31b00984e4e3086d5e40f0e72b311f33981641b9affd50`.
+  Logic-only publication preserved the full schema, all 25 table counts and
+  exact authentication/role configuration. The app-only deployment preserved
+  every nonselected container. Public health and exact served bytes passed.
+  The [October 28 report](QA_2026-10-28.md) separates local entry, live browser,
+  deployed API, fresh provider sign-in and cleanup. All four temporary profiles
+  and their content were removed; one anonymous 30-day moderation receipt remains.
+  The user waived the fresh energy-limit recheck for this release; no provider
+  setting was changed and no fresh limit proof is claimed.
 - The [October 21 release report](QA_2026-10-21.md) separates source, disposable
   database, local Brave and public acceptance evidence. Live API and moderator
   Brave journeys passed, and all three synthetic accounts/content were cleaned.
@@ -69,10 +73,15 @@ public origin and provider cap before reporting current availability.
 
 ## Product constraints and remaining proof
 
-The [October 28 candidate report](QA_2026-10-28.md) records the locally checked
-entry simplification, optional age/nickname and direct sign-in recovery. It has
-not been published or deployed. Browser access and fresh provider-limit proof
-remain release gates; do not describe the candidate as the running behavior.
+The [October 28 release report](QA_2026-10-28.md) records the running entry
+simplification, optional age/nickname and direct sign-in/error recovery routes.
+Fresh same-browser magic-link sign-in returned to the original linked profile
+and moderator controls, with one new normal session and no new profile. The
+application does not store email addresses. Browser raw-network inspection was
+denied; visible moderation rendering and persisted API approval passed.
+Native file selection, positive real GPS and physical-phone behavior remain
+unproved; no empty-browser/cross-device sign-in is claimed. App rollback must
+retain age-0-compatible database logic.
 
 The interface is dark-only, map-first and complete in Latvian, English and
 Russian; [design reference](design/README.md) owns the visual requirements.
@@ -81,7 +90,8 @@ profile location appears before a location has been acquired or selected.
 The first visible anonymous page may request browser location once. Before
 adult entry it only centers the map and keeps a rounded in-memory candidate;
 successful adult entry publishes that candidate without a second request, even
-if its result arrives after entry. Sign-in handoff waits at most fifteen seconds.
+if its result arrives after entry. The pending result has a fifteen-second bound
+and does not block map entry. Returning sign-in does not wait for location.
 Existing saved pins appear immediately. Authenticated boot, foreground return
 and each visible minute refresh device location only with an existing browser
 grant; prompt/denied/unsupported permission states never trigger automatic GPS.
