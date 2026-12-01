@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/ropepop/ops/tools/example.invalid/internal/configutil"
+	"github.com/exampleowner/ops/tools/example.invalid/internal/configutil"
 )
 
 type ticketWorkload struct {
@@ -151,7 +151,8 @@ func (v *ticketWorkload) viewer(release string) bool {
 	}
 	for _, route := range []string{"request", "close"} {
 		// The retired API is proved over HTTP; compiler output need not retain its literals.
-		script := `if command -v curl >/dev/null; then curl -sS -o /dev/null -w "%{http_code}" -X POST "http://127.0.0.1:9338/api/v1/control-code/` + route + `"; else headers=$(wget -S -O /dev/null --post-data="" "http://127.0.0.1:9338/api/v1/control-code/` + route + `" 2>&1) || true; printf "%s\n" "$headers" | sed -n "s/^[[:space:]]*HTTP\/[^ ]*[[:space:]]\([0-9][0-9][0-9]\).*/\1/p" | tail -1; fi`
+		url := "http://127.0.0.1:" + v.port + "/api/v1/control-code/" + route
+		script := `if command -v curl >/dev/null; then curl -sS -o /dev/null -w "%{http_code}" -X POST "` + url + `"; else headers=$(wget -S -O /dev/null --post-data="" "` + url + `" 2>&1) || true; printf "%s\n" "$headers" | sed -n "s/^[[:space:]]*HTTP\/[^ ]*[[:space:]]\([0-9][0-9][0-9]\).*/\1/p" | tail -1; fi`
 		status, ok := v.exec("ticket_remote", script)
 		if !ok || strings.TrimRight(string(status), "\n") != "410" {
 			return false

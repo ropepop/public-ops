@@ -42,7 +42,7 @@ func TestTrustedTLSReadsHTTP1WithDualProtocolServer(t *testing.T) {
 }
 
 func TestFramingRejectsConflictingTelegramPolicies(t *testing.T) {
-	allowed := "default-src self; frame-ancestors https://web.telegram.org"
+	allowed := "default-src self; frame-ancestors https://example.invalid"
 	for _, c := range []struct {
 		policy, frame      string
 		telegram, accepted bool

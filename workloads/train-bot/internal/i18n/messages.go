@@ -3,14 +3,14 @@ package i18n
 import (
 	"fmt"
 
-	"github.com/ropepop/ops/workloads/train-bot/internal/domain"
+	"github.com/exampleowner/ops/workloads/train-bot/internal/domain"
 )
 
 type Catalog struct {
 	messages map[domain.Language]map[string]string
 }
 
-const reportsChannelURL = "https://t.me/vivi_kontrole_reports"
+const reportsChannelURL = "https://example.invalid/channel"
 
 func NewCatalog() *Catalog {
 	return &Catalog{
@@ -49,7 +49,7 @@ func (c *Catalog) Messages(lang domain.Language) map[string]string {
 }
 
 var enMessages = map[string]string{
-	"start":                                        "This bot shares real-time alerts about ticket inspection activity for specific train departures.\nPrivacy: only anonymous counts and timestamps.",
+	"start":                                        "This bot shares real-time alerts about ticket inspection activity for specific train departures.\nPrivacy: we store your Telegram user ID with your private rider settings. Comments you post on incidents are public.",
 	"how_it_works":                                 "1) Follow the live incidents feed in the web app.\n2) Report what you see on trains or platforms.\n3) Let Telegram deliver alerts and quick settings changes.",
 	"main_prompt":                                  "Open the app for incidents, departures, station search, map, and settings.",
 	"main_input_placeholder":                       "Open app or settings",
@@ -487,7 +487,7 @@ var enMessages = map[string]string{
 }
 
 var lvMessages = map[string]string{
-	"start":                                        "Šis bots dalās ar reāllaika paziņojumiem par biļešu pārbaudēm konkrētiem vilciena reisiem.\nPrivātums: tikai anonīmi skaiti un laika zīmogi.",
+	"start":                                        "Šis bots dalās ar reāllaika paziņojumiem par biļešu pārbaudēm konkrētiem vilciena reisiem.\nPrivātums: tavu Telegram lietotāja ID glabājam kopā ar taviem privātajiem braucēja iestatījumiem. Tavi komentāri par pārbaudēm ir publiski.",
 	"how_it_works":                                 "1) Seko aktuālajam situāciju plūsmas skatam tīmekļa lietotnē.\n2) Ziņo par redzēto vilcienos vai uz platformām.\n3) Ļauj Telegram piegādāt brīdinājumus un ātras iestatījumu izmaiņas.",
 	"main_prompt":                                  "Atver lietotni aktuālajām situācijām, reisiem, staciju meklēšanai, kartei un iestatījumiem.",
 	"main_input_placeholder":                       "Lietotne vai iestatījumi",

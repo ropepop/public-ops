@@ -11,7 +11,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/ropepop/ops/tools/example.invalid/internal/configutil"
+	"github.com/exampleowner/ops/tools/example.invalid/internal/configutil"
 )
 
 func command(program string, args ...string) (bool, string, error) {

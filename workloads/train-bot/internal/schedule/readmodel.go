@@ -2,7 +2,7 @@ package schedule
 
 import (
 	"context"
-	"github.com/ropepop/ops/workloads/train-bot/internal/domain"
+	"github.com/exampleowner/ops/workloads/train-bot/internal/domain"
 	"time"
 )
 

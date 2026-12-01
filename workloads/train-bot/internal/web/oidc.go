@@ -5,8 +5,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/ropepop/ops/workloads/shared-go/telegramweb"
-	"github.com/ropepop/ops/workloads/train-bot/internal/config"
+	"github.com/exampleowner/ops/workloads/shared-go/telegramweb"
+	"github.com/exampleowner/ops/workloads/train-bot/internal/config"
 )
 
 type spacetimeTokenIssuer struct {

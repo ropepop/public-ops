@@ -12,6 +12,8 @@ import (
 	"strconv"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/exampleowner/ops/tools/example.invalid/internal/releasebind"
 )
 
 const originLabel = "id.lv.jolkins.compose-rollback.origin"
@@ -283,7 +285,7 @@ func bindOrigin(transport string, container any, root, current string) (string, 
 		if err != nil {
 			return "", err
 		}
-		actual, err := retainedSource(containerMounts, hostMounts, destination, root)
+		actual, err := releasebind.Source(containerMounts, hostMounts, destination, root)
 		if err != nil {
 			return "", err
 		}

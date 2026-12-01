@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
-"""Compare complete native host-policy commands with the retained shell owners."""
-import copy
+"""Exercise the firewall command against a disposable ruleset."""
 import json
 import os
 from pathlib import Path
@@ -8,46 +7,10 @@ import subprocess
 import sys
 import tempfile
 
-import test_rate_limit as limiter
-
 ROOT = Path(__file__).resolve().parent
 NATIVE = ROOT.parents[2] / "tools/example.invalid/go/bin/tiny-vless-host-policy-native"
 if len(sys.argv) > 1:
     NATIVE = Path(sys.argv[1]).resolve()
-
-def check_limiter(state, allowed=True, no_effects=False, **env):
-    result = limiter.run_case(copy.deepcopy(state), argv=[str(NATIVE), "rate-limit"], **env)
-    assert (result[0] == 0) == allowed, result
-    if no_effects: assert not result[1], result
-
-
-state = limiter.base_state()
-check_limiter(state, no_effects=True)
-for geometry in ["old", "missing"]:
-    candidate = copy.deepcopy(state)
-    candidate["geometry"] = {"veth-test": geometry, "ifb-tinyvless": geometry}
-    check_limiter(candidate)
-candidate = copy.deepcopy(state)
-candidate.update(ingress=False, filter="missing")
-check_limiter(candidate)
-candidate["filter"] = "extra"
-check_limiter(candidate)
-candidate = copy.deepcopy(state)
-candidate.update(change_fails=True)
-candidate["geometry"] = {"veth-test": "old", "ifb-tinyvless": "old"}
-check_limiter(candidate)
-candidate["ignore_repairs"] = True
-check_limiter(candidate, allowed=False)
-for name, values in {
-    "RATE": ["", "0mbit", "100.mbit", "100Mbit", "-1mbit", "100mbit\n", "100mbit;true"],
-    "BURST": ["0mb", "2Mb", "2m", "2 mb"],
-    "LATENCY": ["0ms", "50MS", "1.5ms", "-1s"],
-    "CONTAINER": ["", "bad/container", "container;true"],
-    "IFB_IF": ["", "ifb;true"],
-    "SYS_CLASS_NET_ROOT": ["relative"],
-}.items():
-    for value in values:
-        check_limiter(state, allowed=value == "", no_effects=True, **{name: value})
 
 
 FAKE_IPTABLES = r'''#!/usr/bin/env python3
@@ -79,7 +42,8 @@ def firewall(argv, jumps, fail_at=None, interrupt_at=None):
     with tempfile.TemporaryDirectory(prefix="tiny-vless-policy-") as raw:
         root = Path(raw)
         binary = root / "iptables"
-        limiter.executable(binary, FAKE_IPTABLES)
+        binary.write_text(FAKE_IPTABLES)
+        binary.chmod(0o700)
         state = root / "state.json"
         state.write_text(json.dumps(dict(calls=0, jumps=jumps, rules=[], fail_at=fail_at, interrupt_at=interrupt_at)))
         log = root / "commands.jsonl"
@@ -109,4 +73,4 @@ for interrupted in [2, 5, 10]:
     result, partial, commands, final = firewall(new, 2, interrupt_at=interrupted)
     assert result != 0 and partial['calls'] == interrupted, (interrupted, result, partial)
 
-print("PASS: current limiter repair, healthy no-op and invalid settings; firewall idempotence, failure/interruption and recovery")
+print("PASS: firewall reconciles duplicate rules and recovers from failed or interrupted changes")

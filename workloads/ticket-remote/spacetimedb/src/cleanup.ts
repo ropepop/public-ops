@@ -4,12 +4,13 @@ import {TicketremoteActivationCleanupSchedule,TicketremoteActivationCleanupCatch
 import {requireService} from './auth';
 import {ensureTicket} from './ticket';
 import {failActionForCommand} from './reconciliation';
-import {attemptForCommand,finishReauthAttempt} from './reauth';
+import {attemptForCommand,finishReauthAttempt} from './reauth_state';
 import {updateScheduleResult} from './schedules';
 import {upsertCommandSignal} from './stream';
-import {promoteQueue} from './queue';
-import {deleteControlRequest} from './control_code';
-import {cleanTicket,canonicalTime,parseMillis,saturatingI64,addMillis,now,nowOr} from './primitives';
+import {expireUnissuedGuestIntent,queuedCommandId} from './queue';
+import {promoteQueue} from './queue_promotion';
+import {deleteControlRequest} from './control_code_state';
+import {cleanTicket,phoneId,canonicalTime,parseMillis,saturatingI64,addMillis,now,nowOr} from './primitives';
 
 const through=(value:string)=>new Range<string>(undefined,{tag:'included',value});
 function boundedRows<T>(rows:Iterable<T>,limit:number){
@@ -50,6 +51,12 @@ export function purgeExpiredViewerFocus(ctx:Context,ticket:string,clock:string,b
 export function purgeExpiredCommands(ctx:Context,ticket:string,clock:string,batch:number){
   ticket=cleanTicket(ticket);const table=ctx.db.ticketremote_stream_command,rows=boundedRows(table.ticketExpiresAt.filter([ticket,through(canonicalTime(clock))]),batch),touched=new Set<string>();
   for(const row of rows){
+    if(row.status==='queued'){
+      const intent=ctx.db.ticketremote_ticket_action_v3_queued_intent.id.find(phoneId(ticket,row.backendId));
+      if(intent&&row.id===queuedCommandId(ticket,row.backendId,intent.actionId,intent.kind)&&expireUnissuedGuestIntent(ctx,intent,clock)){
+        touched.add(row.backendId);continue;
+      }
+    }
     if(row.commandType==='ticket_action_v3'&&row.status==='expired'){table.id.delete(row.id);continue;}touched.add(row.backendId);
     if(row.commandType==='ticket_action_v3')failActionForCommand(ctx,row,'command_expired',clock);
     if(row.commandType==='vivi_reauth'){
@@ -69,7 +76,7 @@ export function cleanupExpired(ctx:Context,ticketId:string,clock:string,batch:nu
     for(const row of rows){const cost=1+(paired.id.find(row.id)?1:0);if(limit-deleted<cost)break;deleteControlRequest(ctx,row.id);deleted+=cost;}
   }
   // Terminal actions are removed before schedules because replay uses their correlation.
-  for(const name of ['ticketremote_control_code_fast_state','ticketremote_safe_operational_log','ticketremote_ticket_interaction','ticketremote_ticket_action_v3_queued_intent','ticketremote_ticket_action_v3','ticketremote_latest_ticket_reselect_schedule','ticketremote_vivi_reauth_attempt','ticketremote_vivi_reauth_owner','ticketremote_ticket_slider_region_v3','ticketremote_member_limit_event','ticketremote_member_daily_activity','ticketremote_member_daily_actions'] as const){
+  for(const name of ['ticketremote_control_code_fast_state','ticketremote_safe_operational_log','ticketremote_ticket_interaction','ticketremote_ticket_action_v3_queued_intent','ticketremote_ticket_action_v3','ticketremote_activation_refresh_receipt','ticketremote_latest_ticket_reselect_schedule','ticketremote_vivi_reauth_attempt','ticketremote_vivi_reauth_owner','ticketremote_ticket_slider_region_v3','ticketremote_member_limit_event','ticketremote_member_daily_activity','ticketremote_member_daily_actions'] as const){
     const table=ctx.db[name],rows=boundedRows<{id:string}>(table.ticketExpiresAt.filter([ticket.id,through(bound)]),limit-deleted);for(const row of rows){table.id.delete(row.id);deleted++;}
   }
   const receipts=boundedRows(ctx.db.ticketremote_command_receipt.ticketExpiresAt.filter([ticket.id,through(bound)]),limit-deleted);for(const row of receipts)ctx.db.ticketremote_command_receipt.id.delete(row.id);return deleted+receipts.length;

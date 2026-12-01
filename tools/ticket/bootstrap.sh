@@ -34,7 +34,6 @@ PIXEL_TRANSPORT=""
 PIXEL_DEVICE=""
 PIXEL_SSH_HOST=""
 PIXEL_SSH_PORT="2222"
-PIXEL_ROOTFS_TARBALL="${PIXEL_RUNTIME_ROOTFS_TARBALL:-}"
 PIXEL_DROPBEAR_ARTIFACT_DIR="${PIXEL_RUNTIME_DROPBEAR_ARTIFACT_DIR:-}"
 PIXEL_TAILSCALE_BUNDLE="${PIXEL_RUNTIME_TAILSCALE_BUNDLE:-}"
 ALLOW_NONPRIVATE_ADB_TARGET=0
@@ -43,6 +42,7 @@ PIXEL_ANDROID_SDK_ROOT=""
 
 TICKET_SERVICES="train_bot,train_tunnel,ticket_phone_bridge,ticket_remote_spacetime_sidecar,ticket_remote,ticket_remote_tunnel"
 TICKET_MIRROR_PROFILE="ticket-recovery"
+WEB_PUSH_PATH="etc/example.invalid/secrets/ticket-remote/web-push.secret"
 TICKET_MIRROR_PATHS=(
   etc/example.invalid/env/ticket-remote.env
   etc/example.invalid/env/train-bot.env
@@ -54,7 +54,6 @@ TICKET_MIRROR_PATHS=(
   etc/example.invalid/secrets/ticket-remote/turn.secret
   etc/example.invalid/secrets/train-bot-spacetime.key
   etc/example.invalid/secrets/train-bot-web-session-secret
-  etc/example.invalid/secrets/train-bot-test-ticket.secret
   etc/example.invalid/cloudflared/ticket-remote.json
   etc/example.invalid/cloudflared/train-bot.json
 )
@@ -79,8 +78,10 @@ Safety:
   --install-server-prerequisites  On Debian/Ubuntu whose configured apt repos
                                   already provide Docker and Compose v2, install
                                   those packages plus Python, curl, and tar.
-  --restore-empty-server          Seed the local host mirror only when the
-                                  target /etc/example.invalid config trees contain no files.
+  --restore-empty-server          Authorize initial restore to a VPS whose
+                                  /etc/example.invalid config trees contain no files.
+                                  Restore selected files from the local source
+                                  mirror through the per-target recovery mirror.
   --replace-pixel-token           Permit replacing a different existing Pixel
                                   Ticket service token. Missing or identical is safe.
   --authorize-server-adb-key      Add the mirrored server ADB public key to the
@@ -111,7 +112,6 @@ Pixel target:
   --pixel-ssh-port PORT           Default: 2222.
   --pixel-platform-bootstrap      Install the private SSH/VPN platform first.
                                   Required when those assets are absent on a clean Pixel.
-  --pixel-rootfs-tarball FILE     Reviewed rooted runtime rootfs artifact.
   --pixel-dropbear-artifact-dir DIR
                                   Reviewed arm64 Dropbear artifact directory.
   --pixel-tailscale-bundle FILE   Reviewed arm64 Tailscale runtime bundle.
@@ -469,6 +469,26 @@ PY
   ACTIVE_SERVER_MIRROR_ROOT="${SERVER_RECOVERY_MIRROR_ROOT}"
 }
 
+require_staged_web_push_key() {
+  local key="${SERVER_RECOVERY_MIRROR_ROOT}/${WEB_PUSH_PATH}"
+  [[ ! -L "${key}" && -r "${key}" ]] ||
+    die "stage the original private Web Push key in the prepared recovery mirror"
+  require_private_file "${key}"
+}
+
+preflight_recovery_web_push_key() {
+  local check=test
+  if [[ -f "${SERVER_RECOVERY_MIRROR_ROOT}/.host-mirror-manifest.json" ]]; then
+    require_staged_web_push_key
+  else
+    # The first narrow pull takes the existing host key. An empty host needs manual staging.
+    (( SERVER_REMOTE_IS_ROOT == 1 )) || check='sudo -n test'
+    server_ssh "key='/${WEB_PUSH_PATH}'
+      ${check} -f \"\$key\" && ${check} ! -L \"\$key\" && ${check} -s \"\$key\"" ||
+      die "cannot confirm an existing Web Push key; run read-only preflight and stage the original key in the prepared recovery mirror"
+  fi
+}
+
 ticket_oidc_issuer() {
   python3 - "${SERVER_MIRROR_ROOT}/etc/example.invalid/env/ticket-remote.env" <<'PY'
 import sys
@@ -621,7 +641,6 @@ PY
 preflight_pixel_platform_inputs() {
   local mirror_conf="${PIXEL_MIRROR_ROOT}/data/local/pixel-stack/conf"
   (( PIXEL_PLATFORM_BOOTSTRAP == 1 )) || return 0
-  require_file "${PIXEL_ROOTFS_TARBALL}"
   require_file "${PIXEL_TAILSCALE_BUNDLE}"
   [[ -x "${PIXEL_DROPBEAR_ARTIFACT_DIR}/dropbearmulti" ]] ||
     die "reviewed Dropbear artifact is missing: ${PIXEL_DROPBEAR_ARTIFACT_DIR}/dropbearmulti"
@@ -714,7 +733,6 @@ deploy_pixel() {
     SSH_PUBLIC_KEY_FILE="${mirror_conf}/ssh/authorized_keys" \
     SSH_PASSWORD_HASH_FILE="${mirror_conf}/ssh/root_password.hash" \
     VPN_AUTH_KEY_FILE="${mirror_conf}/vpn/tailscale-authkey" \
-    PIXEL_RUNTIME_ROOTFS_TARBALL="${PIXEL_ROOTFS_TARBALL}" \
     PIXEL_RUNTIME_DROPBEAR_ARTIFACT_DIR="${PIXEL_DROPBEAR_ARTIFACT_DIR}" \
     PIXEL_RUNTIME_TAILSCALE_BUNDLE="${PIXEL_TAILSCALE_BUNDLE}" \
     JAVA_HOME="${PIXEL_JAVA_HOME}" \
@@ -723,8 +741,7 @@ deploy_pixel() {
         "${PIXEL_DEPLOY_TARGET_ARGS[@]}" \
         --scope platform \
         --profile standard \
-        --mode force-bootstrap \
-        --rootfs-tarball "${PIXEL_ROOTFS_TARBALL}"
+        --mode force-bootstrap
   fi
 
   stage_pixel_ticket_secrets
@@ -788,6 +805,12 @@ if [[ ! -d "${expected_target}" ]]; then
   exit 0
 fi
 
+service_containers() {
+  docker ps -aq \
+    --filter 'label=com.docker.compose.project=example.invalid' \
+    --filter "label=com.docker.compose.service=$1"
+}
+
 cleanup_rc=0
 for service in ${services}; do
   current_during="$(readlink -f "${current_link}" 2>/dev/null || true)"
@@ -795,14 +818,25 @@ for service in ${services}; do
     echo "current release changed during first-install cleanup; refusing container removal" >&2
     exit 1
   fi
-  ids="$(docker ps -aq \
-    --filter 'label=com.docker.compose.project=example.invalid' \
-    --filter "label=com.docker.compose.service=${service}" 2>/dev/null || true)"
+  if ! ids="$(service_containers "${service}")"; then
+    cleanup_rc=1
+    continue
+  fi
   if [[ -n "${ids}" ]]; then
     docker stop -t 10 ${ids} >/dev/null 2>&1 || cleanup_rc=1
     docker rm -f ${ids} >/dev/null 2>&1 || cleanup_rc=1
   fi
 done
+
+for service in ${services}; do
+  if ! ids="$(service_containers "${service}")" || [[ -n "${ids}" ]]; then
+    cleanup_rc=1
+  fi
+done
+if (( cleanup_rc != 0 )); then
+  echo "first-install cleanup incomplete; retaining current link and failed release" >&2
+  exit 1
+fi
 
 current_after="$(readlink -f "${current_link}" 2>/dev/null || true)"
 if [[ -n "${current_after}" && "${current_after}" != "${expected_target}" ]]; then
@@ -810,10 +844,9 @@ if [[ -n "${current_after}" && "${current_after}" != "${expected_target}" ]]; th
   exit 1
 fi
 if [[ "${current_after}" == "${expected_target}" ]]; then
-  rm -f "${current_link}"
+  rm -f "${current_link}" || exit 1
 fi
 echo "failed first release preserved for diagnosis: ${expected_target}"
-exit "${cleanup_rc}"
 REMOTE
 }
 
@@ -864,6 +897,7 @@ deploy_server() {
       die "server mirror target is empty; pass --restore-empty-server to authorize the initial restore"
   fi
   prepare_server_recovery_mirror
+  require_staged_web_push_key
   audit_server_mirror
   preflight_server_phone_route
 
@@ -934,7 +968,7 @@ while (( $# > 0 )); do
     --pixel-ssh-host) shift; PIXEL_SSH_HOST="${1:-}" ;;
     --pixel-ssh-port) shift; PIXEL_SSH_PORT="${1:-}" ;;
     --pixel-platform-bootstrap) PIXEL_PLATFORM_BOOTSTRAP=1 ;;
-    --pixel-rootfs-tarball) shift; PIXEL_ROOTFS_TARBALL="${1:-}" ;;
+    --pixel-rootfs-tarball) die "Pixel DNS/rootfs installation is retired; provide only Dropbear/Tailscale access artifacts" ;;
     --pixel-dropbear-artifact-dir) shift; PIXEL_DROPBEAR_ARTIFACT_DIR="${1:-}" ;;
     --pixel-tailscale-bundle) shift; PIXEL_TAILSCALE_BUNDLE="${1:-}" ;;
     -h|--help) usage; exit 0 ;;
@@ -975,6 +1009,9 @@ if mode_needs_server; then
   require_cmd python3
   preflight_server_mirror
   preflight_server_access
+  if [[ "${MODE}" != preflight ]]; then
+    preflight_recovery_web_push_key
+  fi
   if (( INSTALL_SERVER_PREREQUISITES == 1 )); then
     preflight_server_prerequisite_install
   fi
@@ -1012,6 +1049,18 @@ if [[ "${MODE}" == "preflight" ]]; then
     echo "oidc_issuer_check=deferred_until_train_dependency_deploy"
   else
     preflight_server_oidc_issuer
+  fi
+  if (( INSTALL_SERVER_PREREQUISITES == 0 )); then
+    if [[ ! -e "${SERVER_RECOVERY_MIRROR_ROOT}/${WEB_PUSH_PATH}" && ! -L "${SERVER_RECOVERY_MIRROR_ROOT}/${WEB_PUSH_PATH}" ]]; then
+      echo "preflight=awaiting_web_push_key"
+      echo "Stage the original private Web Push key in the prepared local recovery mirror and repeat preflight."
+      exit 0
+    fi
+    require_staged_web_push_key
+  else
+    echo "preflight=deferred_server_prerequisites"
+    echo "After provisioning the prerequisites, repeat preflight without --install-server-prerequisites to prepare and check the recovery mirror."
+    exit 0
   fi
   echo "preflight=pass"
   exit 0

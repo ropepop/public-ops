@@ -8,8 +8,6 @@
     <package android:name="com.aurora.store" />
     <package android:name="org.fdroid.fdroid" />
     <package android:name="dev.imranr.obtainium" />
-    <package android:name="org.zwanoo.android.speedtest" />
-    <package android:name="cellmapper.net.cellmapper" />
     <intent>
       <action android:name="android.intent.action.MAIN" />
       <category android:name="android.intent.category.LAUNCHER" />
@@ -34,7 +32,7 @@
     android:label="@string/app_name"
     android:usesCleartextTraffic="true"
     android:supportsRtl="true"
-    android:theme="@style/Theme.PixelRootOrchestrator">
+    android:theme="@style/Theme.PixelOrchestrator">
 
     <activity
       android:name=".app.MainActivity"
@@ -69,7 +67,7 @@
       android:foregroundServiceType="specialUse">
       <property
         android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-        android:value="rooted_device_supervision_and_local_phone_automation" />
+        android:value="device_supervision_and_local_phone_automation" />
     </service>
 
     <service
@@ -91,16 +89,6 @@
         android:resource="@xml/phone_automation_accessibility_service" />
     </service>
 
-    <service
-      android:name=".app.phoneautomation.PhoneAutomationNotificationListenerService"
-      android:enabled="true"
-      android:exported="false"
-      android:label="@string/phone_automation_notification_listener_label"
-      android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
-      <intent-filter>
-        <action android:name="android.service.notification.NotificationListenerService" />
-      </intent-filter>
-    </service>
 
     <provider
       android:name=".app.ExpiringSupportFileProvider"

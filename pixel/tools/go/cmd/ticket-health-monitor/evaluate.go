@@ -202,7 +202,11 @@ func evaluateSnapshot(snapshot, thresholds, standby any) object {
 					checkFrame(get(health, "visible_frame_age_millis"), get(thresholds, "pixel_frame_age_millis"), "pixel_frame_stale", &failures, &warnings)
 					checkFrame(get(pipeline, "last_frame_sent_ago_millis"), get(thresholds, "pixel_frame_age_millis"), "pixel_pipeline_frame_stale", &failures, &warnings)
 				}
-				pushIf(&failures, get(health, "ticket_state") != "live" || get(health, "vivi_state") != "TICKET_DETAIL", "pixel_ticket_state_not_live")
+				if warm && get(health, "ticket_state") == "needs_attention" && get(health, "vivi_state") == "TICKET_DETAIL" && get(health, "ticket_goal_observation") == "paused" {
+					warnings = append(warnings, "Intentional warmth has a retained ticket detail but no current ticket-goal observation; readiness was not assessed.")
+				} else {
+					pushIf(&failures, get(health, "ticket_state") != "live" || get(health, "vivi_state") != "TICKET_DETAIL", "pixel_ticket_state_not_live")
+				}
 				pushIf(&failures, isObject(get(health, "recovery")) && recoveryFailed(get(health, "recovery")), "pixel_recovery_failed")
 			}
 			warnings = append(warnings, "Authenticated browser proof was not collected by the standalone monitor; backend live proof remains authoritative for unattended checks.")

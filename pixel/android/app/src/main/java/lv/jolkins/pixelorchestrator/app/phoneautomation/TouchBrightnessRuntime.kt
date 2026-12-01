@@ -29,13 +29,13 @@ import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import lv.jolkins.pixelorchestrator.rootexec.RootExecutor
+import lv.jolkins.pixelorchestrator.deviceexec.DeviceExecutor
 
 internal sealed interface TouchBrightnessEvent {
   data class TouchCountChanged(
     val activeTouchCount: Int,
     val observedAtUptimeMillis: Long,
-    val snapshot: RootTouchSnapshot? = null
+    val snapshot: TouchSnapshot? = null
   ) : TouchBrightnessEvent
 
   data class ScreenInteractiveChanged(
@@ -57,7 +57,7 @@ internal sealed interface TouchBrightnessEvent {
 
   data class PowerButtonPressed(
     val observedAtUptimeMillis: Long,
-    val device: RootPowerKeyDevice? = null
+    val device: PowerKeyDevice? = null
   ) : TouchBrightnessEvent
 
   data class OverlayAvailabilityChanged(
@@ -65,11 +65,11 @@ internal sealed interface TouchBrightnessEvent {
   ) : TouchBrightnessEvent
 
   data class TouchSourceSelected(
-    val device: RootTouchDevice
+    val device: TouchDevice
   ) : TouchBrightnessEvent
 
   data class PowerSourceSelected(
-    val device: RootPowerKeyDevice
+    val device: PowerKeyDevice
   ) : TouchBrightnessEvent
 
   data class FatalError(
@@ -82,10 +82,10 @@ internal interface TouchBrightnessEventSource {
 
   fun isInteractive(): Boolean
   fun activeTouchCount(): Int
-  fun currentTouchSnapshot(): RootTouchSnapshot?
+  fun currentTouchSnapshot(): TouchSnapshot?
   fun isOverlayAvailable(): Boolean
-  fun selectedTouchSource(): RootTouchDevice?
-  fun selectedPowerSource(): RootPowerKeyDevice?
+  fun selectedTouchSource(): TouchDevice?
+  fun selectedPowerSource(): PowerKeyDevice?
 }
 
 internal interface TouchBrightnessDeviceController {
@@ -100,8 +100,8 @@ internal interface TouchBrightnessDeviceController {
 internal class AndroidTouchBrightnessEventSource(
   private val context: Context,
   private val bridge: PhoneAutomationServiceBridge = PhoneAutomationServiceBridge,
-  private val rootTouchMonitor: RootTouchMonitor = AndroidRootTouchMonitor(),
-  private val rootPowerKeyMonitor: RootPowerKeyMonitor = AndroidRootPowerKeyMonitor()
+  private val touchMonitor: TouchMonitor = SharedPhysicalTouchMonitor.device,
+  private val powerKeyMonitor: PowerKeyMonitor = AndroidPowerKeyMonitor()
 ) : TouchBrightnessEventSource {
   private val powerManager = context.getSystemService(PowerManager::class.java)
 
@@ -110,14 +110,6 @@ internal class AndroidTouchBrightnessEventSource(
       override fun onReceive(context: Context?, intent: Intent?) {
         when (intent?.action) {
           Intent.ACTION_SCREEN_OFF -> {
-            rootTouchMonitor.resetActiveTouchCount()
-            trySend(
-              TouchBrightnessEvent.TouchCountChanged(
-                activeTouchCount = 0,
-                observedAtUptimeMillis = SystemClock.uptimeMillis(),
-                snapshot = rootTouchMonitor.currentSnapshot()
-              )
-            )
             trySend(TouchBrightnessEvent.ScreenInteractiveChanged(interactive = false))
           }
 
@@ -139,13 +131,9 @@ internal class AndroidTouchBrightnessEventSource(
     )
 
     val touchJob = launch {
-      rootTouchMonitor.events.collect { event ->
+      touchMonitor.events.collect { event ->
         when (event) {
-          is RootTouchEvent.TouchCountChanged -> {
-            bridge.recordRootPhysicalTouchState(
-              active = event.activeTouchCount > 0 && event.snapshot?.isRawTouchActive() == true,
-              observedAtUptimeMillis = event.observedAtUptimeMillis
-            )
+          is TouchEvent.TouchCountChanged -> {
             trySend(
               TouchBrightnessEvent.TouchCountChanged(
                 activeTouchCount = event.activeTouchCount,
@@ -155,21 +143,12 @@ internal class AndroidTouchBrightnessEventSource(
             )
           }
 
-          is RootTouchEvent.SourceSelected -> {
-            bridge.recordRootPhysicalTouchState(
-              active = false,
-              observedAtUptimeMillis = SystemClock.uptimeMillis(),
-              available = true
-            )
+          TouchEvent.SourceLost -> Unit // The shared reader invalidates action input while selecting a new source.
+          is TouchEvent.SourceSelected -> {
             trySend(TouchBrightnessEvent.TouchSourceSelected(event.device))
           }
 
-          is RootTouchEvent.FatalError -> {
-            bridge.recordRootPhysicalTouchState(
-              active = false,
-              observedAtUptimeMillis = SystemClock.uptimeMillis(),
-              available = false
-            )
+          is TouchEvent.FatalError -> {
             trySend(TouchBrightnessEvent.FatalError(event.detail))
           }
         }
@@ -177,9 +156,9 @@ internal class AndroidTouchBrightnessEventSource(
     }
 
     val powerKeyJob = launch {
-      rootPowerKeyMonitor.events.collect { event ->
+      powerKeyMonitor.events.collect { event ->
         when (event) {
-          is RootPowerKeyEvent.PowerButtonPressed -> {
+          is PowerKeyEvent.PowerButtonPressed -> {
             bridge.revokePhysicalVisibility(event.observedAtUptimeMillis)
             trySend(
               TouchBrightnessEvent.PowerButtonPressed(
@@ -189,11 +168,11 @@ internal class AndroidTouchBrightnessEventSource(
             )
           }
 
-          is RootPowerKeyEvent.SourceSelected -> {
+          is PowerKeyEvent.SourceSelected -> {
             trySend(TouchBrightnessEvent.PowerSourceSelected(event.device))
           }
 
-          is RootPowerKeyEvent.FatalError -> {
+          is PowerKeyEvent.FatalError -> {
             trySend(TouchBrightnessEvent.FatalError(event.detail))
           }
         }
@@ -236,7 +215,6 @@ internal class AndroidTouchBrightnessEventSource(
     }
 
     awaitClose {
-      bridge.recordRootPhysicalTouchState(active = false, available = false)
       context.unregisterReceiver(receiver)
       touchJob.cancel()
       powerKeyJob.cancel()
@@ -248,49 +226,49 @@ internal class AndroidTouchBrightnessEventSource(
 
   override fun isInteractive(): Boolean = powerManager?.isInteractive == true
 
-  override fun activeTouchCount(): Int = rootTouchMonitor.activeTouchCount()
+  override fun activeTouchCount(): Int = touchMonitor.activeTouchCount()
 
-  override fun currentTouchSnapshot(): RootTouchSnapshot = rootTouchMonitor.currentSnapshot()
+  override fun currentTouchSnapshot(): TouchSnapshot = touchMonitor.currentSnapshot()
 
   override fun isOverlayAvailable(): Boolean = bridge.isBlackoutOverlayAvailable()
 
-  override fun selectedTouchSource(): RootTouchDevice? = rootTouchMonitor.selectedDevice()
+  override fun selectedTouchSource(): TouchDevice? = touchMonitor.selectedDevice()
 
-  override fun selectedPowerSource(): RootPowerKeyDevice? = rootPowerKeyMonitor.selectedDevice()
+  override fun selectedPowerSource(): PowerKeyDevice? = powerKeyMonitor.selectedDevice()
 }
 
 internal class AndroidTouchBrightnessDeviceController(
   private val context: Context,
-  private val rootExecutor: RootExecutor,
+  private val deviceExecutor: DeviceExecutor,
   private val bridge: PhoneAutomationServiceBridge = PhoneAutomationServiceBridge
 ) : TouchBrightnessDeviceController {
   override suspend fun prepare(): PhoneAutomationPreparationResult {
-    val rootAvailable = rootExecutor.isRootAvailable()
-    val rootBatteryWhitelist = if (rootAvailable) {
-      RootBatteryOptimizationControl.ensureWhitelisted(context.packageName, rootExecutor)
+    val deviceAccessAvailable = deviceExecutor.isDeviceAccessAvailable()
+    val rootBatteryWhitelist = if (deviceAccessAvailable) {
+      BatteryOptimizationControl.ensureWhitelisted(context.packageName, deviceExecutor)
     } else {
-      RootBatteryWhitelistResult(
+      BatteryWhitelistResult(
         attempted = false,
         confirmed = false,
-        detail = "Root access is unavailable"
+        detail = "Device access is unavailable"
       )
     }
     val reliability = PhoneAutomationBackgroundReliabilitySupport.read(context)
-    val touchDevices = if (rootAvailable) {
+    val touchDevices = if (deviceAccessAvailable) {
       readTouchDevices()
     } else {
       emptyList()
     }
-    val powerKeyDevices = if (rootAvailable) {
+    val powerKeyDevices = if (deviceAccessAvailable) {
       readPowerKeyDevices()
     } else {
       emptyList()
     }
-    val panelAvailable = rootAvailable && readPanelAvailable()
+    val panelAvailable = deviceAccessAvailable && readPanelAvailable()
     return TouchBrightnessReadiness.evaluate(
       TouchBrightnessReadinessSnapshot(
-        rootAvailable = rootAvailable,
-        batteryUnrestricted = RootBatteryOptimizationControl.batteryUnrestricted(
+        deviceAccessAvailable = deviceAccessAvailable,
+        batteryUnrestricted = BatteryOptimizationControl.batteryUnrestricted(
           androidBatteryUnrestricted = reliability.batteryUnrestricted,
           rootWhitelistConfirmed = rootBatteryWhitelist.confirmed
         ),
@@ -303,7 +281,7 @@ internal class AndroidTouchBrightnessDeviceController(
 
   override suspend fun readBrightnessState(): ScreenBrightnessState? {
     val rootState = runCatching {
-      val result = rootExecutor.runScript(ScreenBrightnessControl.buildReadStateScript())
+      val result = deviceExecutor.runScript(ScreenBrightnessControl.buildReadStateScript())
       if (result.ok) {
         ScreenBrightnessControl.parseState(result.stdout)
       } else {
@@ -348,7 +326,7 @@ internal class AndroidTouchBrightnessDeviceController(
   }
 
   override suspend fun clampPanelSleepImmediately(): PhoneAutomationActionResult {
-    val result = rootExecutor.runScript(
+    val result = deviceExecutor.runScript(
       """
         ${ScreenBrightnessControl.buildPanelBlankScript(blank = true)}
         echo 0 > "${'$'}panel_dir/brightness" || exit 1
@@ -415,7 +393,7 @@ internal class AndroidTouchBrightnessDeviceController(
     val totalAttempts = attempts.coerceAtLeast(1)
     var lastState: ScreenBrightnessState? = null
     repeat(totalAttempts) { attemptIndex ->
-      val result = rootExecutor.runScript(scriptFactory())
+      val result = deviceExecutor.runScript(scriptFactory())
       if (!result.ok) {
         return PhoneAutomationActionResult(
           success = false,
@@ -450,28 +428,28 @@ internal class AndroidTouchBrightnessDeviceController(
     return state
   }
 
-  private suspend fun readTouchDevices(): List<RootTouchDevice> {
+  private suspend fun readTouchDevices(): List<TouchDevice> {
     return runCatching {
-      val result = rootExecutor.runScript(
-        RootInputDeviceCapabilities.PER_NODE_DISCOVERY_COMMAND,
+      val result = deviceExecutor.runScript(
+        InputDeviceCapabilities.PER_NODE_DISCOVERY_COMMAND,
         timeout = 5.seconds
       )
       if (result.ok) {
-        RootTouchDeviceDiscovery.parseTouchDevices(result.stdout)
+        TouchDeviceDiscovery.parseTouchDevices(result.stdout)
       } else {
         emptyList()
       }
     }.getOrDefault(emptyList())
   }
 
-  private suspend fun readPowerKeyDevices(): List<RootPowerKeyDevice> {
+  private suspend fun readPowerKeyDevices(): List<PowerKeyDevice> {
     return runCatching {
-      val result = rootExecutor.runScript(
-        RootInputDeviceCapabilities.PER_NODE_DISCOVERY_COMMAND,
+      val result = deviceExecutor.runScript(
+        InputDeviceCapabilities.PER_NODE_DISCOVERY_COMMAND,
         timeout = 5.seconds
       )
       if (result.ok) {
-        RootPowerKeyDeviceDiscovery.parsePowerKeyDevices(result.stdout)
+        PowerKeyDeviceDiscovery.parsePowerKeyDevices(result.stdout)
       } else {
         emptyList()
       }
@@ -480,7 +458,7 @@ internal class AndroidTouchBrightnessDeviceController(
 
   private suspend fun readPanelAvailable(): Boolean {
     return runCatching {
-      val result = rootExecutor.runScript(
+      val result = deviceExecutor.runScript(
         """
         for candidate in /sys/class/backlight/*; do
           if [ -w "${'$'}candidate/brightness" ] && [ -r "${'$'}candidate/max_brightness" ] && [ -w "${'$'}candidate/bl_power" ]; then
@@ -647,19 +625,19 @@ internal class TouchBrightnessRuntime(
   context: Context,
   private val scope: CoroutineScope,
   private val settingsStore: PhoneAutomationSettingsStore,
-  rootExecutor: RootExecutor,
+  deviceExecutor: DeviceExecutor,
   private val onSnapshotChanged: (PhoneAutomationSettingsSnapshot) -> Unit,
   private val deviceController: TouchBrightnessDeviceController = AndroidTouchBrightnessDeviceController(
     context = context.applicationContext,
-    rootExecutor = rootExecutor
+    deviceExecutor = deviceExecutor
   ),
   private val overlayController: BlackoutOverlayController = BridgeBlackoutOverlayController(),
   private val powerController: TouchScreenPowerController = AndroidTouchScreenPowerController(
     context = context.applicationContext,
-    rootExecutor = rootExecutor
+    deviceExecutor = deviceExecutor
   ),
   private val powerButtonPolicy: TouchPowerButtonPolicyController =
-    AndroidTouchPowerButtonPolicyController(context.applicationContext, rootExecutor),
+    AndroidTouchPowerButtonPolicyController(context.applicationContext, deviceExecutor),
   private val eventSourceFactory: () -> TouchBrightnessEventSource = {
     AndroidTouchBrightnessEventSource(context.applicationContext)
   },
@@ -790,9 +768,9 @@ internal class TouchBrightnessRuntime(
     check(powerButtonPolicy.acquire()) { "Could not reserve short side-button presses for panel sleep" }
     var interactive = false
     var activeTouchCount = 0
-    var currentSource: RootTouchDevice? = null
-    var currentPowerSource: RootPowerKeyDevice? = null
-    var currentTouchSnapshot = RootTouchSnapshot()
+    var currentSource: TouchDevice? = null
+    var currentPowerSource: PowerKeyDevice? = null
+    var currentTouchSnapshot = TouchSnapshot()
     var visibleBrightnessState: ScreenBrightnessState? = null
     var internalMode = InternalTouchBrightnessMode.STARTING
     var idleDeadlineMillis: Long? = null
@@ -1025,11 +1003,11 @@ internal class TouchBrightnessRuntime(
       afterImmediateClamp: Boolean = false
     ) {
       cancelNonTouchPanelReassertJob()
-      // Keep the event collector available for a complete down/up while root brightness work
+      // Keep the event collector available for a complete down/up while device brightness work
       // is pending. Physical restore joins this job before making any visible brightness write.
       nonTouchPanelReassertJob = launch {
         if (physicalVisibilityActive() ||
-          PhoneAutomationServiceBridge.currentRootPhysicalTouchState().touchBeginCount != touchBeginCount ||
+          PhoneAutomationServiceBridge.currentPhysicalTouchState().touchBeginCount != touchBeginCount ||
           (!afterImmediateClamp &&
             (activeTouchCount > 0 || eventSource.currentTouchSnapshot()?.isRawTouchActive() == true))
         ) return@launch
@@ -1089,7 +1067,7 @@ internal class TouchBrightnessRuntime(
       // before unblanking, including when a side press ended a held contact.
       scheduleNonTouchPanelReassert(
         reason,
-        PhoneAutomationServiceBridge.currentRootPhysicalTouchState().touchBeginCount,
+        PhoneAutomationServiceBridge.currentPhysicalTouchState().touchBeginCount,
         afterImmediateClamp = true
       )
     }
@@ -1098,7 +1076,7 @@ internal class TouchBrightnessRuntime(
       val restore = async { applyVisibleBrightnessState(visibleBrightnessState) }
       while (true) {
         if (!physicalVisibilityActive()) {
-          // Await exact root-writer cleanup before zeroing; an old visible hold must not rebound.
+          // Await exact device-writer cleanup before zeroing; an old visible hold must not rebound.
           restore.cancelAndJoin()
           enterPanelSleepImmediately("visibility_revoked_during_restore")
           return@coroutineScope false
@@ -1124,9 +1102,6 @@ internal class TouchBrightnessRuntime(
       cancelIdleJob()
       cancelPanelSleepGuardJob()
       powerController.holdScreen(reason)
-      check(PhoneAutomationServiceBridge.awaitPhysicalVisibilityUnblocked()) {
-        "Could not stop Ticket panel-dark writers before $reason"
-      }
       if (!physicalVisibilityActive()) {
         enterPanelSleepImmediately("visibility_revoked_during_restore")
         return
@@ -1148,9 +1123,6 @@ internal class TouchBrightnessRuntime(
       cancelIdleJob()
       cancelPanelSleepGuardJob()
       powerController.holdScreen("touch_active")
-      check(PhoneAutomationServiceBridge.awaitPhysicalVisibilityUnblocked()) {
-        "Could not stop Ticket panel-dark writers before physical touch"
-      }
       if (!physicalVisibilityActive()) {
         enterPanelSleepImmediately("visibility_revoked_during_restore")
         return
@@ -1224,16 +1196,15 @@ internal class TouchBrightnessRuntime(
     currentPowerSource = eventSource.selectedPowerSource()
     currentTouchSnapshot = eventSource.currentTouchSnapshot()
       ?.copy(selectedDevice = eventSource.currentTouchSnapshot()?.selectedDevice ?: currentSource)
-      ?: RootTouchSnapshot(
+      ?: TouchSnapshot(
         activeTouchCount = activeTouchCount,
         selectedDevice = currentSource
       )
-    PhoneAutomationServiceBridge.recordRootPhysicalTouchState(
-      active = activeTouchCount > 0 && currentTouchSnapshot.isRawTouchActive(),
-      observedAtUptimeMillis = currentTouchSnapshot.lastEventUptimeMillis.takeIf { it > 0L }
-        ?: uptimeClock(),
-      available = currentTouchSnapshot.selectedDevice != null
-    )
+    if (activeTouchCount > 0 && currentTouchSnapshot.selectedDevice != null && currentTouchSnapshot.isRawTouchActive()) {
+      PhoneAutomationServiceBridge.recordPhysicalVisibilityTouch(
+        currentTouchSnapshot.lastEventUptimeMillis.takeIf { it > 0L } ?: uptimeClock()
+      )
+    }
 
     if (!interactive) {
       enterSuspendedScreenOff()
@@ -1304,7 +1275,7 @@ internal class TouchBrightnessRuntime(
               if (interactive && internalMode == InternalTouchBrightnessMode.PANEL_SLEEP) {
                 scheduleNonTouchPanelReassert(
                   "non_touch_input_panel_sleep_reasserted",
-                  PhoneAutomationServiceBridge.currentRootPhysicalTouchState().touchBeginCount
+                  PhoneAutomationServiceBridge.currentPhysicalTouchState().touchBeginCount
                 )
               }
               publishDebugState()
@@ -1435,7 +1406,7 @@ internal class TouchBrightnessRuntime(
               logTouchState("non_touch_input_preserves_physical_visible_window")
               return@collect
             }
-            val physicalTouch = PhoneAutomationServiceBridge.currentRootPhysicalTouchState()
+            val physicalTouch = PhoneAutomationServiceBridge.currentPhysicalTouchState()
             if (event.touchBeginCount?.let { it != physicalTouch.touchBeginCount } == true ||
               lastPhysicalTouchAtUptimeMillis?.let { event.observedAtUptimeMillis < it } == true
             ) {
@@ -1648,7 +1619,7 @@ internal class TouchBrightnessRuntime(
       }
 
       normalizedDetail.contains("accessibility", ignoreCase = true) ||
-        normalizedDetail.contains("root access", ignoreCase = true) -> {
+        normalizedDetail.contains("device access", ignoreCase = true) -> {
         "$normalizedDetail; $retrySummary"
       }
 

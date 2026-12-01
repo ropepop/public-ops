@@ -14,7 +14,7 @@ import kotlinx.serialization.json.Json
 import lv.jolkins.pixelorchestrator.coreconfig.StackConfigV1
 import lv.jolkins.pixelorchestrator.coreconfig.StackPaths
 import lv.jolkins.pixelorchestrator.coreconfig.StackStore
-import lv.jolkins.pixelorchestrator.rootexec.RootExecutor
+import lv.jolkins.pixelorchestrator.deviceexec.DeviceExecutor
 import lv.jolkins.pixelorchestrator.runtimeinstaller.ArtifactEntry
 import lv.jolkins.pixelorchestrator.runtimeinstaller.ArtifactManifest
 import lv.jolkins.pixelorchestrator.runtimeinstaller.AssetProvider
@@ -23,7 +23,7 @@ import lv.jolkins.pixelorchestrator.runtimeinstaller.RuntimeInstallerControl
 
 internal class NightlyCleanupSupport(
   private val stackStore: StackStore,
-  private val rootExecutor: RootExecutor,
+  private val deviceExecutor: DeviceExecutor,
   private val runtimeInstaller: RuntimeInstallerControl,
   private val assetProvider: AssetProvider,
   private val json: Json
@@ -52,7 +52,7 @@ internal class NightlyCleanupSupport(
             append(singleQuote(protectedListPath))
             append(" --frequent")
           }
-        val result = rootExecutor.runScript(
+        val result = deviceExecutor.runScript(
           runInMountMaster(cleanupCommand)
         )
         val output = parseScriptOutput(result.stdout)
@@ -105,7 +105,7 @@ internal class NightlyCleanupSupport(
     val config = stackStore.loadConfigOrDefault()
     return runCatching {
       val syncResult = if (dryRun) {
-        val capability = rootExecutor.run("/data/local/pixel-stack/bin/pixel-runtime-cleanup --preview-capability")
+        val capability = deviceExecutor.run("/data/local/pixel-stack/bin/pixel-runtime-cleanup --preview-capability")
         lv.jolkins.pixelorchestrator.runtimeinstaller.SyncResult(
           capability.ok && capability.stdout.trim() == "cleanup-preview-v1",
           "Preview requires a separately updated cleanup runtime"
@@ -146,7 +146,7 @@ internal class NightlyCleanupSupport(
       )
 
       try {
-        val cleanupResult = rootExecutor.runScript(
+        val cleanupResult = deviceExecutor.runScript(
           buildCleanupCommand(
             protectedListPath = protectedListPath,
             dryRun = dryRun,
@@ -271,7 +271,7 @@ internal class NightlyCleanupSupport(
       status = status.wireValue(),
       deferred = deferred,
       failureReason = failureReason,
-      rootHistoryBytes = output.observations["superuser_log_db"] ?: 0L,
+      deviceHistoryBytes = output.observations["superuser_log_db"] ?: 0L,
       stackLogBytes = output.observations["runtime_log_total"] ?: 0L,
       summary = summary
     )
@@ -429,22 +429,23 @@ internal class NightlyCleanupSupport(
       }
     }
 
-    protectedReleasePaths(config).forEach { add(it.path, it.category, it.detail) }
+    protectedReleasePaths().forEach { add(it.path, it.category, it.detail) }
     protectedRecentTermuxArtifacts().forEach { add(it.path, it.category, it.detail) }
 
     return protected.values.toList()
   }
 
-  private suspend fun protectedReleasePaths(config: StackConfigV1): List<CleanupPathRecord> {
-    val runtimeRoots = listOf(
-      "train_bot" to config.trainBot.runtimeRoot,
-      "satiksme_bot" to config.satiksmeBot.runtimeRoot,
-      "site_notifier" to config.siteNotifier.runtimeRoot,
-      "subscription_bot" to config.subscriptionBot.runtimeRoot
+  private suspend fun protectedReleasePaths(): List<CleanupPathRecord> {
+    // Cleanup still protects historical rollback data in the fixed directories it scans.
+    val runtimeExecutors = listOf(
+      "train_bot" to "${StackPaths.APPS}/train-bot",
+      "satiksme_bot" to "${StackPaths.APPS}/satiksme-bot",
+      "site_notifier" to "${StackPaths.APPS}/site-notifications",
+      "subscription_bot" to "${StackPaths.APPS}/subscription-bot"
     )
-    return runtimeRoots.flatMap { (component, runtimeRoot) ->
+    return runtimeExecutors.flatMap { (component, runtimeExecutor) ->
       val paths = mutableListOf<CleanupPathRecord>()
-      val releases = queryReleasePaths(runtimeRoot)
+      val releases = queryReleasePaths(runtimeExecutor)
       val current = releases.currentPath
       val previous = releases.releasePaths.firstOrNull { it != current } ?: releases.releasePaths.firstOrNull()
       if (current.isNotBlank()) {
@@ -505,21 +506,21 @@ internal class NightlyCleanupSupport(
     return retained
   }
 
-  private suspend fun queryReleasePaths(runtimeRoot: String): ReleasePathQuery {
+  private suspend fun queryReleasePaths(runtimeExecutor: String): ReleasePathQuery {
     val script = """
       set -eu
-      runtime_root=${singleQuote(runtimeRoot)}
-      current_target="$(readlink -f "${'$'}runtime_root/current" 2>/dev/null || true)"
+      runtime_exec=${singleQuote(runtimeExecutor)}
+      current_target="$(readlink -f "${'$'}runtime_exec/current" 2>/dev/null || true)"
       if [ -n "${'$'}current_target" ]; then
         printf 'CURRENT\t%s\n' "${'$'}current_target"
       fi
-      for dir in $(ls -1dt "${'$'}runtime_root"/releases/* 2>/dev/null || true); do
+      for dir in $(ls -1dt "${'$'}runtime_exec"/releases/* 2>/dev/null || true); do
         printf 'RELEASE\t%s\n' "${'$'}dir"
       done
     """.trimIndent()
-    val result = rootExecutor.runScript(script)
+    val result = deviceExecutor.runScript(script)
     if (!result.ok) {
-      error("Failed to discover protected release paths for $runtimeRoot: ${result.stderr}")
+      error("Failed to discover protected release paths for $runtimeExecutor: ${result.stderr}")
     }
     var currentPath = ""
     val releasePaths = mutableListOf<String>()
@@ -538,7 +539,7 @@ internal class NightlyCleanupSupport(
 
   private suspend fun listPathsSortedByMtime(glob: String): List<String> {
     val script = "ls -1dt $glob 2>/dev/null || true"
-    val result = rootExecutor.runScript(script)
+    val result = deviceExecutor.runScript(script)
     if (!result.ok) {
       error("Failed to list cleanup paths for $glob: ${result.stderr}")
     }
@@ -546,7 +547,7 @@ internal class NightlyCleanupSupport(
   }
 
   private suspend fun loadRuntimeManifest(): ArtifactManifest {
-    val result = rootExecutor.run("if [ -f '${RUNTIME_MANIFEST_FILE}' ]; then cat '${RUNTIME_MANIFEST_FILE}'; fi")
+    val result = deviceExecutor.run("if [ -f '${RUNTIME_MANIFEST_FILE}' ]; then cat '${RUNTIME_MANIFEST_FILE}'; fi")
     if (!result.ok) {
       error("Failed to read runtime manifest at $RUNTIME_MANIFEST_FILE: ${result.stderr}")
     }
@@ -564,7 +565,7 @@ internal class NightlyCleanupSupport(
   }
 
   private suspend fun loadRuntimeManifestIfPresent(path: String): ArtifactManifest? {
-    val result = rootExecutor.run("if [ -f '${path}' ]; then cat '${path}'; fi")
+    val result = deviceExecutor.run("if [ -f '${path}' ]; then cat '${path}'; fi")
     if (!result.ok) error("Failed to read rollback runtime manifest")
     val raw = result.stdout.trim()
     if (raw.isBlank()) return null
@@ -585,7 +586,7 @@ internal class NightlyCleanupSupport(
     component: String,
     manifestPath: String
   ): Pair<String, ComponentReleaseManifest>? {
-    val result = rootExecutor.run("if [ -f '${manifestPath}' ]; then cat '${manifestPath}'; fi")
+    val result = deviceExecutor.run("if [ -f '${manifestPath}' ]; then cat '${manifestPath}'; fi")
     if (!result.ok) {
       error("Failed to read component release manifest at $manifestPath: ${result.stderr}")
     }
@@ -629,7 +630,7 @@ internal class NightlyCleanupSupport(
   private fun runInMountMaster(command: String): String {
     // Android app-data isolation hides other packages even after a normal su.
     // A second, narrow Magisk invocation exposes only the cleanup command to
-    // the global mount namespace where the root-history and Termux paths live.
+    // the global mount namespace where the device history and Termux paths live.
     return "su -M -c ${singleQuote(command)}"
   }
 
@@ -650,7 +651,7 @@ internal class NightlyCleanupSupport(
     )
     writeRootFile(outputPath, json.encodeToString(CleanupReport.serializer(), durableSummary), mode = "0600")
     val reportFilter = if (report.dryRun) "-name 'cleanup-*-dry-run.json'" else "-name 'cleanup-*.json' ! -name '*-dry-run.json'"
-    val pruneResult = rootExecutor.runScript(
+    val pruneResult = deviceExecutor.runScript(
       "find ${singleQuote(outputDir)} -mindepth 1 -maxdepth 1 -type f $reportFilter ! -path ${singleQuote(outputPath)} -exec rm -f '{}' '+'"
     )
     if (!pruneResult.ok) {
@@ -677,9 +678,9 @@ internal class NightlyCleanupSupport(
         appendLine("chmod $mode \"${'$'}tmp\"")
         appendLine("mv \"${'$'}tmp\" \"${'$'}target\"")
       }
-      val result = rootExecutor.runScript(script)
+      val result = deviceExecutor.runScript(script)
       if (!result.ok) {
-        error("Failed to write root file $path: ${result.stderr}")
+        error("Failed to write device file $path: ${result.stderr}")
       }
     } finally {
       withContext(Dispatchers.IO) {
@@ -689,7 +690,7 @@ internal class NightlyCleanupSupport(
   }
 
   private suspend fun deleteRootPath(path: String) {
-    val result = rootExecutor.run("rm -rf ${singleQuote(path)}")
+    val result = deviceExecutor.run("rm -rf ${singleQuote(path)}")
     if (!result.ok) {
       Log.w(TAG, "cleanup_temp_delete_failed path=$path detail=${abbreviate(result.stderr)}")
     }

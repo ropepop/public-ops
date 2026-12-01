@@ -36,12 +36,8 @@ import lv.jolkins.pixelorchestrator.app.cpufrequency.CpuFrequencyPreferencesStor
 import lv.jolkins.pixelorchestrator.app.cpufrequency.CpuFrequencySettingsSnapshot
 import lv.jolkins.pixelorchestrator.app.cpufrequency.CpuFrequencySupport
 import lv.jolkins.pixelorchestrator.app.phoneautomation.PhoneAutomationBackgroundReliabilitySupport
-import lv.jolkins.pixelorchestrator.app.phoneautomation.PhoneAutomationForegroundInterruptDecision
 import lv.jolkins.pixelorchestrator.app.phoneautomation.PhoneAutomationPreferencesStore
 import lv.jolkins.pixelorchestrator.app.phoneautomation.PhoneAutomationServiceBridge
-import lv.jolkins.pixelorchestrator.app.phoneautomation.PhoneAutomationWakeScheduler
-import lv.jolkins.pixelorchestrator.app.phoneautomation.isProtectedSpeedtestHandoffInProgress
-import lv.jolkins.pixelorchestrator.app.phoneautomation.phoneAutomationForegroundInterruptDecision
 import lv.jolkins.pixelorchestrator.app.ticket.TicketServicePreferencesStore
 import lv.jolkins.pixelorchestrator.app.telemetry.OrchestratorTelemetryComponent
 import lv.jolkins.pixelorchestrator.app.telemetry.OrchestratorTelemetryCleanupCategory
@@ -51,8 +47,7 @@ import lv.jolkins.pixelorchestrator.app.telemetry.OrchestratorTelemetryPriority
 import lv.jolkins.pixelorchestrator.app.telemetry.OrchestratorTelemetryResult
 import lv.jolkins.pixelorchestrator.app.telemetry.OrchestratorTelemetryRuntime
 import lv.jolkins.pixelorchestrator.app.telemetry.OrchestratorTelemetryStatus
-import lv.jolkins.pixelorchestrator.health.HealthScope
-import lv.jolkins.pixelorchestrator.rootexec.SuRootExecutor
+import lv.jolkins.pixelorchestrator.deviceexec.DeviceShellExecutor
 
 internal class DashboardViewModel(
   application: Application,
@@ -63,7 +58,7 @@ internal class DashboardViewModel(
   private val phoneAutomationStore = PhoneAutomationPreferencesStore(appContext)
   private val cpuFrequencyStore = CpuFrequencyPreferencesStore(appContext)
   private val ticketServiceStore = TicketServicePreferencesStore(appContext)
-  private val rootExecutor = SuRootExecutor()
+  private val deviceExecutor = DeviceShellExecutor()
 
   private val _uiState = MutableStateFlow(
     DashboardUiState(buildIdentity = buildIdentity())
@@ -79,7 +74,6 @@ internal class DashboardViewModel(
   private var phoneRefreshJob: Job? = null
   private var ticketRefreshJob: Job? = null
   private var cpuRefreshJob: Job? = null
-  private var protectedHandoffUiSessionActive = false
   private var lastPhoneAutomationResumeRefreshAtMillis = 0L
   private var lastObservedReliability = PhoneAutomationBackgroundReliabilitySupport.read(appContext)
 
@@ -103,7 +97,6 @@ internal class DashboardViewModel(
     recordPermissionChanges()
     refreshFastState()
     maybeRefreshPhoneAutomationAfterResume(snapshot)
-    maybeInterruptProtectedPhoneAutomationHandoff(snapshot)
     startRefreshLoops()
   }
 
@@ -114,49 +107,10 @@ internal class DashboardViewModel(
     ticketRefreshJob = null
     cpuRefreshJob?.cancel()
     cpuRefreshJob = null
-    protectedHandoffUiSessionActive = false
   }
 
   fun dispatch(action: DashboardAction) {
     when (action) {
-      is DashboardAction.SetPhoneAutomation -> {
-        phoneAutomationStore.setEnabled(action.enabled)
-        refreshPhoneAutomation()
-        refreshPhoneAutomationService()
-        recordSetting("Speedtest automation", action.enabled)
-        recordSettingTelemetry(OrchestratorTelemetryComponent.SPEEDTEST, action.enabled)
-      }
-
-      is DashboardAction.SetMaintainCellMapper -> {
-        if (_uiState.value.phoneUiPolicy.cellMapperToggleEnabled) {
-          phoneAutomationStore.setMaintainCellMapper(action.enabled)
-          refreshPhoneAutomation()
-          refreshPhoneAutomationService()
-          recordSetting("CellMapper maintenance", action.enabled)
-          recordSettingTelemetry(OrchestratorTelemetryComponent.CELLMAPPER, action.enabled)
-        }
-      }
-
-      is DashboardAction.SetReturnToOrchestrator -> {
-        if (_uiState.value.phoneUiPolicy.returnToOrchestratorToggleEnabled) {
-          phoneAutomationStore.setReturnToOrchestratorAfterForegroundWork(action.enabled)
-          refreshPhoneAutomation()
-          refreshPhoneAutomationService()
-          recordSetting("Return to orchestrator", action.enabled)
-          recordSettingTelemetry(OrchestratorTelemetryComponent.AUTOMATION, action.enabled)
-        }
-      }
-
-      is DashboardAction.SetDispatchInterval -> {
-        if (_uiState.value.phoneUiPolicy.dispatchIntervalEnabled) {
-          phoneAutomationStore.setDispatchInterval(action.interval)
-          refreshPhoneAutomation()
-          refreshPhoneAutomationService()
-          recordActivity("Dispatch timing changed", action.interval.sliderLabel, successful = true)
-          recordSettingTelemetry(OrchestratorTelemetryComponent.SPEEDTEST, enabled = true)
-        }
-      }
-
       is DashboardAction.SetTicketService -> {
         ticketServiceStore.setEnabled(action.enabled)
         refreshTicketService()
@@ -166,7 +120,7 @@ internal class DashboardViewModel(
       }
 
       is DashboardAction.SetTouchBrightness -> {
-        if (_uiState.value.phoneUiPolicy.touchBrightnessToggleEnabled) {
+        run {
           phoneAutomationStore.setTouchBrightnessEnabled(action.enabled)
           refreshPhoneAutomation()
           refreshPhoneAutomationService()
@@ -216,7 +170,6 @@ internal class DashboardViewModel(
       }
 
       DashboardAction.OpenAccessibilitySettings -> emitEffect(DashboardEffect.OpenAccessibilitySettings)
-      DashboardAction.OpenNotificationAccessSettings -> emitEffect(DashboardEffect.OpenNotificationAccessSettings)
       DashboardAction.OpenBatterySettings -> emitEffect(DashboardEffect.OpenBatterySettings)
       DashboardAction.OpenExactAlarmSettings -> emitEffect(DashboardEffect.OpenExactAlarmSettings)
       DashboardAction.Bootstrap -> runServiceOperation(
@@ -238,11 +191,6 @@ internal class DashboardViewModel(
         action = "health",
         title = "Full health check",
         serviceAction = SupervisorService.ACTION_HEALTH
-      )
-      DashboardAction.SyncDdns -> runServiceOperation(
-        action = "sync_ddns",
-        title = "Sync DDNS",
-        serviceAction = SupervisorService.ACTION_SYNC_DDNS
       )
       DashboardAction.RunCleanup -> runServiceOperation(
         action = "cleanup",
@@ -286,13 +234,12 @@ internal class DashboardViewModel(
         OrchestratorShellCommand.ACTION_BOOTSTRAP -> facade.bootstrapStack()
         OrchestratorShellCommand.ACTION_START_ALL -> facade.startAll()
         OrchestratorShellCommand.ACTION_STOP_ALL -> facade.stopAll()
-        OrchestratorShellCommand.ACTION_HEALTH -> facade.runHealthCheck(HealthScope.FULL)
+        OrchestratorShellCommand.ACTION_HEALTH -> facade.runHealthCheck()
         OrchestratorShellCommand.ACTION_START_COMPONENT -> facade.startComponent(component)
         OrchestratorShellCommand.ACTION_STOP_COMPONENT -> facade.stopComponent(component)
         OrchestratorShellCommand.ACTION_RESTART_COMPONENT -> facade.restartComponent(component)
         OrchestratorShellCommand.ACTION_REDEPLOY_COMPONENT -> facade.redeployComponent(component)
         OrchestratorShellCommand.ACTION_HEALTH_COMPONENT -> facade.healthComponent(component)
-        OrchestratorShellCommand.ACTION_SYNC_DDNS -> facade.syncDdnsNow()
         OrchestratorShellCommand.ACTION_EXPORT_BUNDLE -> facade.exportSupportBundle(includeSecrets = false)
         OrchestratorShellCommand.ACTION_CLEANUP -> facade.runCleanup(dryRun = dryRun)
         else -> FacadeOperationResult(false, "Unknown intent action: $normalizedAction")
@@ -381,13 +328,13 @@ internal class DashboardViewModel(
   private suspend fun refreshCpuFrequencyLive() {
     val snapshot = cpuFrequencyStore.load()
     val live = withContext(Dispatchers.IO) {
-      CpuFrequencySupport.readLiveSnapshot(rootExecutor).getOrElse { snapshot.liveSnapshot }
+      CpuFrequencySupport.readLiveSnapshot(deviceExecutor).getOrElse { snapshot.liveSnapshot }
     }
     _uiState.update { current -> current.copy(cpuFrequency = snapshot, cpuLive = live) }
   }
 
   private fun refreshPhoneAutomationService() {
-    SupervisorService.start(appContext, SupervisorService.ACTION_REFRESH_PHONE_AUTOMATION)
+    SupervisorService.start(appContext, SupervisorService.ACTION_REFRESH_TOUCH_BRIGHTNESS)
   }
 
   private fun refreshCpuFrequencyService() {
@@ -725,7 +672,7 @@ internal class DashboardViewModel(
       "ticket_capture_file" -> OrchestratorTelemetryCleanupCategory.TICKET_HIERARCHY_XML
       "action_result" -> OrchestratorTelemetryCleanupCategory.DEPLOYMENT_ACTION_RESULTS
       "support_bundle" -> OrchestratorTelemetryCleanupCategory.SUPPORT_BUNDLES
-      "superuser_log_db" -> OrchestratorTelemetryCleanupCategory.ROOT_COMMAND_HISTORY
+      "superuser_log_db" -> OrchestratorTelemetryCleanupCategory.DEVICE_COMMAND_HISTORY
       "runtime_log", "runtime_log_rotation", "legacy_log" ->
         OrchestratorTelemetryCleanupCategory.STACK_LOGS
       "retired_dns_log" -> OrchestratorTelemetryCleanupCategory.DNS_HISTORY
@@ -759,50 +706,11 @@ internal class DashboardViewModel(
   private fun maybeRefreshPhoneAutomationAfterResume(
     snapshot: lv.jolkins.pixelorchestrator.app.phoneautomation.PhoneAutomationSettingsSnapshot
   ) {
-    if (!snapshot.enabled && !snapshot.touchBrightnessEnabled) return
-    if (snapshot.isProtectedSpeedtestHandoffInProgress()) return
+    if (!snapshot.touchBrightnessEnabled) return
     val now = System.currentTimeMillis()
     if (now - lastPhoneAutomationResumeRefreshAtMillis < ACTIVITY_RESUME_REFRESH_DEBOUNCE_MILLIS) return
     lastPhoneAutomationResumeRefreshAtMillis = now
-    PhoneAutomationWakeScheduler.rescheduleFromStore(
-      context = appContext,
-      reason = "activity_resume",
-      force = false
-    )
     refreshPhoneAutomationService()
-  }
-
-  private fun maybeInterruptProtectedPhoneAutomationHandoff(
-    snapshot: lv.jolkins.pixelorchestrator.app.phoneautomation.PhoneAutomationSettingsSnapshot
-  ) {
-    when (
-      val decision = phoneAutomationForegroundInterruptDecision(
-        snapshot = snapshot,
-        lastBlackoutWakeAtMillis = PhoneAutomationServiceBridge.lastBlackoutWakeAtMillis(),
-        lastExpectedOrchestratorForegroundAtMillis =
-          PhoneAutomationServiceBridge.lastExpectedOrchestratorForegroundAtMillis()
-      )
-    ) {
-      PhoneAutomationForegroundInterruptDecision.IGNORE_NOT_IN_FLIGHT -> {
-        protectedHandoffUiSessionActive = false
-      }
-
-      PhoneAutomationForegroundInterruptDecision.SUPPRESS_BLACKOUT_WAKE,
-      PhoneAutomationForegroundInterruptDecision.SUPPRESS_SELF_FOREGROUND -> {
-        protectedHandoffUiSessionActive = false
-        Log.i(TAG, "phone_automation_handoff_interrupt_suppressed decision=$decision")
-      }
-
-      PhoneAutomationForegroundInterruptDecision.INTERRUPT -> {
-        if (protectedHandoffUiSessionActive) return
-        protectedHandoffUiSessionActive = true
-        Log.i(TAG, "phone_automation_handoff_interrupt_requested reason=foreground_open")
-        SupervisorService.start(
-          appContext,
-          SupervisorService.ACTION_INTERRUPT_PHONE_AUTOMATION_HANDOFF
-        )
-      }
-    }
   }
 
   private fun buildIdentity(): String {

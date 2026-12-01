@@ -22,6 +22,7 @@ func (r *Runtime) quiesce() {
 	r.cancelIdleLocked()
 	r.clearCaptureLocked()
 	r.capture.epoch = 0
+	r.sliderFrame = sliderFrame{}
 	if r.desired != nil && r.desired.result != nil {
 		r.desired.result <- false
 	}
@@ -80,7 +81,7 @@ func (r *Runtime) applyCold(value map[string]any, quiesced *string, hadViewers *
 		r.quiesce()
 		health := r.app.relay.Snapshot()
 		r.app.hubMu.Lock()
-		config, frame := r.app.hub.warmStart(nowUS())
+		config, frame, _ := r.app.hub.warmStart(nowUS())
 		r.app.hubMu.Unlock()
 		phase := "asleep"
 		if health.Desired || health.Connected || health.Viewers != 0 || len(config) > 0 || frame != nil {

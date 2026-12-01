@@ -35,15 +35,7 @@ COMPONENT_RELEASE_DIR=""
 CONFIG_FILE=""
 SSH_PUBLIC_KEY_FILE=""
 SSH_PASSWORD_HASH_FILE=""
-DDNS_TOKEN_FILE="${DDNS_TOKEN_FILE:-}"
-ADMIN_PASSWORD_FILE="${ADMIN_PASSWORD_FILE:-}"
-ACME_TOKEN_FILE="${ACME_TOKEN_FILE:-}"
-TRAIN_BOT_ENV_FILE="${TRAIN_BOT_ENV_FILE:-}"
-SATIKSME_BOT_ENV_FILE="${SATIKSME_BOT_ENV_FILE:-}"
-SITE_NOTIFIER_ENV_FILE="${SITE_NOTIFIER_ENV_FILE:-}"
-SUBSCRIPTION_BOT_ENV_FILE="${SUBSCRIPTION_BOT_ENV_FILE:-}"
 VPN_AUTH_KEY_FILE=""
-IPINFO_LITE_TOKEN_FILE="${IPINFO_LITE_TOKEN_FILE:-}"
 DRY_RUN=0
 ENABLE_TICKET_SERVICE=0
 PIXEL_RUN_ID="${PIXEL_RUN_ID:-$(date -u +%Y%m%dT%H%M%SZ)-$RANDOM}"
@@ -281,7 +273,8 @@ Options:
   --enable-ticket-service     persist Ticket service reliability through the Android app;
                               only valid with --action redeploy_component --component ticket_screen
   --skip-build                do not build APK before deploy
-  --install-apk               install the existing APK even when --skip-build is used
+  --install-apk               request an optimized install, including with --skip-build;
+                              skip if the installed APK matches and already has speed optimization
   --apk PATH                  install this regular APK file instead of building one
   -h, --help                  show help
 USAGE
@@ -294,11 +287,6 @@ sha256_file() {
   else
     shasum -a 256 "${path}" | awk '{print $1}'
   fi
-}
-
-generate_bcrypt_hash() {
-  local password="$1"
-  htpasswd -nbBC 10 "" "${password}" 2>/dev/null | tr -d ':\n' | sed 's/^\$2y/\$2a/'
 }
 
 action_result_component_key() {
@@ -481,20 +469,17 @@ for retired_input in TRAIN_BOT_ENV_FILE SATIKSME_BOT_ENV_FILE SITE_NOTIFIER_ENV_
     exit 2
   fi
 done
-if [[ -n "${CONFIG_FILE}${RUNTIME_BUNDLE_DIR}${COMPONENT_RELEASE_DIR}" ]]; then
-  python3 - "${CONFIG_FILE}" "${RUNTIME_BUNDLE_DIR}" "${COMPONENT_RELEASE_DIR}" "${COMPONENT}" <<'PY_PHONE_SCOPE' || exit 2
+if [[ -n "${CONFIG_FILE}" ]]; then
+  python3 "${PIXEL_ROOT}/tools/validate_phone_config.py" "${CONFIG_FILE}" || exit 2
+fi
+if [[ -n "${RUNTIME_BUNDLE_DIR}${COMPONENT_RELEASE_DIR}" ]]; then
+  python3 - "${RUNTIME_BUNDLE_DIR}" "${COMPONENT_RELEASE_DIR}" "${COMPONENT}" <<'PY_PHONE_SCOPE' || exit 2
 import json, pathlib, sys
 def load(path):
     with open(path, encoding="utf-8") as source:
         return json.load(source)
 try:
-    config_path, runtime, release, component = sys.argv[1:]
-    if config_path:
-        config = load(config_path)
-        retired = ("dns", "ddns", "remote", "train_bot", "satiksme_bot", "site_notifier", "subscription_bot")
-        modules = config.get("modules", {})
-        if any(name in modules and modules[name].get("enabled", True) is not False for name in retired) or config.get("ddns", {}).get("enabled", False):
-            raise ValueError()
+    runtime, release, component = sys.argv[1:]
     for directory, name in ((runtime, "runtime-manifest.json"), (release, "release-manifest.json")):
         if not directory:
             continue
@@ -545,14 +530,6 @@ for file in \
   "${CONFIG_FILE}" \
   "${SSH_PUBLIC_KEY_FILE}" \
   "${SSH_PASSWORD_HASH_FILE}" \
-  "${DDNS_TOKEN_FILE}" \
-  "${ADMIN_PASSWORD_FILE}" \
-  "${IPINFO_LITE_TOKEN_FILE}" \
-  "${ACME_TOKEN_FILE}" \
-  "${TRAIN_BOT_ENV_FILE}" \
-  "${SATIKSME_BOT_ENV_FILE}" \
-  "${SITE_NOTIFIER_ENV_FILE}" \
-  "${SUBSCRIPTION_BOT_ENV_FILE}" \
   "${VPN_AUTH_KEY_FILE}"; do
   [[ -z "${file}" ]] && continue
   [[ -f "${file}" ]] || { echo "Provisioning file not found: ${file}" >&2; exit 1; }
@@ -580,15 +557,6 @@ if [[ -n "${COMPONENT_RELEASE_DIR}" ]]; then
     echo "Component release dir missing artifacts/ directory: ${COMPONENT_RELEASE_DIR}" >&2
     exit 1
   }
-fi
-
-if [[ -n "${DDNS_TOKEN_FILE}" && -n "${ACME_TOKEN_FILE}" ]]; then
-  ddns_hash="$(sha256_file "${DDNS_TOKEN_FILE}")"
-  acme_hash="$(sha256_file "${ACME_TOKEN_FILE}")"
-  if [[ "${ddns_hash}" != "${acme_hash}" ]]; then
-    echo "--ddns-token-file and --acme-token-file must contain the same token content" >&2
-    exit 2
-  fi
 fi
 
 if [[ -n "${SELECTED_APK}" ]]; then
@@ -923,7 +891,6 @@ repair_phone_automation_permissions() {
   fi
 
   local accessibility_component="lv.jolkins.pixelorchestrator/lv.jolkins.pixelorchestrator.app.phoneautomation.PhoneAutomationAccessibilityService"
-  local notification_component="lv.jolkins.pixelorchestrator/lv.jolkins.pixelorchestrator.app.phoneautomation.PhoneAutomationNotificationListenerService"
   local current=""
   local next=""
   local enabled_flag=""
@@ -959,11 +926,6 @@ PY
     pixel_transport_root_shell "settings put secure enabled_accessibility_services $(pixel_transport_single_quote "${next}")" >/dev/null
     pixel_transport_root_shell "settings put secure accessibility_enabled 1" >/dev/null
 
-    if [[ "${ACTION}:${COMPONENT}" != "redeploy_component:ticket_screen" ]]; then
-      current="$(pixel_transport_root_shell "settings get secure enabled_notification_listeners" 2>/dev/null | tr -d '\r' | sed -n '1p')"
-      next="$(merge_enabled_service_component "${current}" "${notification_component}")"
-      pixel_transport_root_shell "settings put secure enabled_notification_listeners $(pixel_transport_single_quote "${next}")" >/dev/null
-    fi
 
     sleep 1
     if phone_automation_permissions_ready; then
@@ -997,22 +959,16 @@ should_repair_phone_automation_permissions() {
 
 phone_automation_permissions_ready() {
   local accessibility_component="lv.jolkins.pixelorchestrator/lv.jolkins.pixelorchestrator.app.phoneautomation.PhoneAutomationAccessibilityService"
-  local notification_component="lv.jolkins.pixelorchestrator/lv.jolkins.pixelorchestrator.app.phoneautomation.PhoneAutomationNotificationListenerService"
   local state=""
   local accessibility_services=""
   local accessibility_enabled=""
-  local notification_listeners=""
 
-  state="$(pixel_transport_root_shell 'settings get secure enabled_accessibility_services; settings get secure accessibility_enabled; settings get secure enabled_notification_listeners' 2>/dev/null | tr -d '\r' || true)"
+  state="$(pixel_transport_root_shell 'settings get secure enabled_accessibility_services; settings get secure accessibility_enabled' 2>/dev/null | tr -d '\r' || true)"
   accessibility_services="$(printf '%s\n' "${state}" | sed -n '1p')"
   accessibility_enabled="$(printf '%s\n' "${state}" | sed -n '2p')"
-  notification_listeners="$(printf '%s\n' "${state}" | sed -n '3p')"
 
   [[ ":${accessibility_services}:" == *":${accessibility_component}:"* ]] || return 1
   [[ "${accessibility_enabled}" == "1" ]] || return 1
-  if [[ "${ACTION}:${COMPONENT}" != "redeploy_component:ticket_screen" ]]; then
-    [[ ":${notification_listeners}:" == *":${notification_component}:"* ]] || return 1
-  fi
   # Settings alone do not prove Android bound the input service after APK replacement.
   state="$(pixel_transport_root_shell "dumpsys activity services ${accessibility_component}" 2>/dev/null)" || return 1
   [[ "${state}" == *'app=ProcessRecord{'* && "${state}" == *'requested=true received=true hasBound=true'* ]]
@@ -1079,15 +1035,6 @@ else:
 PY
 }
 
-component_runtime_name() {
-  case "${1}" in
-    train_bot) printf 'train-bot\n' ;;
-    satiksme_bot) printf 'satiksme-bot\n' ;;
-    site_notifier) printf 'site-notifications\n' ;;
-    *) printf '%s\n' "${1}" ;;
-  esac
-}
-
 component_expected_release_id() {
   local manifest_path="$1/release-manifest.json"
   python3 - "${manifest_path}" <<'PY'
@@ -1100,20 +1047,13 @@ PY
 }
 
 component_live_release_path() {
-  local runtime_name=""
-  runtime_name="$(component_runtime_name "${1}")"
-  if [[ "$1" == ssh || "$1" == vpn ]]; then
-    "${adb_cmd[@]}" shell "su -c 'readlink /data/local/pixel-stack/$1/current 2>/dev/null || true'" | tr -d '\r'
-    return
-  fi
-  "${adb_cmd[@]}" shell "su -c 'readlink /data/local/pixel-stack/apps/${runtime_name}/current 2>/dev/null || readlink /data/local/pixel-stack/apps/${runtime_name}.current 2>/dev/null || true'" | tr -d '\r'
+  "${adb_cmd[@]}" shell "su -c 'readlink /data/local/pixel-stack/$1/current 2>/dev/null || true'" | tr -d '\r'
 }
 
 collect_component_redeploy_timeout_summary() {
   local expected_release_id="$1"
   local live_release_path=""
   local manifest_staged="false"
-  local process_status="unknown"
 
   if [[ -n "${COMPONENT}" ]]; then
     if ensure_component_release_manifest_staged "${COMPONENT}" >/dev/null 2>&1; then
@@ -1122,30 +1062,6 @@ collect_component_redeploy_timeout_summary() {
   fi
 
   live_release_path="$(component_live_release_path "${COMPONENT}")"
-  case "${COMPONENT}" in
-    train_bot)
-      if "${adb_cmd[@]}" shell "su -c 'ps -A | grep -Eq \"train-bot.current|train-bot-service-loop\"'" >/dev/null 2>&1; then
-        process_status="healthy"
-      else
-        process_status="missing"
-      fi
-      ;;
-    satiksme_bot)
-      if "${adb_cmd[@]}" shell "su -c 'ps -A | grep -Eq \"satiksme-bot.current|satiksme-bot-service-loop\"'" >/dev/null 2>&1; then
-        process_status="healthy"
-      else
-        process_status="missing"
-      fi
-      ;;
-    site_notifier)
-      if "${adb_cmd[@]}" shell "su -c 'ps -A | grep -Eq \"site-notifications.current|site-notifier-service-loop\"'" >/dev/null 2>&1; then
-        process_status="healthy"
-      else
-        process_status="missing"
-      fi
-      ;;
-  esac
-
   local -a resume_argv=()
   local resume_command="" quoted=""
   pixel_transport_append_cli_args resume_argv
@@ -1169,42 +1085,14 @@ intent_marker_seen=${ACTION_RESULT_LOG_MARKER_SEEN}
 artifact_staged=${manifest_staged}
 expected_release_id=${expected_release_id}
 live_release_path=${live_release_path:-unknown}
-process_status=${process_status}
 resume_command=${resume_command}
 selectedhash=${SELECTED_APK_HASH:-none}
 EOF
 }
 
-verify_redeploy_fallback() {
-  local expected_release_id="$1"
-  local live_release_path=""
-  local process_pattern=""
-
-  case "${COMPONENT}" in
-    train_bot) process_pattern='train-bot.current|train-bot-service-loop' ;;
-    satiksme_bot) process_pattern='satiksme-bot.current|satiksme-bot-service-loop' ;;
-    *)
-      return 1
-      ;;
-  esac
-
-  ensure_component_release_manifest_staged "${COMPONENT}" >/dev/null 2>&1 || return 1
-  live_release_path="$(component_live_release_path "${COMPONENT}")"
-  [[ -n "${live_release_path}" && "${live_release_path}" == *"${expected_release_id}"* ]] || return 1
-  "${adb_cmd[@]}" shell "su -c 'ps -A | grep -Eq \"${process_pattern}\"'" >/dev/null 2>&1 || return 1
-  return 0
-}
-
 runtime_freshness_scope_for_component() {
-  case "${1}" in
-    dns) printf 'dns\n' ;;
-    ssh) printf 'ssh\n' ;;
-    vpn) printf 'vpn\n' ;;
-    ticket_screen) printf 'ticket_screen\n' ;;
-    train_bot) printf 'train_bot\n' ;;
-    satiksme_bot) printf 'satiksme_bot\n' ;;
-    site_notifier) printf 'site_notifier\n' ;;
-    subscription_bot) printf 'subscription_bot\n' ;;
+  case "$1" in
+    ssh|vpn|ticket_screen) printf '%s\n' "$1" ;;
   esac
 }
 
@@ -1228,63 +1116,6 @@ runtime_action_repairs_assets() {
     bootstrap|redeploy_component) return 0 ;;
     *) return 1 ;;
   esac
-}
-
-runtime_scope_requires_current_apk() {
-  case "$1" in
-    dns|remote|rooted) return 1 ;;
-    *) return 0 ;;
-  esac
-}
-
-verify_live_dns_runtime_assets() {
-  local local_hash="" host_hash="" chroot_hash=""
-  local_hash="$(sha256_file "${APP_ROOT}/app/src/main/assets/runtime/templates/rooted/adguardhome-start")"
-  host_hash="$(remote_sha256_file "/data/local/pixel-stack/templates/rooted/adguardhome-start")"
-  chroot_hash="$(remote_sha256_file "/data/local/pixel-stack/chroots/adguardhome/usr/local/bin/adguardhome-start")"
-  [[ "${host_hash}" == "${local_hash}" ]] || return 1
-  [[ "${chroot_hash}" == "${local_hash}" ]] || return 1
-}
-
-verify_live_dns_runtime() {
-  verify_live_dns_runtime_assets || return 1
-  "${adb_cmd[@]}" shell "su -c 'ss -ltn 2>/dev/null | grep -Eq \"[.:]53[[:space:]]\" && ss -ltn 2>/dev/null | grep -Eq \"127\\.0\\.0\\.1:8080[[:space:]]\" && chroot /data/local/pixel-stack/chroots/adguardhome /usr/local/bin/adguardhome-start --remote-healthcheck >/dev/null 2>&1'" >/dev/null 2>&1
-}
-
-dns_runtime_enabled_on_device() {
-  local config_json=""
-  config_json="$(pixel_transport_remote_cat "/data/local/pixel-stack/conf/orchestrator-config-v1.json" 2>/dev/null || true)"
-  PIXEL_ORCHESTRATOR_CONFIG_JSON="${config_json}" python3 - <<'PY'
-import json
-import os
-import sys
-
-try:
-    config = json.loads(os.environ.get("PIXEL_ORCHESTRATOR_CONFIG_JSON") or "{}")
-except (TypeError, ValueError):
-    sys.exit(0)
-
-modules = config.get("modules") or {}
-dns = modules.get("dns") or {}
-sys.exit(0 if dns.get("enabled", True) else 1)
-PY
-}
-
-verify_dns_runtime_stopped() {
-  pixel_transport_root_shell '
-for pid_file in /data/local/pixel-stack/run/adguardhome-service-loop.pid /data/local/pixel-stack/run/adguardhome-host.pid; do
-  [ -f "$pid_file" ] || continue
-  pid=$(sed -n "1p" "$pid_file" 2>/dev/null | tr -d "\r" || true)
-  [ -n "$pid" ] || continue
-  if kill -0 "$pid" >/dev/null 2>&1; then
-    exit 1
-  fi
-done
-if ps -A -o NAME= 2>/dev/null | grep -Fx "AdGuardHome" >/dev/null 2>&1; then
-  exit 1
-fi
-exit 0
-' >/dev/null 2>&1
 }
 
 verify_runtime_assets_pre_action() {
@@ -1312,7 +1143,7 @@ verify_runtime_assets_pre_action() {
         printf '%s\n' "${output}" >&2
         return 1
       fi
-      if runtime_scope_requires_current_apk "${scope}" && (( SKIP_BUILD == 1 && APK_INSTALLED_THIS_RUN == 0 )); then
+      if (( SKIP_BUILD == 1 && APK_INSTALLED_THIS_RUN == 0 )); then
         if [[ "${SELECTED_APK_SIGNED}" == "1" && -n "${SELECTED_APK_HASH}" && "${DEVICE_APK_HASH}" == "${SELECTED_APK_HASH}" ]]; then
           RUNTIME_ASSET_REPAIR_ACTION="apk_refresh"
         else
@@ -1321,11 +1152,7 @@ verify_runtime_assets_pre_action() {
           return 1
         fi
       fi
-      if runtime_scope_requires_current_apk "${scope}"; then
-        RUNTIME_ASSET_REPAIR_ACTION="apk_refresh"
-      else
-        RUNTIME_ASSET_REPAIR_ACTION="component_release"
-      fi
+      RUNTIME_ASSET_REPAIR_ACTION="apk_refresh"
       echo "Runtime asset precheck stale (scope=${scope}); continuing because ${ACTION} is expected to repair it via ${RUNTIME_ASSET_REPAIR_ACTION}."
       while IFS= read -r line; do
         [[ -n "${line}" ]] && echo "INFO: ${line}"
@@ -1378,45 +1205,7 @@ verify_runtime_assets_after_action() {
       ;;
   esac
 
-  case "${scope}" in
-    dns|readiness)
-      if dns_runtime_enabled_on_device; then
-        if verify_live_dns_runtime; then
-          echo "Live DNS runtime after action: converged"
-        else
-          echo "Live DNS runtime after action: stale" >&2
-          identity_endpoint_status_summary >&2
-          return 1
-        fi
-      elif verify_live_dns_runtime_assets && verify_dns_runtime_stopped; then
-        echo "Live DNS runtime after action: disabled as configured"
-      else
-        echo "Disabled DNS runtime after action: state mismatch" >&2
-        return 1
-      fi
-      ;;
-  esac
-}
 
-action_implies_remote_bringup() {
-  case "${ACTION}" in
-    bootstrap|start_all|health)
-      return 0
-      ;;
-    start_component|restart_component|redeploy_component)
-      [[ "${COMPONENT}" == "dns" || "${COMPONENT}" == "remote" ]]
-      return $?
-      ;;
-    *)
-      return 1
-      ;;
-  esac
-}
-
-identity_endpoint_status_summary() {
-  local status_line=""
-  status_line="$("${adb_cmd[@]}" shell "su -c 'set +e; rootfs=\"/data/local/pixel-stack/chroots/adguardhome\"; helper=\"/usr/local/bin/adguardhome-start\"; if [ ! -x \"\${rootfs}\${helper}\" ]; then echo \"mode=unknown inject_code=unavailable remote_healthcheck=helper_missing\"; exit 0; fi; output=\$(chroot \"\${rootfs}\" \"\${helper}\" --remote-healthcheck-debug 2>/dev/null || true); mode=\$(printf \"%s\n\" \"\${output}\" | sed -n \"s/^doh_mode=//p\" | head -n1); inject_code=\$(printf \"%s\n\" \"\${output}\" | sed -n \"s/^identity_inject_code=//p\" | head -n1); remote_healthcheck=\$(printf \"%s\n\" \"\${output}\" | sed -n \"s/^remote_healthcheck=//p\" | head -n1); [ -n \"\${mode}\" ] || mode=unknown; [ -n \"\${inject_code}\" ] || inject_code=unavailable; [ -n \"\${remote_healthcheck}\" ] || remote_healthcheck=unknown; echo \"mode=\${mode} inject_code=\${inject_code} remote_healthcheck=\${remote_healthcheck}\"'" | tr -d '\r' | sed -n '1p')"
-  echo "Identity endpoint check: ${status_line:-unavailable}"
 }
 
 run_phase runtime_precheck verify_runtime_assets_pre_action
@@ -1436,10 +1225,7 @@ component_release_owner_component() {
 }
 
 component_requires_release_manifest() {
-  case "${1}" in
-    ddns|ticket_screen) return 1 ;;
-    *) return 0 ;;
-  esac
+  [[ "$1" == "ssh" || "$1" == "vpn" ]]
 }
 
 component_release_manifest_component() {
@@ -1819,7 +1605,6 @@ dispatch_orchestrator_action() {
     restart_component) supervisor_action="lv.jolkins.pixelorchestrator.action.RESTART_COMPONENT" ;;
     redeploy_component) supervisor_action="lv.jolkins.pixelorchestrator.action.REDEPLOY_COMPONENT" ;;
     health_component) supervisor_action="lv.jolkins.pixelorchestrator.action.HEALTH_COMPONENT" ;;
-    sync_ddns) supervisor_action="lv.jolkins.pixelorchestrator.action.SYNC_DDNS" ;;
     export_bundle) supervisor_action="lv.jolkins.pixelorchestrator.action.EXPORT_BUNDLE" ;;
     cleanup) supervisor_action="lv.jolkins.pixelorchestrator.action.CLEANUP" ;;
     *)
@@ -1859,33 +1644,11 @@ dispatch_orchestrator_action() {
 }
 
 staging_started_ms="$(now_ms)"
-if [[ -n "${CONFIG_FILE}" || -n "${SSH_PUBLIC_KEY_FILE}" || -n "${SSH_PASSWORD_HASH_FILE}" || -n "${DDNS_TOKEN_FILE}" || -n "${ADMIN_PASSWORD_FILE}" || -n "${IPINFO_LITE_TOKEN_FILE}" || -n "${ACME_TOKEN_FILE}" || -n "${TRAIN_BOT_ENV_FILE}" || -n "${SATIKSME_BOT_ENV_FILE}" || -n "${SITE_NOTIFIER_ENV_FILE}" || -n "${SUBSCRIPTION_BOT_ENV_FILE}" || -n "${VPN_AUTH_KEY_FILE}" ]]; then
+if [[ -n "${CONFIG_FILE}${SSH_PUBLIC_KEY_FILE}${SSH_PASSWORD_HASH_FILE}${VPN_AUTH_KEY_FILE}" ]]; then
   echo "Provisioning runtime config/secrets"
   provision_file "${CONFIG_FILE}" "/data/local/pixel-stack/conf/orchestrator-config-v1.json" "orchestrator-config-v1.json"
   provision_file "${SSH_PUBLIC_KEY_FILE}" "/data/local/pixel-stack/conf/ssh/authorized_keys" "authorized_keys"
   provision_file "${SSH_PASSWORD_HASH_FILE}" "/data/local/pixel-stack/conf/ssh/root_password.hash" "root_password.hash"
-  provision_file "${DDNS_TOKEN_FILE}" "/data/local/pixel-stack/conf/ddns/cloudflare-token" "cloudflare-token"
-  provision_file "${ADMIN_PASSWORD_FILE}" "/data/local/pixel-stack/conf/adguardhome/remote-admin-password" "remote-admin-password"
-  provision_file "${ADMIN_PASSWORD_FILE}" "/data/local/pixel-stack/chroots/adguardhome/etc/pixel-stack/remote-dns/secrets/admin-password" "remote-admin-password-chroot-secret"
-  provision_file "${IPINFO_LITE_TOKEN_FILE}" "/data/local/pixel-stack/conf/adguardhome/ipinfo-lite-token" "ipinfo-lite-token"
-  provision_file "${IPINFO_LITE_TOKEN_FILE}" "/data/local/pixel-stack/chroots/adguardhome/etc/pixel-stack/remote-dns/secrets/ipinfo-lite-token" "ipinfo-lite-token-chroot-secret"
-  if [[ -n "${ADMIN_PASSWORD_FILE}" && -x "$(command -v htpasswd 2>/dev/null || true)" ]]; then
-    admin_password_value="$(tr -d '\r' < "${ADMIN_PASSWORD_FILE}" | head -n1)"
-    if [[ -n "${admin_password_value}" ]]; then
-      admin_hash_tmp="$(mktemp)"
-      generate_bcrypt_hash "${admin_password_value}" > "${admin_hash_tmp}"
-      provision_file "${admin_hash_tmp}" "/data/local/pixel-stack/conf/adguardhome/remote-admin-password.hash" "remote-admin-password.hash"
-      provision_file "${admin_hash_tmp}" "/data/local/pixel-stack/chroots/adguardhome/etc/pixel-stack/remote-dns/secrets/admin-password.hash" "remote-admin-password.hash-chroot-secret"
-      rm -f "${admin_hash_tmp}"
-    fi
-  fi
-  # One-release compatibility path for devices still reading the old location during transition.
-  provision_file "${ADMIN_PASSWORD_FILE}" "/data/local/pixel-stack/conf/pihole-rooted/remote-admin-password" "remote-admin-password-legacy"
-  provision_file "${ACME_TOKEN_FILE}" "/data/local/pixel-stack/conf/ddns/cloudflare-token" "cloudflare-token-acme"
-  provision_file "${TRAIN_BOT_ENV_FILE}" "/data/local/pixel-stack/conf/apps/train-bot.env" "train-bot.env"
-  provision_file "${SATIKSME_BOT_ENV_FILE}" "/data/local/pixel-stack/conf/apps/satiksme-bot.env" "satiksme-bot.env"
-  provision_file "${SITE_NOTIFIER_ENV_FILE}" "/data/local/pixel-stack/conf/apps/site-notifications.env" "site-notifications.env"
-  provision_file "${SUBSCRIPTION_BOT_ENV_FILE}" "/data/local/pixel-stack/conf/apps/subscription-bot.env" "subscription-bot.env"
   provision_file "${VPN_AUTH_KEY_FILE}" "/data/local/pixel-stack/conf/vpn/tailscale-authkey" "tailscale-authkey"
 fi
 
@@ -1953,7 +1716,7 @@ case "${ACTION}" in
   cleanup)
     wait_timeout_sec=600
     ;;
-  health|health_component|sync_ddns|export_bundle)
+  health|health_component|export_bundle)
     wait_timeout_sec=120
     ;;
 esac
@@ -1973,12 +1736,7 @@ if (( action_wait_rc != 0 )) &&
   ACTION_RESULT_SUMMARY="$(collect_component_redeploy_timeout_summary "${expected_release_id}")"
   echo "Redeploy recovery summary:"
   printf '%s\n' "${ACTION_RESULT_SUMMARY}"
-  if verify_redeploy_fallback "${expected_release_id}"; then
-    ACTION_RESULT_SOURCE="verification-fallback"
-    echo "WARN: terminal action marker missing; runtime verification passed for ${COMPONENT} redeploy"
-  else
-    exit 1
-  fi
+  exit 1
 elif (( action_wait_rc != 0 )); then
   exit "${action_wait_rc}"
 fi
@@ -1999,9 +1757,5 @@ fi
 
 if [[ "${ACTION}" == "health" || "${ACTION}" == "start_all" || "${ACTION}" == "bootstrap" || "${ACTION}" == "start_component" ]]; then
   echo "Quick listener checks:"
-  "${adb_cmd[@]}" shell "su -c 'ss -ltn 2>/dev/null | grep -E \":53 |:2222 |:2789 |:443 |:2790 \" || true'" || true
-fi
-
-if action_implies_remote_bringup; then
-  identity_endpoint_status_summary
+  "${adb_cmd[@]}" shell "su -c 'ss -ltn 2>/dev/null | grep -E \":2222 |:9388 \" || true'" || true
 fi

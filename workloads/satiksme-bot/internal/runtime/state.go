@@ -58,8 +58,6 @@ type ChatAnalyzerStatus struct {
 	LastBatchStatus              string
 	SelectedModel                string
 	LastErrorCode                string
-	ModelCircuitOpenUntil        time.Time
-	StaleBatchesRecovered        int
 }
 
 type State struct {
@@ -121,7 +119,7 @@ func (s *State) RecordChatAnalyzerCollection(at time.Time, count, skippedStale i
 	s.chatAnalyzer.LastErrorCode = errorCode
 }
 
-func (s *State) RecordChatAnalyzerProcess(at time.Time, batchID, batchStatus, selectedModel, errorCode string, circuitOpenUntil time.Time) {
+func (s *State) RecordChatAnalyzerProcess(at time.Time, batchID, batchStatus, selectedModel, errorCode string) {
 	if s == nil {
 		return
 	}
@@ -132,7 +130,6 @@ func (s *State) RecordChatAnalyzerProcess(at time.Time, batchID, batchStatus, se
 	s.chatAnalyzer.LastBatchID = batchID
 	s.chatAnalyzer.LastBatchStatus = batchStatus
 	s.chatAnalyzer.SelectedModel = selectedModel
-	s.chatAnalyzer.ModelCircuitOpenUntil = circuitOpenUntil.UTC()
 	if errorCode == "" && batchStatus != "failed" {
 		s.chatAnalyzer.LastProcessSuccess = at
 		s.chatAnalyzer.LastProcessErrorAt = time.Time{}
@@ -148,15 +145,6 @@ func (s *State) RecordChatAnalyzerProcess(at time.Time, batchID, batchStatus, se
 		errorCode = "batch_failed"
 	}
 	s.chatAnalyzer.LastErrorCode = errorCode
-}
-
-func (s *State) RecordChatAnalyzerStaleRecovery(count int) {
-	if s == nil || count <= 0 {
-		return
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.chatAnalyzer.StaleBatchesRecovered += count
 }
 
 func (s *State) RecordChatAnalyzerExpiredPending(count int) {

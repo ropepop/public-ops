@@ -1,4 +1,4 @@
-module github.com/ropepop/ops/workloads/qbittorrent-housekeeper
+module github.com/exampleowner/ops/workloads/qbittorrent-housekeeper
 
 go 1.26.0
 

@@ -10,10 +10,10 @@ import (
 	"time"
 	_ "time/tzdata"
 
-	"github.com/ropepop/ops/workloads/ticket-remote/internal/auth"
+	"github.com/exampleowner/ops/workloads/ticket-remote/internal/auth"
 )
 
-const defaultOIDCIssuer = "https://auth.spacetimedb.com/oidc"
+const defaultOIDCIssuer = "https://example.invalid/oidc"
 const defaultNoViewerStopDelay = 60 * time.Second
 const DurationNever time.Duration = -1
 const DefaultPhoneTimeZone = "Europe/Riga"
@@ -94,7 +94,7 @@ func Load() (Config, error) {
 		Port:                getenvInt("TICKET_REMOTE_PORT", 9338),
 		Production:          getenvBool("TICKET_REMOTE_PRODUCTION", false),
 		PublicBaseURL:       strings.TrimRight(getenv("TICKET_REMOTE_PUBLIC_BASE_URL", "https://example.invalid"), "/"),
-		TicketID:            getenv("TICKET_REMOTE_TICKET_ID", "vivi-default"),
+		TicketID:            getenv("TICKET_REMOTE_TICKET_ID", "example-service-10"),
 		TicketDisplayName:   getenv("TICKET_REMOTE_TICKET_DISPLAY_NAME", "ViVi timed ticket"),
 		BootstrapAdminEmail: normalizeEmail(getenv("TICKET_REMOTE_BOOTSTRAP_ADMIN_EMAIL", "user@example.invalid")),
 		CookieName:          getenv("TICKET_REMOTE_COOKIE_NAME", "ticket_remote_session"),
@@ -114,13 +114,13 @@ func Load() (Config, error) {
 		},
 		State: StateConfig{
 			Backend:                        getenv("TICKET_REMOTE_STATE_BACKEND", "auto"),
-			TicketID:                       getenv("TICKET_REMOTE_TICKET_ID", "vivi-default"),
+			TicketID:                       getenv("TICKET_REMOTE_TICKET_ID", "example-service-10"),
 			SpacetimeHost:                  strings.TrimRight(getenv("TICKET_REMOTE_SPACETIME_HOST", "https://maincloud.spacetimedb.com"), "/"),
 			SpacetimeDatabase:              getenv("TICKET_REMOTE_SPACETIME_DATABASE", ""),
 			SpacetimeClientURL:             strings.TrimRight(getenv("TICKET_REMOTE_SPACETIME_CLIENT_URL", ""), "/"),
 			SpacetimeSidecarWriteTokenFile: getenv("TICKET_REMOTE_SPACETIME_SIDECAR_WRITE_TOKEN_FILE", ""),
 			HTTPTimeout:                    getenvTimeout("TICKET_REMOTE_SPACETIME_HTTP_TIMEOUT", 10*time.Second),
-			AuthIssuer:                     strings.TrimRight(getenv("TICKET_REMOTE_SPACETIME_AUTH_ISSUER", "https://auth.spacetimedb.com/oidc"), "/"),
+			AuthIssuer:                     strings.TrimRight(getenv("TICKET_REMOTE_SPACETIME_AUTH_ISSUER", "https://example.invalid/oidc"), "/"),
 			AuthAudience:                   getenv("TICKET_REMOTE_SPACETIME_AUTH_CLIENT_ID", ""),
 		},
 		Phone: PhoneConfig{

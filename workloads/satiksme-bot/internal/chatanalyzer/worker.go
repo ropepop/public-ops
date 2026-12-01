@@ -3,10 +3,12 @@ package chatanalyzer
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"net/http"
 	"os"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -17,6 +19,9 @@ import (
 	"satiksmebot/internal/store"
 )
 
+// maxOutputAttempts bounds failed unreadable jobs independently of provider failures.
+const maxOutputAttempts = 3
+
 type Pass struct {
 	Collected int64                    `json:"collected"`
 	Processed bool                     `json:"processed"`
@@ -25,19 +30,19 @@ type Pass struct {
 }
 
 type Worker struct {
-	Settings                   Settings
-	Database                   *store.SpacetimeStore
-	Collector                  *Collector
-	Analyzer                   *Model
-	Effects                    *Effects
-	Health                     *runtime.State
-	Now                        func() time.Time
-	CatalogPath                string
-	Catalog                    *model.Catalog
-	LiveSource                 string
-	Client                     *http.Client
-	consecutiveModelFailures   int64
-	circuitUntil, lastRecovery time.Time
+	Settings        Settings
+	Database        *store.SpacetimeStore
+	Collector       *Collector
+	Analyzer        *Model
+	Effects         *Effects
+	Health          *runtime.State
+	Now             func() time.Time
+	CatalogPath     string
+	Catalog         *model.Catalog
+	LiveSource      string
+	Client          *http.Client
+	retryTurn       bool
+	oldestFreshTurn bool
 }
 
 func NewWorker(settings Settings, database *store.SpacetimeStore, collector *Collector, analyzer *Model, effects *Effects, catalogPath string, catalog *model.Catalog, liveSource string, client *http.Client) *Worker {
@@ -61,8 +66,6 @@ func ErrorCode(error string) string {
 		return "model_output_invalid"
 	case strings.Contains(text, "deadline"), strings.Contains(text, "timeout"):
 		return "timeout"
-	case strings.Contains(text, "circuit"):
-		return "model_circuit_open"
 	case strings.Contains(text, "model"):
 		return "model_request_failed"
 	default:
@@ -73,16 +76,6 @@ func ErrorCode(error string) string {
 func (w *Worker) maintenance(at time.Time, code string) {
 	w.Health.RecordChatAnalyzerMaintenance(at, code)
 }
-func (w *Worker) recover() {
-	now := w.Now()
-	if !w.lastRecovery.IsZero() && now.Sub(w.lastRecovery) < 5*time.Minute {
-		return
-	}
-	// The canonical store records terminal batches only. No invented recovery table.
-	w.lastRecovery = now
-	w.maintenance(now, "")
-}
-
 func (w *Worker) Collect(ctx context.Context) (int64, error) {
 	at := w.Now()
 	result, err := w.Collector.Collect(ctx, w.Database, at)
@@ -105,7 +98,6 @@ func (w *Worker) Collect(ctx context.Context) (int64, error) {
 			checkpoints[item.ChatID] = item.MessageID
 		}
 	}
-	// Stable order keeps multi-chat outcomes deterministic without changing admission.
 	chats := make([]string, 0, len(checkpoints))
 	for chat := range checkpoints {
 		chats = append(chats, chat)
@@ -125,84 +117,22 @@ func (w *Worker) Collect(ctx context.Context) (int64, error) {
 	return int64(len(result.Messages)), nil
 }
 
-func (w *Worker) expire(ctx context.Context, now time.Time) (bool, error) {
+func (w *Worker) expire(ctx context.Context, pending []store.ChatAnalyzerMessage, now time.Time) ([]store.ChatAnalyzerMessage, error) {
 	age := w.Settings.Options.SatiksmeChatAnalyzerMaxMessageAge
-	if age <= 0 {
-		return true, nil
-	}
-	pending, err := w.Database.ListPendingChatAnalyzerMessages(ctx, 5000)
-	if err != nil {
-		return false, err
-	}
+	fresh := make([]store.ChatAnalyzerMessage, 0, len(pending))
 	expired := 0
 	for _, item := range pending {
-		if item.MessageDate.IsZero() || !item.MessageDate.Before(now.Add(-age)) {
+		if age <= 0 || item.MessageDate.IsZero() || !item.MessageDate.Before(now.Add(-age)) {
+			fresh = append(fresh, item)
 			continue
 		}
-		err := w.Database.MarkChatAnalyzerMessageProcessed(ctx, store.ChatAnalyzerMessageOutcome{ID: item.ID, Status: "ignored", AnalysisJSON: batchOutcomeJSON("", "ignored", "message exceeded processing age limit", nil), ProcessedAt: now})
-		if err != nil {
-			return false, err
+		if err := w.Database.MarkChatAnalyzerMessageProcessed(ctx, store.ChatAnalyzerMessageOutcome{ID: item.ID, Status: "ignored", LastError: "source_expired", ProcessedAt: now}); err != nil {
+			return nil, err
 		}
 		expired++
 	}
 	w.Health.RecordChatAnalyzerExpiredPending(expired)
-	return len(pending) < 5000, nil
-}
-
-func (w *Worker) reconcile(ctx context.Context, pending []store.ChatAnalyzerMessage, now time.Time) ([]store.ChatAnalyzerMessage, int64, error) {
-	seen := make(map[string]struct{})
-	var ids []string
-	var since time.Time
-	for _, item := range pending {
-		action := strings.TrimSpace(item.AppliedActionID)
-		if !strings.HasPrefix(action, chatAnalyzerActionIDPrefix) {
-			continue
-		}
-		if _, ok := seen[action]; !ok {
-			seen[action] = struct{}{}
-			ids = append(ids, action)
-		}
-		for _, at := range []time.Time{item.MessageDate, item.ReceivedAt, item.ProcessedAt} {
-			if !at.IsZero() && (since.IsZero() || at.Before(since)) {
-				since = at.UTC()
-			}
-		}
-	}
-	if len(ids) == 0 {
-		return pending, 0, nil
-	}
-	if since.After(now) {
-		since = time.Unix(0, 0).UTC()
-	}
-	committed, err := w.Effects.Reports.CommittedActionIDs(ctx, ids, since)
-	if err != nil {
-		return nil, 0, err
-	}
-	remaining := make([]store.ChatAnalyzerMessage, 0, len(pending))
-	var count int64
-	id := chatAnalyzerBatchID(now) + "-reconcile"
-	for _, item := range pending {
-		if _, ok := committed[strings.TrimSpace(item.AppliedActionID)]; !ok {
-			remaining = append(remaining, item)
-			continue
-		}
-		analysis := strings.TrimSpace(item.AnalysisJSON)
-		if analysis == "" {
-			analysis = batchOutcomeJSON(item.BatchID, "reconciled", "action was committed before message finalization", nil)
-		}
-		err := w.Database.MarkChatAnalyzerMessageProcessed(ctx, store.ChatAnalyzerMessageOutcome{ID: item.ID, Status: "applied", AnalysisJSON: analysis, AppliedActionID: strings.TrimSpace(item.AppliedActionID), AppliedTargetKey: item.AppliedTargetKey, BatchID: id, ProcessedAt: now})
-		if err != nil {
-			return nil, 0, err
-		}
-		count++
-	}
-	if count > 0 {
-		err := w.Database.SaveChatAnalyzerBatch(ctx, store.ChatAnalyzerBatch{ID: id, Status: "completed", StartedAt: now, FinishedAt: now, MessageCount: count, AppliedCount: count, Model: strings.TrimSpace(w.Settings.Options.SatiksmeChatAnalyzerModelName), ResultJSON: batchOutcomeJSON(id, "reconciled", "actions committed before message finalization", nil)})
-		if err != nil {
-			return nil, 0, err
-		}
-	}
-	return remaining, count, nil
+	return fresh, nil
 }
 
 func (w *Worker) live(ctx context.Context, catalog *model.Catalog) []model.LiveVehicle {
@@ -212,211 +142,303 @@ func (w *Worker) live(ctx context.Context, catalog *model.Catalog) []model.LiveV
 	if err != nil {
 		return nil
 	}
+	if vehicles == nil {
+		return []model.LiveVehicle{}
+	}
 	return vehicles
+}
+
+func (w *Worker) reloadCatalog() {
+	if body, err := os.ReadFile(w.CatalogPath); err == nil {
+		var next model.Catalog
+		if json.Unmarshal(body, &next) == nil {
+			w.Catalog = &next
+		}
+	}
 }
 
 func (w *Worker) ProcessPending(ctx context.Context) (Pass, error) {
 	now := w.Now()
-	complete, err := w.expire(ctx, now)
+	actions, err := w.Database.PrepareChatAnalyzerWork(ctx, 5000)
 	if err != nil {
-		w.maintenance(now, "pending_expiry_failed")
 		return Pass{}, err
 	}
-	if !complete {
-		w.maintenance(now, "")
-		return Pass{}, nil
+	var current []model.LiveVehicle
+	liveLoaded := false
+	for _, action := range actions {
+		if action.Request != nil && action.Request.TargetType == TargetVehicle {
+			w.reloadCatalog()
+			current = w.live(ctx, w.Catalog)
+			liveLoaded = current != nil
+			break
+		}
 	}
-	limit := int64(w.Settings.Options.SatiksmeChatAnalyzerBatchLimit)
-	if limit < 5000 {
-		limit = 5000
-	}
-	pending, err := w.Database.ListPendingChatAnalyzerMessages(ctx, limit)
+	stats, err := w.Effects.ApplyReady(ctx, actions, current)
 	if err != nil {
-		w.maintenance(now, "pending_list_failed")
 		return Pass{}, err
 	}
-	pending, reconciled, err := w.reconcile(ctx, pending, now)
+	pass := Pass{Processed: stats.Applied > 0 || stats.Errors > 0 || stats.Expired > 0}
+	pending, nextRetry, err := w.Database.ListPendingChatAnalyzerMessages(ctx, 5000)
+	pass.RetryAt = nextRetry
 	if err != nil {
-		w.maintenance(now, "action_reconciliation_failed")
-		return Pass{}, err
+		return pass, err
 	}
-	pass := Pass{Processed: reconciled > 0}
+	pending, err = w.expire(ctx, pending, now)
+	if err != nil {
+		return pass, err
+	}
 	if len(pending) == 0 {
 		w.maintenance(now, "")
 		return pass, nil
 	}
-	if w.circuitUntil.After(now) {
-		pass.RetryAt = w.circuitUntil
-		w.maintenance(now, "")
-		return pass, nil
-	}
-	ready := make([]store.ChatAnalyzerMessage, 0, w.Settings.Options.SatiksmeChatAnalyzerBatchLimit)
-	for _, item := range pending {
-		if w.Settings.Ready(item, now) {
-			if len(ready) < w.Settings.Options.SatiksmeChatAnalyzerBatchLimit {
-				ready = append(ready, item)
+	fresh, oldest, retry := -1, -1, -1
+	for i, message := range pending {
+		if message.Attempts == 0 {
+			if fresh < 0 || message.MessageDate.After(pending[fresh].MessageDate) {
+				fresh = i
 			}
-		} else {
-			retry := item.ProcessedAt.Add(w.Settings.RetryDelay(messageProcessingAttempts(item)))
-			if pass.RetryAt.IsZero() || retry.Before(pass.RetryAt) {
-				pass.RetryAt = retry
+			if oldest < 0 || message.MessageDate.Before(pending[oldest].MessageDate) {
+				oldest = i
 			}
+		} else if retry < 0 || message.ProcessedAt.Before(pending[retry].ProcessedAt) {
+			retry = i
 		}
 	}
-	if len(ready) == 0 {
-		w.maintenance(now, "")
-		return pass, nil
+	if w.oldestFreshTurn {
+		fresh = oldest
 	}
-	if body, err := os.ReadFile(w.CatalogPath); err == nil {
-		var catalog model.Catalog
-		if json.Unmarshal(body, &catalog) == nil {
-			w.Catalog = &catalog
-		}
+	selected := fresh
+	if selected < 0 || w.retryTurn && retry >= 0 {
+		selected = retry
+	}
+	ready := pending[selected : selected+1]
+	if !liveLoaded {
+		w.reloadCatalog()
 	}
 	catalog := w.Catalog
-	vehicles := w.live(ctx, catalog)
+	vehicles := current
+	if !liveLoaded {
+		vehicles = w.live(ctx, catalog)
+	}
 	incidents, err := w.Effects.Reports.ListActiveIncidents(ctx, catalog, now, 0, 50)
 	if err != nil {
 		w.maintenance(now, "incident_load_failed")
 		return Pass{}, err
 	}
 	w.maintenance(now, "")
-	batch, err := w.ProcessBatch(ctx, catalog, vehicles, incidents, ready, now)
+	var batch store.ChatAnalyzerBatch
+	order := []int{selected}
+	for i := range pending {
+		if i != selected {
+			order = append(order, i)
+		}
+	}
+	for _, index := range order {
+		ready = pending[index : index+1]
+		batch, err = w.ProcessBatch(ctx, catalog, vehicles, incidents, ready, now)
+		if err == nil {
+			break
+		}
+		var deferred *ModelError
+		if !errors.As(err, &deferred) || batch.MessageCount > 0 {
+			return pass, err
+		}
+		if deferred.Kind == "deferred" && (pass.RetryAt.IsZero() || deferred.RetryAt.Before(pass.RetryAt)) {
+			pass.RetryAt = deferred.RetryAt
+		}
+		w.maintenance(now, deferred.Code())
+		// An unavailable model must not strand a later model-free decision.
+	}
 	if err != nil {
-		return Pass{}, err
+		var unavailable *ModelError
+		if errors.As(err, &unavailable) && unavailable.Kind == "deferred" {
+			return pass, nil
+		}
+		return pass, err
+	}
+	if batch.MessageCount > 0 {
+		w.retryTurn = ready[0].Attempts == 0
+		if w.retryTurn {
+			w.oldestFreshTurn = !w.oldestFreshTurn
+		}
 	}
 	code := ""
 	if batch.Status == "failed" {
-		code = ErrorCode(batch.Error)
+		code = batch.Error
 	}
-	w.Health.RecordChatAnalyzerProcess(batch.FinishedAt, batch.ID, batch.Status, batch.SelectedModel, code, w.circuitUntil)
+	w.Health.RecordChatAnalyzerProcess(batch.FinishedAt, batch.ID, batch.Status, batch.SelectedModel, code)
 	return Pass{Processed: true, Batch: &batch}, nil
 }
 
-func (w *Worker) finalize(ctx context.Context, batch store.ChatAnalyzerBatch, outcomes []store.ChatAnalyzerMessageOutcome) error {
-	for _, outcome := range outcomes {
-		if err := w.Database.MarkChatAnalyzerMessageProcessed(ctx, outcome); err != nil {
-			return err
-		}
-	}
-	return w.Database.SaveChatAnalyzerBatch(ctx, batch)
-}
-
 func (w *Worker) ProcessBatch(ctx context.Context, catalog *model.Catalog, vehicles []model.LiveVehicle, incidents []model.IncidentSummary, messages []store.ChatAnalyzerMessage, now time.Time) (store.ChatAnalyzerBatch, error) {
-	if w.circuitUntil.After(now) {
-		return store.ChatAnalyzerBatch{}, fmt.Errorf("model circuit is open until %s", w.circuitUntil.UTC().Format(time.RFC3339))
-	}
+
 	if len(messages) == 0 {
 		return store.ChatAnalyzerBatch{}, nil
 	}
-	batch := store.ChatAnalyzerBatch{ID: chatAnalyzerBatchID(now), Status: "running", DryRun: w.Settings.Options.SatiksmeChatAnalyzerDryRun, StartedAt: now, MessageCount: int64(len(messages)), Model: strings.TrimSpace(w.Settings.Options.SatiksmeChatAnalyzerModelName)}
-	err := w.processBatch(ctx, catalog, vehicles, incidents, messages, &batch, now)
-	if err != nil {
-		batch.Status = "failed"
-		batch.FinishedAt = w.Now()
-		if batch.Error == "" {
-			batch.Error = "interrupted before completion"
-		}
-		if batch.ErrorCount == 0 {
-			batch.ErrorCount = int64(len(messages))
-		}
-		// A terminal failure receipt is independent of the canceled operation.
-		finish, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-		_ = w.Database.SaveChatAnalyzerBatch(finish, batch)
-		cancel()
-		w.Health.RecordChatAnalyzerProcess(w.Now(), batch.ID, batch.Status, batch.SelectedModel, ErrorCode(err.Error()), w.circuitUntil)
+	if len(messages) != 1 {
+		return store.ChatAnalyzerBatch{}, fmt.Errorf("one primary per dialogue is required")
 	}
-	return batch, err
+	ids := []string{messages[0].ID}
+	contextMessages, err := w.Database.ChatAnalyzerContext(ctx, ids)
+	if err != nil {
+		return store.ChatAnalyzerBatch{}, err
+	}
+	input := BatchInput{Catalog: catalog, Vehicles: vehicles, Incidents: incidents, Messages: messages, Context: contextMessages}
+	if _, skip := skipUnpostable(input, SearchLocations(input, hostQueries(input))); !skip {
+		if failure := w.Analyzer.Available(ctx); failure != nil {
+			return store.ChatAnalyzerBatch{}, failure
+		}
+	}
+	// Re-read durable source state before a model call, including after a lost acknowledgement.
+	sources, err := w.Database.BeginChatAnalyzerAnalysis(ctx, ids)
+	if err != nil || len(sources) == 0 {
+		return store.ChatAnalyzerBatch{}, err
+	}
+	batch := store.ChatAnalyzerBatch{ID: chatAnalyzerBatchID(now), Status: "failed", DryRun: w.Settings.Options.SatiksmeChatAnalyzerDryRun, StartedAt: now, MessageCount: int64(len(sources)), Model: strings.TrimSpace(w.Settings.Options.SatiksmeChatAnalyzerModelName)}
+	var plan Plan
+	analysisCtx := ctx
+	contextMessages = messageContext(BatchInput{Messages: sources, Context: contextMessages})
+	retryAllowed := func(ctx context.Context) bool {
+		pending, _, err := w.Database.ListPendingChatAnalyzerMessages(ctx, 5000)
+		if err != nil {
+			return false
+		}
+		return !slices.ContainsFunc(pending, func(m store.ChatAnalyzerMessage) bool { return m.ID != sources[0].ID && m.Attempts == 0 })
+	}
+	for {
+		if err != nil {
+			return batch, w.failAnalysis(ctx, &batch, sources, err, ModelExecution{})
+		}
+		var failure *ModelFailure
+		plan, failure = w.Analyzer.AnalyzeBatch(analysisCtx, BatchInput{Catalog: catalog, Vehicles: vehicles, Incidents: incidents,
+			Messages: sources, Context: contextMessages, retryAllowed: retryAllowed})
+		if failure == nil {
+			break
+		}
+		if failure.Error.Code() == "model_input_capacity" && len(failure.Execution.Calls) == 0 && failure.Execution.PriorReservations == 0 && !failure.Execution.Deadline.IsZero() {
+			// Only unsubmitted parser packing can shrink without repeating a charged interpretation.
+			if deadline, bounded := analysisCtx.Deadline(); !bounded || failure.Execution.Deadline.Before(deadline) {
+				bounded, cancel := context.WithDeadline(analysisCtx, failure.Execution.Deadline)
+				defer cancel()
+				analysisCtx = bounded
+			}
+
+			byID := map[int64]BatchItem{sources[0].MessageID: {Message: sources[0]}}
+			for _, message := range contextMessages {
+				byID[message.MessageID] = BatchItem{Message: message}
+			}
+			oldest := -1
+			for i, message := range contextMessages {
+				if replyAncestor(sources[0], message.MessageID, byID) {
+					continue
+				}
+				if oldest < 0 || message.MessageDate.Before(contextMessages[oldest].MessageDate) || message.MessageDate.Equal(contextMessages[oldest].MessageDate) && message.MessageID < contextMessages[oldest].MessageID {
+					oldest = i
+				}
+			}
+			if oldest >= 0 {
+				contextMessages = append(contextMessages[:oldest], contextMessages[oldest+1:]...)
+				continue
+			}
+		}
+		batch.SelectedModel = failure.Selected
+		err := w.failAnalysis(ctx, &batch, sources, failure.Error, failure.Execution)
+		if ctx.Err() != nil {
+			return batch, ctx.Err()
+		}
+		return batch, err
+	}
+	batch.Status, batch.FinishedAt = "completed", w.Now()
+	batch.SelectedModel, batch.ResultJSON = plan.Selected, plan.ResultJSON
+	batch.ReportCount, batch.VoteCount, batch.IgnoredCount = int64(len(plan.Decision.Reports)), int64(len(plan.Decision.Votes)), int64(len(plan.Decision.Ignored))
+	accepted := store.ChatAnalyzerAcceptedPlan{Batch: batch, Sources: plan.Sources, Actions: plan.Actions}
+	for _, message := range contextMessages {
+		accepted.ContextIDs = append(accepted.ContextIDs, message.ID)
+	}
+	for i := range accepted.Actions {
+		accepted.Actions[i].BatchID = batch.ID
+		accepted.Actions[i].AcceptedAt = batch.FinishedAt
+	}
+	for _, source := range plan.Sources {
+		if source.LastError != "" {
+			batch.ErrorCount++
+		}
+	}
+	if batch.DryRun {
+		batch.WouldApply = int64(len(plan.Actions))
+	}
+	accepted.Batch = batch
+	if err := w.Database.AcceptChatAnalyzerPlan(ctx, accepted); err != nil {
+		return batch, err
+	}
+	if !batch.DryRun {
+		var current []model.LiveVehicle
+		for _, action := range accepted.Actions {
+			if action.Request != nil && action.Request.TargetType == TargetVehicle {
+				current = w.live(ctx, catalog)
+				break
+			}
+		}
+		stats, err := w.Effects.ApplyReady(ctx, accepted.Actions, current)
+		if err != nil {
+			return batch, err
+		}
+		batch.AppliedCount, batch.ErrorCount = stats.Applied, batch.ErrorCount+stats.Errors
+		batch.IgnoredCount += stats.Expired
+		if err := w.Database.SaveChatAnalyzerBatch(ctx, batch); err != nil {
+			return batch, err
+		}
+	}
+	return batch, nil
 }
 
-func (w *Worker) processBatch(ctx context.Context, catalog *model.Catalog, vehicles []model.LiveVehicle, incidents []model.IncidentSummary, messages []store.ChatAnalyzerMessage, batch *store.ChatAnalyzerBatch, now time.Time) error {
-	directory := BuildStopDirectory(catalog)
-	items := make([]BatchItem, 0, len(messages))
+func (w *Worker) failAnalysis(ctx context.Context, batch *store.ChatAnalyzerBatch, messages []store.ChatAnalyzerMessage, cause error, execution ModelExecution) error {
+	batch.Status, batch.FinishedAt = "failed", w.Now()
+	batch.Error, batch.ErrorCount = ErrorCode(cause.Error()), int64(len(messages))
+	var sourceStatus, nextAnalysisAt string
+	providerOnly := ctx.Err() == nil && len(execution.Calls) > 0
+	for _, call := range execution.Calls {
+		providerOnly = providerOnly && (strings.HasPrefix(call.Outcome, "model_http_5") || call.Outcome == "model_request_timeout" || call.Outcome == "timeout" || call.Outcome == "model_request_failed")
+	}
+	if modelError, ok := cause.(*ModelError); ok {
+		batch.Error = modelError.Code()
+		providerOnly = providerOnly && (strings.HasPrefix(batch.Error, "model_http_5") || batch.Error == "model_provider_cooldown" || batch.Error == "model_request_timeout" || batch.Error == "timeout" || batch.Error == "model_request_failed" || batch.Error == "model_attempt_budget")
+		// Provider failures cannot consume the separate three-unreadable-job allowance.
+		if modelError.Code() == "model_input_capacity" || modelError.Code() == "model_output_invalid" && slices.ContainsFunc(messages, func(m store.ChatAnalyzerMessage) bool { return m.UnreadableAttempts+1 >= maxOutputAttempts }) {
+			sourceStatus = "failed"
+		} else if modelError.Kind == "deferred" && !modelError.RetryAt.IsZero() {
+			nextAnalysisAt = modelError.RetryAt.UTC().Format(time.RFC3339Nano)
+		}
+	}
+	if sourceStatus == "" && nextAnalysisAt == "" {
+		nextAnalysisAt = batch.FinishedAt.Add(max(time.Second, w.Settings.Options.SatiksmeChatAnalyzerProcessInterval)).UTC().Format(time.RFC3339Nano)
+	}
+
+	sources := make([]store.ChatAnalyzerSourcePlan, 0, len(messages))
 	for _, message := range messages {
-		items = append(items, BatchItem{Message: message, Candidates: BuildCandidateContext(catalog, vehicles, incidents, message.Text), StopDirectory: directory})
-	}
-	completion, failure := w.Analyzer.Analyze(ctx, items, incidents, nil, nil)
-	if failure != nil {
-		w.consecutiveModelFailures++
-		if w.consecutiveModelFailures >= 3 {
-			w.circuitUntil = now.Add(10 * time.Minute)
-		}
-		batch.Status = "failed"
-		batch.FinishedAt = w.Now()
-		batch.SelectedModel = strings.TrimSpace(failure.Selected)
-		batch.Error = failure.Error.Error()
-		batch.ErrorCount = int64(len(messages))
-		outcomes := make([]store.ChatAnalyzerMessageOutcome, 0, len(messages))
-		for _, message := range messages {
-			outcomes = append(outcomes, store.ChatAnalyzerMessageOutcome{ID: message.ID, Status: "pending", AnalysisJSON: analysisJSONWithProcessingAttempt(batchOutcomeJSON(batch.ID, "model_error", batch.Error, nil), int(nextMessageProcessingAttempt(message))), AppliedActionID: message.AppliedActionID, AppliedTargetKey: message.AppliedTargetKey, BatchID: batch.ID, LastError: batch.Error, ProcessedAt: batch.FinishedAt})
-		}
-		return w.finalize(ctx, *batch, outcomes)
-	}
-	w.consecutiveModelFailures = 0
-	w.circuitUntil = time.Time{}
-	decision := completion.Decision
-	batch.SelectedModel = strings.TrimSpace(completion.Selected)
-	if batch.SelectedModel == "" {
-		batch.SelectedModel = strings.TrimSpace(decision.ModelMeta.SelectedModel)
-	}
-	batch.ResultJSON = completion.Content
-	if validateUniqueBatchDecisionSources(items, decision) == nil {
-		fresh := w.live(ctx, catalog)
-		reasoning := append([]BatchItem(nil), items...)
-		if len(fresh) > 0 {
-			for i := range reasoning {
-				reasoning[i].Candidates = BuildCandidateContext(catalog, fresh, incidents, reasoning[i].Message.Text)
+		next := nextAnalysisAt
+		if providerOnly {
+			delay := 20 * time.Second
+			for attempt := int64(1); attempt < message.Attempts && delay < 5*time.Minute; attempt++ {
+				delay = min(2*delay, 5*time.Minute)
 			}
-		}
-		reasoning, ids := locationReasoningItems(reasoning, decision)
-		if len(ids) > 0 {
-			if reasoned, failed := w.Analyzer.Analyze(ctx, reasoning, incidents, &decision, ids); failed == nil {
-				decision = mergeLocationReasoningDecision(decision, reasoned.Decision, ids)
-				items = reasoning
-				if strings.TrimSpace(reasoned.Selected) != "" {
-					batch.SelectedModel = strings.TrimSpace(reasoned.Selected)
-				}
-				batch.ResultJSON = combinedBatchResultJSON(completion.Content, reasoned.Content)
+			at := batch.FinishedAt.Add(delay)
+			if modelError, ok := cause.(*ModelError); ok && modelError.RetryAt.After(at) {
+				at = modelError.RetryAt
 			}
+			if age := w.Settings.Options.SatiksmeChatAnalyzerMaxMessageAge; age > 0 && !message.MessageDate.IsZero() && at.After(message.MessageDate.Add(age)) {
+				at = message.MessageDate.Add(age)
+			}
+			next = at.UTC().Format(time.RFC3339Nano)
 		}
+		sources = append(sources, store.ChatAnalyzerSourcePlan{ID: message.ID, Attempt: message.Attempts, Status: sourceStatus, AnalysisJSON: message.AnalysisJSON, LastError: batch.Error, NextAnalysisAt: next})
 	}
-	batch.ReportCount = int64(len(decision.Reports))
-	batch.VoteCount = int64(len(decision.Votes))
-	batch.IgnoredCount = int64(len(decision.Ignored))
-	var outcomes map[int64]batchMessageOutcome
-	if err := validateUniqueBatchDecisionSources(items, decision); err != nil {
-		batch.ErrorCount = int64(len(items))
-		outcomes = make(map[int64]batchMessageOutcome, len(items))
-		for _, item := range items {
-			outcomes[item.Message.MessageID] = batchMessageOutcome{status: "uncertain", analysisJSON: batchOutcomeJSON(batch.ID, "invalid_model_output", err.Error(), nil), lastError: err.Error()}
-		}
-	} else {
-		var stats EffectStats
-		var err error
-		outcomes, stats, err = w.Effects.Evaluate(ctx, catalog, incidents, items, decision, batch.ID, now)
-		if err != nil {
-			return err
-		}
-		batch.IgnoredCount += stats.Expired
-		batch.WouldApply = stats.WouldApply
-		batch.AppliedCount = stats.Applied
-		batch.ErrorCount = stats.Errors
-	}
-	batch.Status = "completed"
-	batch.FinishedAt = w.Now()
-	final := make([]store.ChatAnalyzerMessageOutcome, 0, len(messages))
-	for _, message := range messages {
-		outcome, ok := outcomes[message.MessageID]
-		if !ok {
-			outcome = batchMessageOutcome{status: "ignored", analysisJSON: batchOutcomeJSON(batch.ID, "ignored", "model returned no decision", nil), lastError: "model returned no decision"}
-		}
-		final = append(final, store.ChatAnalyzerMessageOutcome{ID: message.ID, Status: outcome.status, AnalysisJSON: analysisJSONWithProcessingAttempt(outcome.analysisJSON, int(nextMessageProcessingAttempt(message))), AppliedActionID: outcome.appliedActionID, AppliedTargetKey: outcome.appliedTargetKey, BatchID: batch.ID, LastError: outcome.lastError, ProcessedAt: batch.FinishedAt})
-	}
-	return w.finalize(ctx, *batch, final)
+	finish, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
+	defer cancel()
+	return w.Database.FailChatAnalyzerAnalysis(finish, *batch, sources)
 }
 
 func (w *Worker) Once(ctx context.Context) (Pass, error) {
-	w.recover()
 	collected, err := w.Collect(ctx)
 	if err != nil {
 		return Pass{}, err
@@ -428,9 +450,8 @@ func (w *Worker) Once(ctx context.Context) (Pass, error) {
 
 func (w *Worker) Run(ctx context.Context) error {
 	defer w.Collector.Shutdown()
-	w.recover()
-	var nextCollect, last time.Time
-	nextProcess := w.Settings.Scheduled(w.Now())
+	var nextCollect time.Time
+	nextProcess := w.Settings.WindowOpen(w.Now())
 	var delay time.Duration
 	for {
 		if err := ctx.Err(); err != nil {
@@ -444,37 +465,44 @@ func (w *Worker) Run(ctx context.Context) error {
 		case <-timer.C:
 		}
 		now := w.Now()
-		w.recover()
 		if !now.Before(nextCollect) {
 			count, err := w.Collect(ctx)
 			if err != nil {
 				log.Print("private analyzer collection failed")
 			} else if count > 0 {
-				event := w.Settings.Throttled(now, last)
+				event := w.Settings.WindowOpen(w.Now())
 				if nextProcess.IsZero() || event.Before(nextProcess) {
 					nextProcess = event
 				}
 			}
-			nextCollect = now.Add(w.Settings.Options.SatiksmeChatAnalyzerPollInterval)
+			nextCollect = w.Now().Add(w.Settings.Options.SatiksmeChatAnalyzerPollInterval)
+			var flood *telegramFloodWait
+			if errors.As(err, &flood) {
+				until := w.Now().Add(time.Duration(flood.seconds+1) * time.Second)
+				if until.After(nextCollect) {
+					nextCollect = until
+				}
+			}
 		}
-		var retry time.Time
+		now = w.Now()
+		if open := w.Settings.WindowOpen(now); now.Before(open) {
+			nextProcess = open
+		}
 		if !now.Before(nextProcess) {
 			pass, err := w.ProcessPending(ctx)
 			if err != nil {
 				log.Print("private analyzer processing failed")
 				pass = Pass{}
 			}
-			if pass.Processed {
-				last = now
+			now = w.Now()
+			nextProcess = w.Settings.WindowOpen(now.Add(w.Settings.Options.SatiksmeChatAnalyzerPollInterval))
+			if pass.Batch != nil && pass.Batch.MessageCount > 0 {
+				nextProcess = w.Settings.WindowOpen(now)
 			}
-			nextProcess = w.Settings.Throttled(w.Settings.Scheduled(now.Add(time.Second)), last)
-			if !pass.RetryAt.IsZero() {
-				retry = w.Settings.Throttled(pass.RetryAt, last)
-				if nextProcess.IsZero() || retry.Before(nextProcess) {
-					nextProcess = retry
-				}
+			if pass.RetryAt.After(now) {
+				nextProcess = w.Settings.WindowOpen(pass.RetryAt)
 			}
 		}
-		delay = w.Settings.Delay(now, nextCollect, nextProcess, retry)
+		delay = w.Settings.Delay(now, nextCollect, nextProcess)
 	}
 }

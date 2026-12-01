@@ -3,6 +3,7 @@ package lv.jolkins.pixelorchestrator.app.ticket;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
+import java.util.Arrays;
 
 /**
  * Classifies the fixed-size, sanitized visual probe produced by the rooted ticket capture helper.
@@ -94,7 +95,8 @@ public final class TicketControlCodeVisualClassifier {
     if (frameHasControlCodeInputPopup(pixels)) {
       return CONTROL_POPUP;
     }
-    if (frameHasGeneratedControlCodeResultChip(pixels)) {
+    if (!frameHasTicketDetailBase(pixels)) return UNKNOWN;
+    if (detailHasGeneratedControlCodeResultChip(pixels)) {
       return GENERATED;
     }
     if (frameHasRawTicketCodeGraphic(pixels)) {
@@ -227,11 +229,14 @@ public final class TicketControlCodeVisualClassifier {
 
   private static String hexPrefix(byte[] value, int bytes) {
     if (value.length < bytes) return "";
-    StringBuilder output = new StringBuilder(bytes * 2);
+    String hex = "0123456789abcdef";
+    char[] output = new char[bytes * 2];
     for (int index = 0; index < bytes; index++) {
-      output.append(String.format("%02x", value[index] & 0xff));
+      int octet = value[index] & 0xff;
+      output[index * 2] = hex.charAt(octet >>> 4);
+      output[index * 2 + 1] = hex.charAt(octet & 15);
     }
-    return output.toString();
+    return new String(output);
   }
 
   /**
@@ -268,16 +273,15 @@ public final class TicketControlCodeVisualClassifier {
     return UNKNOWN;
   }
 
-  /** High-resolution cleanup probe used so the live three-sample result X is not downscaled away. */
-  public static String classifyForCleanupHighResolution(int[] pixels) {
-    int[] compact = compactFromSubmitProbe(pixels);
-    return compact == null ? UNKNOWN : classifyForCleanup(compact);
-  }
+  static final class CleanupView {
+    final String state, closeBounds, signature;
 
-  /** Keeps the existing salted signature contract while cleanup capture retains 96x144 geometry. */
-  public static String ticketCodeVisualSignatureHighResolution(int[] pixels) {
-    int[] compact = compactFromSubmitProbe(pixels);
-    return compact == null ? "" : ticketCodeVisualSignature(compact);
+    CleanupView(int[] highResolution) {
+      int[] compact = compactFromSubmitProbe(highResolution);
+      state = classifyForCleanup(compact);
+      closeBounds = GENERATED.equals(state) ? highResolutionCloseBounds(highResolution) : "";
+      signature = compact == null ? "" : ticketCodeVisualSignature(compact);
+    }
   }
 
   /** Returns the detected bright close glyph inside the generated-result strip. */
@@ -318,9 +322,7 @@ public final class TicketControlCodeVisualClassifier {
    * Detects the live result X in a 96x144 rooted probe, then returns its bounds in the established
    * 48x72 coordinate space so all existing crop-to-device mapping remains unchanged.
    */
-  public static String generatedResultCloseBoundsHighResolution(int[] pixels) {
-    int[] compact = compactFromSubmitProbe(pixels);
-    if (compact == null || classifyForCleanup(compact) != GENERATED) return "";
+  private static String highResolutionCloseBounds(int[] pixels) {
     int highTop = -1;
     int highBottom = -1;
     int candidateTop = -1;
@@ -401,27 +403,6 @@ public final class TicketControlCodeVisualClassifier {
       }
     }
     return compact;
-  }
-
-  /**
-   * Proves the normal activated ticket detail from the fresh rooted visual frame. The ordinary
-   * classifier intentionally gives a dark generated-result strip
-   * precedence over the Aztec graphic; the activated ticket has its own dark status strip, so
-   * reusing that precedence would reject a real activated detail. This method still requires the
-   * fresh ticket header and Aztec/detail visual.
-   */
-  public static String classifyForActivatedTicket(int[] pixels) {
-    if (pixels == null || pixels.length != SAMPLE_WIDTH * SAMPLE_HEIGHT) {
-      return UNKNOWN;
-    }
-    if (frameHasControlCodeInputPopup(pixels)) {
-      return CONTROL_POPUP;
-    }
-    // The activated status strip occupies the separator row that the ordinary RAW_TICKET
-    // classifier uses to distinguish a plain ticket from a generated-result overlay. For this
-    // proof the hierarchy has already established the activated state, so the fresh header plus
-    // Aztec/detail base is the correct visual requirement.
-    return frameHasTicketDetailBase(pixels) ? RAW_TICKET : UNKNOWN;
   }
 
   /**
@@ -552,7 +533,7 @@ public final class TicketControlCodeVisualClassifier {
     int red = (pixel >> 16) & 0xff;
     int green = (pixel >> 8) & 0xff;
     int blue = pixel & 0xff;
-    // Rooted capture can expose the display surface with red/blue channels exchanged.
+    // Display capture can expose the display surface with red/blue channels exchanged.
     return blue >= 175 && green >= 95 && green <= 240 && red <= 120 && blue - green >= 22;
   }
 
@@ -676,52 +657,94 @@ public final class TicketControlCodeVisualClassifier {
     return red >= 175 && green >= 95 && green <= 240 && blue <= 120 && red - green >= 22;
   }
 
-  /**
-   * Proves which stable popup layout and orange submit button are visible. The normal request
-   * path uses the static layout so the keyboard never needs to open; the shifted result remains
-   * distinguishable for recovery and diagnostics.
-   */
-  public static String classifySubmitLayout(int[] pixels) {
-    if (pixels == null || pixels.length != SUBMIT_SAMPLE_WIDTH * SUBMIT_SAMPLE_HEIGHT) {
-      return UNKNOWN;
+  /** Coarse popup state, input and submit bounds, and admission to a same-picture native check. */
+  static final class SubmitLayout {
+    final String state, inputBounds, buttonBounds;
+    final boolean spanRejected;
+
+    SubmitLayout(int[] pixels) {
+      if (pixels == null || pixels.length != SUBMIT_SAMPLE_WIDTH * SUBMIT_SAMPLE_HEIGHT) {
+        state = UNKNOWN;
+        spanRejected = false;
+        inputBounds = buttonBounds = "";
+        return;
+      }
+      boolean dark = submitFrameHasDarkReadyControlCodePopup(pixels);
+      boolean light = submitFrameHasStaticReadyControlCodePopup(pixels);
+      IntensityStats value = light ? submitIntensityStats(pixels, 28, 64, 68, 72, 90, true) : null;
+      spanRejected = light && value.pixels >= 2 && value.columns >= 2 &&
+        value.span > 20 && value.columns <= value.maximumRow + 1;
+      if ((dark && darkInputHasValue(pixels)) || (light && lightInputHasValue(value))) {
+        state = CONTROL_POPUP_VALUE_READY;
+      } else if (dark || light) {
+        state = CONTROL_POPUP_STATIC_READY;
+      } else if (submitFrameHasDarkKeyboardReadyControlCodePopup(pixels) || submitFrameHasKeyboardReadyControlCodePopup(pixels)) {
+        state = CONTROL_POPUP_KEYBOARD_READY;
+      } else {
+        state = UNKNOWN;
+      }
+      Bounds button = dark || light ? detectSubmitButtonBounds(pixels) : null;
+      inputBounds = inputBoundsAbove(button);
+      buttonBounds = button == null ? "" : button.wire();
     }
-    if (submitFrameHasDarkReadyControlCodePopupWithValue(pixels)) {
-      return CONTROL_POPUP_VALUE_READY;
+
+    boolean needsNativeInput() { return spanRejected && CONTROL_POPUP_STATIC_READY.equals(state); }
+
+    String refine(int[] nativeInput, int width, int height) {
+      return needsNativeInput() && nativeInputHasValueStrokes(nativeInput, width, height)
+        ? CONTROL_POPUP_VALUE_READY : state;
     }
-    if (submitFrameHasStaticReadyControlCodePopupWithValue(pixels)) {
-      return CONTROL_POPUP_VALUE_READY;
-    }
-    if (submitFrameHasDarkReadyControlCodePopup(pixels)) {
-      return CONTROL_POPUP_STATIC_READY;
-    }
-    if (submitFrameHasStaticReadyControlCodePopup(pixels)) {
-      return CONTROL_POPUP_STATIC_READY;
-    }
-    if (submitFrameHasDarkKeyboardReadyControlCodePopup(pixels)) {
-      return CONTROL_POPUP_KEYBOARD_READY;
-    }
-    if (submitFrameHasKeyboardReadyControlCodePopup(pixels)) {
-      return CONTROL_POPUP_KEYBOARD_READY;
-    }
-    return UNKNOWN;
   }
 
-  /** Reports the existing value-span rejection without retaining samples or granting input. */
-  public static boolean submitValueSpanRejected(int[] pixels) {
-    if (pixels == null || pixels.length != SUBMIT_SAMPLE_WIDTH * SUBMIT_SAMPLE_HEIGHT ||
-        !submitFrameHasStaticReadyControlCodePopup(pixels)) return false;
-    IntensityStats value = submitIntensityStats(pixels, 28, 64, 68, 72, 90, true);
-    return value.pixels >= 2 && value.columns >= 2 && value.span > 20 &&
-      value.columns <= value.maximumRow + 1;
+  private static boolean nativeInputHasValueStrokes(int[] pixels, int width, int height) {
+    if (pixels == null || width <= 0 || height <= 0 || width > 1_024 || height > 256 ||
+      pixels.length != (long) width * height) return false;
+    boolean[] dark = new boolean[pixels.length];
+    for (int i = 0; i < pixels.length; i++) {
+      dark[i] = luminance(pixels[i]) <= 90;
+    }
+    if (nativeInputMaskHasValueStrokes(dark, width, height)) return true;
+    // Native thin strokes can vanish during glyph sampling; preserve the raw proof before this calibrated mask.
+    Arrays.fill(dark, false);
+    for (int i = 0; i < pixels.length; i++) {
+      if (luminance(pixels[i]) > 150) continue;
+      int x = i % width, y = i / width;
+      for (int row = Math.max(0, y - 2); row <= Math.min(height - 1, y + 2); row++) {
+        Arrays.fill(dark, row * width + Math.max(0, x - 2), row * width + Math.min(width, x + 3), true);
+      }
+    }
+    return nativeInputMaskHasValueStrokes(dark, width, height);
+  }
+
+  private static boolean nativeInputMaskHasValueStrokes(boolean[] dark, int width, int height) {
+    boolean[] columns = new boolean[width];
+    for (int i = 0; i < dark.length; i++) if (dark[i]) columns[i % width] = true;
+    int count = 0, previousTop = -1, previousBottom = -1;
+    for (int x = 0; x < width;) {
+      if (!columns[x]) { x++; continue; }
+      int left = x, top = height, bottom = -1;
+      while (x < width && columns[x]) {
+        for (int y = 0; y < height; y++) if (dark[y * width + x]) {
+          top = Math.min(top, y); bottom = Math.max(bottom, y + 1);
+        }
+        x++;
+      }
+      int w = x - left, h = bottom - top;
+      // Every ink run must be explained; unlike dates, do not discard unknown letters or dots.
+      if (h < 4 || w < 2 || w > h * 2 || count >= 8) return false;
+      if (previousTop >= 0 && (Math.abs(top - previousTop) > 3 || Math.abs(bottom - previousBottom) > 3)) return false;
+      boolean[] crop = new boolean[w * h];
+      for (int y = 0; y < h; y++) System.arraycopy(dark, (top + y) * width + left, crop, y * w, w);
+      char digit = TicketVisualDateGlyphRecognizer.recognizeGlyph(crop, w, h);
+      if (digit < '0' || digit > '9') return false;
+      count++;
+      previousTop = top; previousBottom = bottom;
+    }
+    return count >= 2;
   }
 
   /** Returns the actually detected popup input area; no device coordinate is assumed. */
-  public static String submitInputBounds(int[] pixels) {
-    String state = classifySubmitLayout(pixels);
-    if (!state.equals(CONTROL_POPUP_STATIC_READY) && !state.equals(CONTROL_POPUP_VALUE_READY)) {
-      return "";
-    }
-    Bounds button = detectSubmitButtonBounds(pixels);
+  private static String inputBoundsAbove(Bounds button) {
     if (button == null) return "";
     // The live light popup sits over a bright ticket, so scanning for a generic light dialog
     // expands into the ticket behind the modal and places the old field tap near the dialog title.
@@ -734,16 +757,6 @@ public final class TicketControlCodeVisualClassifier {
     int top = bottom - 8;
     if (right - left < 8 || bottom - top < 3) return "";
     return new Bounds(left, top, right, bottom).wire();
-  }
-
-  /** Returns the detected colored submit button rather than a remembered sample point. */
-  public static String submitButtonBounds(int[] pixels) {
-    String state = classifySubmitLayout(pixels);
-    if (!state.equals(CONTROL_POPUP_STATIC_READY) && !state.equals(CONTROL_POPUP_VALUE_READY)) {
-      return "";
-    }
-    Bounds bounds = detectSubmitButtonBounds(pixels);
-    return bounds == null ? "" : bounds.wire();
   }
 
   private static Bounds detectSubmitButtonBounds(int[] pixels) {
@@ -787,10 +800,7 @@ public final class TicketControlCodeVisualClassifier {
     return darkDialogVisible && submitFrameHasBlueControlCodePopupButton(pixels, 68, 78);
   }
 
-  private static boolean submitFrameHasDarkReadyControlCodePopupWithValue(int[] pixels) {
-    if (!submitFrameHasDarkReadyControlCodePopup(pixels)) {
-      return false;
-    }
+  private static boolean darkInputHasValue(int[] pixels) {
     // This central interior excludes the title, field chrome and button. Dark-theme ViVi renders
     // entered digits as bright strokes; its empty placeholder is muted gray. Two columns plus
     // three pixels reject a single bright caret without inspecting or retaining the value.
@@ -816,16 +826,12 @@ public final class TicketControlCodeVisualClassifier {
     return dialogVisible && submitFrameHasEnabledControlCodePopupButton(pixels, 73, 82);
   }
 
-  private static boolean submitFrameHasStaticReadyControlCodePopupWithValue(int[] pixels) {
-    if (!submitFrameHasStaticReadyControlCodePopup(pixels)) {
-      return false;
-    }
+  private static boolean lightInputHasValue(IntensityStats value) {
     // The dedicated 96x144 submit probe preserves the shortest two-digit value. ViVi's empty
     // placeholder remains above this threshold at this resolution, while the live thin digit
     // strokes land at luminance 60 and 75. Two separated columns plus two pixels preserve those
     // strokes while rejecting the placeholder, underline and a one- or two-column caret without
     // OCR or retaining the value.
-    IntensityStats value = submitIntensityStats(pixels, 28, 64, 68, 72, 90, true);
     // At the native 1080px Pixel resolution the shortest accepted value can be reduced by the
     // 96x144 probe to two adjacent dark samples on one row. Keep the wider-span rule for normal
     // glyphs, but accept that compact shape only when it is horizontal: a caret is one vertical
@@ -921,7 +927,7 @@ public final class TicketControlCodeVisualClassifier {
     return sampled > 0 && blue / (double) sampled >= 0.18;
   }
 
-  private static boolean frameHasControlCodeInputPopup(int[] pixels) {
+  static boolean frameHasControlCodeInputPopup(int[] pixels) {
     VisualStats dialog = visualStats(pixels, 8, 30, 40, 45);
     VisualStats shiftedDialog = visualStats(pixels, 8, 16, 40, 30);
     boolean dialogVisible = dialog.mean >= 125.0 &&
@@ -1017,7 +1023,10 @@ public final class TicketControlCodeVisualClassifier {
   }
 
   private static boolean frameHasGeneratedControlCodeResultChip(int[] pixels) {
-    if (!frameHasTicketDetailBase(pixels)) return false;
+    return frameHasTicketDetailBase(pixels) && detailHasGeneratedControlCodeResultChip(pixels);
+  }
+
+  static boolean detailHasGeneratedControlCodeResultChip(int[] pixels) {
     int chipTop = findGeneratedControlCodeResultChipTop(pixels);
     if (chipTop < 0) return false;
     VisualStats chip = visualStats(
@@ -1105,14 +1114,13 @@ public final class TicketControlCodeVisualClassifier {
 
   private static boolean frameHasRawTicketCodeGraphic(int[] pixels) {
     VisualStats separator = visualStats(pixels, 7, 36, 41, 40);
-    return frameHasTicketDetailBase(pixels) &&
-      separator.lightRatio >= 0.50 &&
+    return separator.lightRatio >= 0.50 &&
       separator.darkRatio >= 0.04 &&
       separator.darkRatio <= 0.45 &&
       separator.contrast >= 35.0;
   }
 
-  private static boolean frameHasTicketDetailBase(int[] pixels) {
+  static boolean frameHasTicketDetailBase(int[] pixels) {
     VisualStats code = visualStats(pixels, 8, 14, 40, 34);
     return frameHasTicketDetailHeader(pixels) &&
       // The current ViVi Aztec is antialiased into a little under 14% dark cells at the

@@ -1,36 +1,25 @@
 import { html, reactive } from '@arrow-js/core';
+import {createState,empty,type Profile,type Message,type Pane,type Snapshot,type Gathering} from './state';
+import {createLocation} from './location';
+import {createActions} from './actions';
 import L from 'leaflet';
 import {caseInterface} from './cases';
-import {genders,orientations,choices,labelFields,labelSummary,labelMatch,type Labels} from './labels';
+import {genders,orientations,choices,labelFields,labelSummary,labelMatch} from './labels';
 import 'leaflet/dist/leaflet.css';
 import './style.css';
 import { translate, type Language, type TranslationKey } from './i18n';
-import { localFields, nextMeeting, meetingDay, meetingTimestamp } from './meeting-time';
+import { localFields, nextMeeting, meetingDay } from './meeting-time';
 
-type Profile = Labels & { id: string; name: string; age: number; bio: string; interests: string[]; language: Language; lat: number; lng: number; locationSet: boolean; locationSource?: '' | 'device' | 'city' | 'map'; locationUpdatedAt?: number; lastSeen: number; photos: string[]; account: boolean };
-type Conversation = { id: string; profile: Profile; unread: number; lastMessage: string; lastAt: number; photoConsent: boolean; myPhotoConsent: boolean };
-type Message = { id: string; sender: string; recipient: string; text: string; mediaId?: string; lat?: number; lng?: number; createdAt: number;removed?:boolean };
-type Place = { id: string; owner: string; title: string; description: string; lat: number; lng: number };
-type Gathering = Place & { startsAt: number; joined: boolean; memberCount: number };
-type Report = { id: string; target: string; reason: string; createdAt: number; resolved?: boolean };
-type OwnMedia = { id: string; private: boolean; pending: boolean; approved: boolean };
-type Snapshot = { me: Profile | null; profiles: Profile[]; conversations: Conversation[]; messages: Message[]; conversationProfile: Profile | null; photoConsent: boolean; myPhotoConsent: boolean; places: Place[]; gatherings: Gathering[]; favorites: string[]; blocked: (Profile | string)[]; reports: Report[]; suspendedProfiles: { id: string; name: string }[]; ownMedia: OwnMedia[]; pendingMedia: { id: string; owner: string; createdAt: number }[]; admin: boolean };
-type Pane = '' | 'profile' | 'edit' | 'chats' | 'chat' | 'filters' | 'location' | 'places' | 'gatherings' | 'newPlace' | 'newGathering' | 'settings' | 'more' | 'report' | 'moderation' | 'activity';
-const empty: Snapshot = { me: null, profiles: [], conversations: [], messages: [], conversationProfile: null, photoConsent: false, myPhotoConsent: false, places: [], gatherings: [], favorites: [], blocked: [], reports: [], suspendedProfiles: [], ownMedia: [], pendingMedia: [], admin: false };
-const savedLanguage = localStorage.getItem('tuvuma-language');
-const s = reactive({ lang: (['lv', 'en', 'ru'].includes(savedLanguage || '') ? savedLanguage : 'lv') as Language, ready: false, authenticated: false, authEnabled: false, busy: false, locating: false, connected: true, error: '' as '' | TranslationKey, notice: '', pane: '' as Pane, selected: '', snap: empty, filter: 'everyone', photosOnly: false, minAge: 18, maxAge: 99, interests: '', compact: false, mapError: false, uploading: false, historyExhausted: false, restricted:false, genderFilters:[] as string[],orientationFilters:[] as string[],genderUndisclosed:false,orientationUndisclosed:false });
+const s=createState();
 const t = (key: TranslationKey) => translate(key, s.lang);
 const cases=caseInterface({language:()=>s.lang,api,error,changed:refresh,restricted:()=>s.restricted,deleteAccount:deleteOwnAccount,restores:()=>s.snap.suspendedProfiles});
 async function deleteOwnAccount(){if(confirm(t('deleteConfirm'))&&await action('deleteAccount')){s.snap=empty;s.authenticated=false;s.restricted=false;cases.reset();close();}}
 let requestSequence = 0;
-let locationSequence = 0;
-let entryLocation: Promise<{lat:number;lng:number}|undefined> | undefined;
-let lastVisibleRefresh=Date.now(),refreshingLocation=false;
+const lifecycle={sequence:0};
 let refreshTimer: ReturnType<typeof setTimeout> | undefined;
 let noticeTimer: ReturnType<typeof setTimeout> | undefined;
 let reportContext={kind:'profile',resourceId:'',target:''},reportMessages:Message[]=[],reportPhotos:string[]=[];
 function startReport(kind:string,target:string,resourceId=target){reportContext={kind,target,resourceId};reportMessages=s.snap.messages.filter(message=>message.sender===target&&message.recipient===own()?.id);reportPhotos=currentProfile()?.id===target?[...(currentProfile()?.photos||[])]:[];open('report',target);}
-let messageAttempt: { target: string; text: string; nonce: string } | undefined;
 let sheetOpener: HTMLElement | null = null;
 let pendingCenter = { lat: 56.9496, lng: 24.1052 };
 let creationMap: L.Map | undefined;
@@ -46,6 +35,8 @@ const cities = [['Rīga', 56.9496, 24.1052], ['Daugavpils', 55.8747, 26.5362], [
 const map = L.map('map', { zoomControl: false, minZoom: 6, maxZoom: 18, maxBounds: [[53, 18], [61, 32]], attributionControl: true }).setView([56.9496, 24.1052], 13);
 L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a>', maxZoom: 19 }).on('tileerror', () => { s.mapError = true; }).on('tileload', () => { s.mapError = false; }).addTo(map);
 const markers = L.layerGroup().addTo(map);
+const {boot,enter,refreshVisible,cancelLocation,locate,saveLocation,periodic}=createLocation({s,lifecycle,api,action,refresh,connectEvents,syncFocus,setLanguage,signInReturn,error,close,map,eventsNeedRefresh:()=>socket?.readyState!==WebSocket.OPEN||Date.now()-lastSelection>60000});
+const {upload,saveProfile,sendMessage,submitPlace,submitReport}=createActions({s,lifecycle,api,action,refresh,notify,error,close,open,map,photoBlob});
 map.on('moveend', () => { clearTimeout(refreshTimer); refreshTimer = setTimeout(() => { if (s.authenticated) void refresh(); }, 450); });
 
 function icon(name: string, size = 22) {
@@ -147,15 +138,6 @@ function connectEvents() {
   socket.onerror = () => { socket?.close(); };
 }
 function syncFocus() { if (!['newPlace', 'newGathering'].includes(s.pane)) { creationMap?.remove(); creationMap = undefined; } for (const id of ['navigation', 'nearby', 'map-controls', 'topbar', 'map']) { const element = document.getElementById(id); if (element) element.inert = !s.authenticated || s.restricted || !!s.pane; } }
-async function boot() {
-  try {
-    const session = await api<{ authenticated: boolean; profile: Profile | null; authEnabled: boolean; admin: boolean;restricted:boolean }>('/api/session');
-    s.authenticated = session.authenticated; s.restricted=session.restricted; s.authEnabled = session.authEnabled;
-    if (session.profile) { s.snap = { ...empty, me: session.profile, admin: session.admin }; if(session.profile.language)setLanguage(session.profile.language, false); if (session.profile.locationSet) map.setView([session.profile.lat, session.profile.lng], 13); }
-    s.connected = true; if(!s.restricted&&!document.hidden){if(session.authenticated)void refreshLocation();else entryLocation??=locate();} await refresh(); connectEvents(); syncFocus();
-  } catch (e) { s.connected = false; error(e); }
-  finally { s.ready = true; signInReturn(); }
-}
 function signInReturn() {
   const params = new URLSearchParams(location.search), status = params.get('signin');
   if (status === null) return;
@@ -163,35 +145,6 @@ function signInReturn() {
   if (Object.hasOwn(errors, status)) s.error = errors[status];
   params.delete('signin'); const query = params.toString();
   window.history.replaceState(null, '', `${location.pathname}${query ? '?' + query : ''}${location.hash}`);
-}
-async function enter(event: Event) {
-  event.preventDefault(); if (s.busy) return;
-  s.busy = true; s.error = '';
-  try { await api('/api/session', { adult: true, language: s.lang }); s.authenticated = true; s.connected = true; await refresh();
-    connectEvents(); syncFocus(); }
-  catch (e) { error(e); } finally { s.busy = false; }
-  if(s.authenticated&&!s.restricted)void publishEntryLocation();
-}
-async function publishEntryLocation() {
-  const pending=entryLocation,profileId=own()?.id;entryLocation=undefined;
-  if(!pending||!profileId)return;
-  let timer:ReturnType<typeof setTimeout>|undefined;
-  const position=await Promise.race([pending,new Promise<undefined>(resolve=>{timer=setTimeout(resolve,15000);})]);clearTimeout(timer);
-  if(position&&s.authenticated&&!s.restricted&&own()?.id===profileId&&!own()?.locationSet)await saveLocation(position.lat,position.lng,'device');
-}
-async function refreshVisible() {
-  if(document.hidden)return;
-  lastVisibleRefresh=Date.now();void refresh();connectEvents();
-  if(!s.authenticated){if(s.connected)entryLocation??=locate();return;}
-  void refreshLocation();
-}
-async function refreshLocation() {
-  if(document.hidden||!s.authenticated||s.restricted||s.busy||s.locating||refreshingLocation||!navigator.permissions||own()?.locationSet&&own()?.locationSource!=='device')return;
-  const profileId=own()?.id,sequence=locationSequence;refreshingLocation=true;
-  try {
-    const permission=await navigator.permissions.query({name:'geolocation'});
-    if(permission.state==='granted'&&!document.hidden&&s.authenticated&&!s.restricted&&own()?.id===profileId&&sequence===locationSequence)await locate(false,true);
-  } catch {} finally {refreshingLocation=false;}
 }
 function setLanguage(language: Language, persist = true) { s.lang = language; localStorage.setItem('tuvuma-language', language); document.documentElement.lang = language; if (persist && s.authenticated && !s.restricted && own()) void action('profile', { ...own(), language }); }
 function open(pane: Pane, target = '') { if(s.restricted&&pane!=='activity')pane='activity'; cancelLocation(); const wasChat = s.pane === 'chat'; if (!s.pane) sheetOpener = document.activeElement as HTMLElement; s.error = ''; if (s.selected !== target) { history = []; s.historyExhausted = false; latestMessage = ''; s.snap = { ...s.snap, messages: [], conversationProfile: null, photoConsent: false, myPhotoConsent: false }; } s.selected = target; s.pane = pane; s.compact = false; syncFocus(); if (pane === 'newPlace' || pane === 'newGathering') { const center = map.getCenter(); pendingCenter = { lat: center.lat, lng: center.lng }; } if (pane === 'chat' || wasChat) void refresh(); if(pane==='activity'||pane==='moderation')void cases.load(pane==='activity'?'activity':'photos'); queueMicrotask(() => document.querySelector<HTMLElement>('.sheet h2')?.focus({ preventScroll: true })); }
@@ -221,37 +174,6 @@ function drawMap() {
   }
   if (own()?.locationSet) L.circleMarker([own()!.lat, own()!.lng], { radius: 8, color: '#fff', weight: 3, fillColor: '#ed623c', fillOpacity: 1 }).addTo(markers).bindTooltip(t('savedLocation'));
 }
-function cancelLocation() { locationSequence++; s.locating = false; }
-async function locate(exact = false, automatic = false) {
-  if (s.locating || s.busy || !s.connected) return;
-  if (!navigator.geolocation) { s.error = 'locationUnavailable'; return; }
-  const sequence = ++locationSequence, profileId = own()?.id, target = s.selected, pane = s.pane, beforeEntry = !s.authenticated;
-  if (exact && (!s.authenticated || pane !== 'chat' || !target)) return;
-  s.locating = true; s.error = '';
-  const current = () => sequence === locationSequence && own()?.id === profileId && s.pane === pane && s.selected === target && (!automatic || !document.hidden && s.authenticated && !s.restricted);
-  try {
-    const position = await new Promise<GeolocationPosition>((resolve, reject) => navigator.geolocation.getCurrentPosition(resolve, reject, { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }));
-    const lat = position.coords.latitude, lng = position.coords.longitude;
-    if(beforeEntry&&!exact){
-      const rounded={lat:Math.round(lat*100)/100,lng:Math.round(lng*100)/100};
-      if(current())map.setView([rounded.lat,rounded.lng],13);
-      return rounded;
-    }
-    if (!current()) return;
-    if (exact) await action('message', { target, text: '', lat, lng, nonce: crypto.randomUUID() });
-    else await saveLocation(lat, lng, 'device', automatic);
-  } catch (cause) {
-    if (current()) { const code = (cause as GeolocationPositionError)?.code; s.error = code === 1 ? 'locationDenied' : code === 3 ? 'locationTimeout' : 'locationUnavailable'; }
-  } finally { if (sequence === locationSequence) s.locating = false; }
-}
-async function saveLocation(lat: number, lng: number, source: 'device' | 'city' | 'map', automatic = false) {
-  cancelLocation();
-  if (await action('location', { lat: Math.round(lat * 100) / 100, lng: Math.round(lng * 100) / 100, source }, automatic ? undefined : 'locationSaved')) {
-    const profile = own();
-    if (!automatic && profile?.locationSet) map.setView([profile.lat, profile.lng], 13);
-    if (!automatic && s.pane === 'location') close();
-  }
-}
 async function photoBlob(file: File) {
   if (!file.type.startsWith('image/') || file.size > 15 * 1024 * 1024) throw new Error('imageTooLarge');
   const bitmap = await createImageBitmap(file);
@@ -265,46 +187,6 @@ async function photoBlob(file: File) {
   do { blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/jpeg', quality)); quality -= .14; } while (blob && blob.size > 1024 * 1024 && quality > .2);
   if (!blob || blob.size > 1024 * 1024) throw new Error('imageTooLarge');
   return blob;
-}
-async function upload(event: Event, isPrivate = false) {
-  const input = event.target as HTMLInputElement; const file = input.files?.[0]; if (!file || s.uploading) return;
-  const sequence = locationSequence, profileId = own()?.id, target = s.selected, pane = s.pane;
-  const current = () => sequence === locationSequence && s.authenticated && own()?.id === profileId && s.pane === pane && s.selected === target;
-  if (!profileId || !current() || (isPrivate && (pane !== 'chat' || !target))) return;
-  if (!isPrivate && s.snap.ownMedia.filter(media => !media.private).length >= 10) { notify('photosLimit'); return; }
-  s.uploading = true; s.error = '';
-  try {
-    const blob = await photoBlob(file); if (!current()) return;
-    const result = await api<{ id: string }>(`/api/media${isPrivate ? '?private=1' : ''}`, blob, true);
-    if (!current()) {
-      if (isPrivate && s.authenticated && own()?.id === profileId) {
-        try { await api('/api/action', { type: 'deleteMedia', id: result.id }); notify('photoNotSent'); }
-        catch { notify('photoNotSentRetained'); }
-      }
-      return;
-    }
-    if (isPrivate) await action('message', { target, text: '', mediaId: result.id, nonce: crypto.randomUUID() }); else await refresh();
-  }
-  catch (e) { if (current()) error(e, isPrivate); }
-  finally { s.uploading = false; input.value = ''; }
-}
-async function saveProfile(event: Event) {
-  event.preventDefault(); const form = event.target as HTMLFormElement, data = new FormData(form);
-  const sequence = locationSequence, profileId = own()?.id, age = Number(data.get('age'));
-  if (await action('profile', { ...own(), name: `${data.get('name') || ''}`.trim(), age, ...(own()?.age === 0 && age > 0 ? { ageDisclosed: true } : {}), bio: `${data.get('bio')}`.trim(), genders:data.getAll('genders'),orientations:data.getAll('orientations'),lookingFor:data.getAll('lookingFor'),genderText:`${data.get('genderText')||''}`.trim(),orientationText:`${data.get('orientationText')||''}`.trim(),interests: `${data.get('interests')}`.split(',').map(x => x.trim()).filter(Boolean).slice(0, 10), language: s.lang }, 'saved') && form.isConnected && sequence === locationSequence && s.authenticated && own()?.id === profileId && s.pane === 'edit') open('profile', profileId);
-}
-async function sendMessage(event: Event) {
-  event.preventDefault(); const form = event.target as HTMLFormElement; const input = form.elements.namedItem('message') as HTMLInputElement; const value = input.value, text = value.trim(); if (!text) return;
-  const sequence = locationSequence, profileId = own()?.id, target = s.selected, pane = s.pane;
-  if (!s.authenticated || !profileId || pane !== 'chat' || !target) return;
-  if (!messageAttempt || messageAttempt.target !== target || messageAttempt.text !== text) messageAttempt = { target, text, nonce: crypto.randomUUID() };
-  const attempt = messageAttempt;
-  if (await action('message', attempt)) {
-    if (messageAttempt === attempt) messageAttempt = undefined;
-    if (sequence === locationSequence && s.authenticated && own()?.id === profileId && s.pane === pane && s.selected === target && input.isConnected && input.value === value) {
-      input.value = ''; if (form.contains(document.activeElement)) input.focus();
-    }
-  }
 }
 function chatList() { return html`<div class="conversation-list">${() => s.snap.conversations.length ? s.snap.conversations.map(c => html`<button class="person-row conversation-row" @click="${() => open('chat', c.id)}">${() => (avatar(c.profile))}<span class="person-copy"><strong><span class="conversation-name">${displayName(c.profile)}</span><time>${c.lastAt ? time(c.lastAt) : ''}</time></strong><small>${c.lastMessage || t('photoMessage')}</small></span>${() => (c.unread ? html`<span class="unread-badge">${c.unread}</span>` : '')}</button>`) : emptyState('chat', 'noChats', 'noChatsText')}</div>`; }
 function profilePane() {
@@ -321,17 +203,6 @@ function placesPane(gatherings = false) { return html`<div class="collection-int
   const records = gatherings ? s.snap.gatherings : s.snap.places;
   return records.length ? records.map(item => { const g = item as Gathering; return html`<article class="place-row"><div class="place-symbol">${icon(gatherings ? 'people' : 'pin', 24)}</div><div><h3>${item.title}</h3>${() => (gatherings ? html`<time>${date(g.startsAt)}</time>` : '')}<p>${item.description}</p>${() => (gatherings ? html`<small>${g.memberCount || 0} ${t('attending')}</small>` : '')}<div class="place-actions">${()=>item.owner!==own()?.id?html`<button class="text-button" @click="${()=>startReport(gatherings?'gathering':'place',item.owner,item.id)}">${t('report')}</button>`:''}<button class="text-button" @click="${() => { map.setView([item.lat, item.lng], 16); close(); L.popup().setLatLng([item.lat, item.lng]).setContent(Object.assign(document.createElement('span'), { textContent: item.title })).openOn(map); }}">${t('showMap')}${icon('arrow', 15)}</button>${() => (gatherings ? html`<button class="secondary small" @click="${() => action('join', { id: item.id, enabled: !g.joined })}">${t(g.joined ? 'leave' : 'join')}</button>` : '')}${() => (item.owner === own()?.id ? html`<button class="text-button danger" @click="${async () => { if (confirm(t('deleteListingConfirm'))) await action('deleteListing', { id: item.id }); }}">${t('delete')}</button>` : '')}</div></div></article>`; }) : emptyState(gatherings ? 'people' : 'pin', gatherings ? 'noGatherings' : 'noPlaces');
   }}</div>`; }
-async function submitPlace(event: Event, gathering: boolean, point: { lat: number; lng: number }) {
-  event.preventDefault(); const form = event.target as HTMLFormElement, data = new FormData(form);
-  const position = { lat: point.lat, lng: point.lng }, sequence = locationSequence, profileId = own()?.id, pane = s.pane;
-  try {
-    const startsAt = gathering ? meetingTimestamp(`${data.get('day')}`, `${data.get('time')}`, Date.now()) : undefined;
-    const saved = await action(gathering ? 'gathering' : 'place', { title: `${data.get('title')}`.trim(), description: `${data.get('description')}`.trim(), ...position, ...(gathering ? { startsAt } : {}) }, 'saved');
-    if (saved && form.isConnected && sequence === locationSequence && own()?.id === profileId && s.pane === pane) {
-      map.setView([position.lat, position.lng], 13); open(gathering ? 'gatherings' : 'places');
-    }
-  } catch (cause) { error(cause); }
-}
 function createPlacePane(gathering: boolean) {
   const point = reactive({ lat: Math.round(pendingCenter.lat * 100) / 100, lng: Math.round(pendingCenter.lng * 100) / 100 });
   const initial = nextMeeting(Date.now());
@@ -375,7 +246,7 @@ function reportPane() {
   const context={...reportContext},received=reportMessages;
   const candidates=[...received.flatMap(message=>[...(message.text?[{ref:{kind:'message',id:message.id,message:''},text:message.text,photo:''}]:[]),...(message.mediaId?[{ref:{kind:'photo',id:message.mediaId,message:message.id},text:t('case_photo'),photo:message.mediaId}]:[])]),...reportPhotos.map(id=>({ref:{kind:'photo',id,message:''},text:t('case_photo'),photo:id}))];
   const evidence=Array.from(new Map(candidates.map(item=>[`${item.ref.kind}:${item.ref.id}`,item])).values());
-  return html`<form class="form-stack" @submit="${async(event:Event)=>{event.preventDefault();const form=event.target as HTMLFormElement,data=new FormData(form),sequence=locationSequence,profileId=own()?.id,target=s.selected;const selected=data.getAll('evidence').map(value=>JSON.parse(String(value)));if(selected.length>5){error(Error('invalid_evidence'));return;}if(await action('report',{...context,evidence:selected,reason:String(data.get('reason')).trim()},'reported')&&form.isConnected&&sequence===locationSequence&&own()?.id===profileId&&s.pane==='report'&&s.selected===target)close();}}"><p>${()=>t(('case_'+context.kind) as TranslationKey)}</p><label class="field"><span>${()=>t('reason')}</span><textarea name="reason" rows="4" minlength="3" maxlength="2000" required></textarea></label><p class="inline-note">${()=>t('evidenceConsent')}</p>${evidence.map(item=>html`<label class="check-row evidence-choice"><input type="checkbox" name="evidence" value="${JSON.stringify(item.ref)}"><span>${item.photo?html`<img src="${mediaUrl(item.photo,true)}" alt="${t('imageDescription')}">`:item.text}</span></label>`)}<button class="primary wide" disabled="${()=>s.busy}">${()=>t('report')}</button></form>`;
+  return html`<form class="form-stack" @submit="${(event:Event)=>submitReport(event,context)}"><p>${()=>t(('case_'+context.kind) as TranslationKey)}</p><label class="field"><span>${()=>t('reason')}</span><textarea name="reason" rows="4" minlength="3" maxlength="2000" required></textarea></label><p class="inline-note">${()=>t('evidenceConsent')}</p>${evidence.map(item=>html`<label class="check-row evidence-choice"><input type="checkbox" name="evidence" value="${JSON.stringify(item.ref)}"><span>${item.photo?html`<img src="${mediaUrl(item.photo,true)}" alt="${t('imageDescription')}">`:item.text}</span></label>`)}<button class="primary wide" disabled="${()=>s.busy}">${()=>t('report')}</button></form>`;
 }
 const titles: Record<Exclude<Pane, ''>, TranslationKey> = { profile: 'profile', edit: 'edit', chats: 'messages', chat: 'messages', filters: 'filters', location: 'location', places: 'places', gatherings: 'gatherings', newPlace: 'addPlace', newGathering: 'addGathering', activity:'activity',settings: 'settings', more: 'more', report: 'report', moderation: 'moderation' };
 function paneContent() {
@@ -403,6 +274,6 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) disco
 window.addEventListener('online', () => { void refresh(); connectEvents(); });
 window.addEventListener('offline', () => { s.connected = false; });
 // A bounded fallback keeps the app usable when a network blocks WebSockets.
-setInterval(() => { if(!document.hidden&&Date.now()-lastVisibleRefresh>=60000){void refreshVisible();return;} if ((socket?.readyState !== WebSocket.OPEN || Date.now() - lastSelection > 60000) && !document.hidden && !s.busy && !['edit', 'newPlace', 'newGathering', 'report', 'filters'].includes(s.pane)) void refresh(); }, 15000);
+setInterval(periodic,15000);
 syncFocus();
 void boot();

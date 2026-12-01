@@ -34,41 +34,144 @@ import {
 } from "spacetimedb";
 
 // Import all reducer arg schemas
+import TicketremoteAckStreamCommandReducer from "./ticketremote_ack_stream_command_reducer";
 import TicketremoteAdminScheduleTicketActionV3Reducer from "./ticketremote_admin_schedule_ticket_action_v_3_reducer";
+import TicketremoteAdvanceColdRestartReducer from "./ticketremote_advance_cold_restart_reducer";
+import TicketremoteAppendSafeOperationalLogReducer from "./ticketremote_append_safe_operational_log_reducer";
+import TicketremoteAppendStreamCommandReducer from "./ticketremote_append_stream_command_reducer";
+import TicketremoteBeginColdRestartReducer from "./ticketremote_begin_cold_restart_reducer";
+import TicketremoteBeginIdleTicketRefreshReducer from "./ticketremote_begin_idle_ticket_refresh_reducer";
+import TicketremoteBeginPhoneControlSessionReducer from "./ticketremote_begin_phone_control_session_reducer";
+import TicketremoteCancelLatestTicketReselectReducer from "./ticketremote_cancel_latest_ticket_reselect_reducer";
+import TicketremoteClaimPushDeliveryReducer from "./ticketremote_claim_push_delivery_reducer";
+import TicketremoteCleanupExpiredReducer from "./ticketremote_cleanup_expired_reducer";
+import TicketremoteCommitTicketActivationReducer from "./ticketremote_commit_ticket_activation_reducer";
+import TicketremoteCompleteActivationRefreshReducer from "./ticketremote_complete_activation_refresh_reducer";
+import TicketremoteCompleteControlCodeCleanupReadyReducer from "./ticketremote_complete_control_code_cleanup_ready_reducer";
+import TicketremoteCreateInvitationReducer from "./ticketremote_create_invitation_reducer";
+import TicketremoteCreateShareableInvitationReducer from "./ticketremote_create_shareable_invitation_reducer";
+import TicketremoteDeleteMemberReducer from "./ticketremote_delete_member_reducer";
+import TicketremoteFinalizeTicketActionV3Reducer from "./ticketremote_finalize_ticket_action_v_3_reducer";
+import TicketremoteFinalizeTicketActivationAttemptReducer from "./ticketremote_finalize_ticket_activation_attempt_reducer";
+import TicketremoteFinalizeTicketActivationRefreshReducer from "./ticketremote_finalize_ticket_activation_refresh_reducer";
+import TicketremoteFinishPushDeliveryReducer from "./ticketremote_finish_push_delivery_reducer";
+import TicketremoteMemberActivateTicketButtonReducer from "./ticketremote_member_activate_ticket_button_reducer";
+import TicketremoteMemberActivateTicketButtonV2Reducer from "./ticketremote_member_activate_ticket_button_v_2_reducer";
+import TicketremoteMemberAppendSafeOperationalLogReducer from "./ticketremote_member_append_safe_operational_log_reducer";
+import TicketremoteMemberCheckInReducer from "./ticketremote_member_check_in_reducer";
+import TicketremoteMemberCheckOutReducer from "./ticketremote_member_check_out_reducer";
 import TicketremoteMemberCheckinActionV2Reducer from "./ticketremote_member_checkin_action_v_2_reducer";
 import TicketremoteMemberClaimCheckinNoticeReducer from "./ticketremote_member_claim_checkin_notice_reducer";
+import TicketremoteMemberClaimTicketSliderReducer from "./ticketremote_member_claim_ticket_slider_reducer";
+import TicketremoteMemberClaimTicketSliderV2Reducer from "./ticketremote_member_claim_ticket_slider_v_2_reducer";
 import TicketremoteMemberCloseControlCodeReducer from "./ticketremote_member_close_control_code_reducer";
 import TicketremoteMemberCommandReducer from "./ticketremote_member_command_reducer";
 import TicketremoteMemberConfirmControlCodeBrowserCaptureReducer from "./ticketremote_member_confirm_control_code_browser_capture_reducer";
+import TicketremoteMemberRecordActivityTickReducer from "./ticketremote_member_record_activity_tick_reducer";
+import TicketremoteMemberRecoverStreamReducer from "./ticketremote_member_recover_stream_reducer";
 import TicketremoteMemberRefreshHdrBoostStateReducer from "./ticketremote_member_refresh_hdr_boost_state_reducer";
+import TicketremoteMemberRefreshHdrEngineStateReducer from "./ticketremote_member_refresh_hdr_engine_state_reducer";
 import TicketremoteMemberRefreshHdrStateReducer from "./ticketremote_member_refresh_hdr_state_reducer";
 import TicketremoteMemberRefreshLimitStateReducer from "./ticketremote_member_refresh_limit_state_reducer";
+import TicketremoteMemberRemoveMemberReducer from "./ticketremote_member_remove_member_reducer";
+import TicketremoteMemberRequestControlCodeReducer from "./ticketremote_member_request_control_code_reducer";
+import TicketremoteMemberRequestKeyframeReducer from "./ticketremote_member_request_keyframe_reducer";
+import TicketremoteMemberRequestTicketActionV3Reducer from "./ticketremote_member_request_ticket_action_v_3_reducer";
+import TicketremoteMemberRequestTicketResetReducer from "./ticketremote_member_request_ticket_reset_reducer";
+import TicketremoteMemberRequestTicketResetV2Reducer from "./ticketremote_member_request_ticket_reset_v_2_reducer";
 import TicketremoteMemberSetHdrPreferenceReducer from "./ticketremote_member_set_hdr_preference_reducer";
 import TicketremoteMemberSetLimitPreferenceReducer from "./ticketremote_member_set_limit_preference_reducer";
 import TicketremoteMemberSetStreamFocusReducer from "./ticketremote_member_set_stream_focus_reducer";
+import TicketremoteMemberUpdateTicketSliderReducer from "./ticketremote_member_update_ticket_slider_reducer";
+import TicketremoteMemberUpsertMemberReducer from "./ticketremote_member_upsert_member_reducer";
 import TicketremoteOwnerClearViviCredentialsReducer from "./ticketremote_owner_clear_vivi_credentials_reducer";
 import TicketremoteOwnerPrepareViviCredentialsReducer from "./ticketremote_owner_prepare_vivi_credentials_reducer";
+import TicketremoteOwnerRequestViviReauthReducer from "./ticketremote_owner_request_vivi_reauth_reducer";
+import TicketremoteOwnerRequestViviReauthFullResetReducer from "./ticketremote_owner_request_vivi_reauth_full_reset_reducer";
+import TicketremoteOwnerRequestViviReauthLogoutLoginReducer from "./ticketremote_owner_request_vivi_reauth_logout_login_reducer";
 import TicketremoteOwnerSaveViviCredentialsReducer from "./ticketremote_owner_save_vivi_credentials_reducer";
 import TicketremoteOwnerSetHdrDisplayBoostReducer from "./ticketremote_owner_set_hdr_display_boost_reducer";
+import TicketremoteOwnerSetHdrEngineReducer from "./ticketremote_owner_set_hdr_engine_reducer";
+import TicketremoteOwnerSetMaintenanceReducer from "./ticketremote_owner_set_maintenance_reducer";
+import TicketremotePauseMemberWithMessageReducer from "./ticketremote_pause_member_with_message_reducer";
+import TicketremotePublishPhoneControlObservationV2Reducer from "./ticketremote_publish_phone_control_observation_v_2_reducer";
+import TicketremotePublishPhoneControlStateReducer from "./ticketremote_publish_phone_control_state_reducer";
+import TicketremotePurgeSensitiveOperationalLogsReducer from "./ticketremote_purge_sensitive_operational_logs_reducer";
+import TicketremoteRecordMemberActivitySlotsReducer from "./ticketremote_record_member_activity_slots_reducer";
+import TicketremoteRecordStreamingSecondReducer from "./ticketremote_record_streaming_second_reducer";
+import TicketremoteRedeemInvitationReducer from "./ticketremote_redeem_invitation_reducer";
+import TicketremoteRegisterServiceIdentityReducer from "./ticketremote_register_service_identity_reducer";
+import TicketremoteReleaseInvitationStreamReducer from "./ticketremote_release_invitation_stream_reducer";
+import TicketremoteRemoveMemberReducer from "./ticketremote_remove_member_reducer";
+import TicketremoteReportMonitoringReducer from "./ticketremote_report_monitoring_reducer";
+import TicketremoteReserveInvitationStreamReducer from "./ticketremote_reserve_invitation_stream_reducer";
+import TicketremoteRevokeInvitationReducer from "./ticketremote_revoke_invitation_reducer";
+import TicketremoteScheduleActivationExpiryResetReducer from "./ticketremote_schedule_activation_expiry_reset_reducer";
+import TicketremoteScheduleLatestTicketReselectReducer from "./ticketremote_schedule_latest_ticket_reselect_reducer";
+import TicketremoteScheduleLatestTicketReselectV3Reducer from "./ticketremote_schedule_latest_ticket_reselect_v_3_reducer";
+import TicketremoteServiceBootstrapReducer from "./ticketremote_service_bootstrap_reducer";
+import TicketremoteSetMonitoringReducer from "./ticketremote_set_monitoring_reducer";
+import TicketremoteSetPushSubscriptionReducer from "./ticketremote_set_push_subscription_reducer";
+import TicketremoteSetStreamDesiredStateReducer from "./ticketremote_set_stream_desired_state_reducer";
+import TicketremoteShareInvitationReducer from "./ticketremote_share_invitation_reducer";
+import TicketremoteStartInvitationReducer from "./ticketremote_start_invitation_reducer";
+import TicketremoteUpdateControlCodeRequestReducer from "./ticketremote_update_control_code_request_reducer";
+import TicketremoteUpdatePhoneReducer from "./ticketremote_update_phone_reducer";
+import TicketremoteUpdatePhoneCurrentReportReducer from "./ticketremote_update_phone_current_report_reducer";
+import TicketremoteUpdateRelayCurrentReportReducer from "./ticketremote_update_relay_current_report_reducer";
+import TicketremoteUpdateTicketActionV3Reducer from "./ticketremote_update_ticket_action_v_3_reducer";
+import TicketremoteUpdateTicketInteractionReducer from "./ticketremote_update_ticket_interaction_reducer";
+import TicketremoteUpdateViviReauthAttemptReducer from "./ticketremote_update_vivi_reauth_attempt_reducer";
+import TicketremoteUpsertMemberReducer from "./ticketremote_upsert_member_reducer";
 
 // Import all procedure arg schemas
 
 // Import all table schema definitions
+import TicketremoteActivationDecisionRow from "./ticketremote_activation_decision_table";
+import TicketremoteActivationEligibilityRow from "./ticketremote_activation_eligibility_table";
+import TicketremoteControlCodeFastStateRow from "./ticketremote_control_code_fast_state_table";
 import TicketremoteControlCodeRequestRow from "./ticketremote_control_code_request_table";
+import TicketremoteLatencyLinkV1Row from "./ticketremote_latency_link_v_1_table";
+import TicketremoteMemberCheckinViewRow from "./ticketremote_member_checkin_view_table";
 import TicketremoteMemberCheckinGroupsV2ViewRow from "./ticketremote_member_checkin_groups_v_2_view_table";
+import TicketremoteMemberCheckinGroupsViewRow from "./ticketremote_member_checkin_groups_view_table";
 import TicketremoteMemberCheckinV2ViewRow from "./ticketremote_member_checkin_v_2_view_table";
 import TicketremoteMemberHdrBoostStateRow from "./ticketremote_member_hdr_boost_state_table";
+import TicketremoteMemberHdrEngineStateRow from "./ticketremote_member_hdr_engine_state_table";
 import TicketremoteMemberHdrStateRow from "./ticketremote_member_hdr_state_table";
 import TicketremoteMemberLimitsViewRow from "./ticketremote_member_limits_view_table";
 import TicketremoteMemberOpeningLimitsViewRow from "./ticketremote_member_opening_limits_view_table";
+import TicketremoteMemberPhoneControlPictureViewRow from "./ticketremote_member_phone_control_picture_view_table";
+import TicketremoteMemberPhoneControlStateViewRow from "./ticketremote_member_phone_control_state_view_table";
 import TicketremoteMemberStreamStateViewRow from "./ticketremote_member_stream_state_view_table";
 import TicketremoteMemberTicketSwitchViewRow from "./ticketremote_member_ticket_switch_view_table";
+import TicketremoteMonitoringConfigRow from "./ticketremote_monitoring_config_table";
 import TicketremoteOwnerViviCredentialsViewRow from "./ticketremote_owner_vivi_credentials_view_table";
 import TicketremotePhoneControlStateRow from "./ticketremote_phone_control_state_table";
 import TicketremotePrivilegedRelayReportViewRow from "./ticketremote_privileged_relay_report_view_table";
 import TicketremotePrivilegedViewersViewRow from "./ticketremote_privileged_viewers_view_table";
+import TicketremoteServiceActionStatisticsTrackingViewRow from "./ticketremote_service_action_statistics_tracking_view_table";
+import TicketremoteServiceControlCodeDeliveryViewRow from "./ticketremote_service_control_code_delivery_view_table";
+import TicketremoteServiceInvitationViewRow from "./ticketremote_service_invitation_view_table";
+import TicketremoteServiceLatestTicketReselectScheduleViewRow from "./ticketremote_service_latest_ticket_reselect_schedule_view_table";
+import TicketremoteServiceMemberAccountViewRow from "./ticketremote_service_member_account_view_table";
+import TicketremoteServiceMemberDailyActionsViewRow from "./ticketremote_service_member_daily_actions_view_table";
+import TicketremoteServiceMemberDailyActivityViewRow from "./ticketremote_service_member_daily_activity_view_table";
+import TicketremoteServiceMemberSourceViewRow from "./ticketremote_service_member_source_view_table";
+import TicketremoteServiceMonitoringHealthViewRow from "./ticketremote_service_monitoring_health_view_table";
+import TicketremoteServicePhoneBackendViewRow from "./ticketremote_service_phone_backend_view_table";
 import TicketremoteServicePhoneCurrentReportViewRow from "./ticketremote_service_phone_current_report_view_table";
+import TicketremoteServicePushDeliveryViewRow from "./ticketremote_service_push_delivery_view_table";
+import TicketremoteServicePushSubscriptionViewRow from "./ticketremote_service_push_subscription_view_table";
+import TicketremoteServiceStreamCommandViewRow from "./ticketremote_service_stream_command_view_table";
+import TicketremoteServiceStreamDesiredStateViewRow from "./ticketremote_service_stream_desired_state_view_table";
+import TicketremoteServiceTicketViewRow from "./ticketremote_service_ticket_view_table";
+import TicketremoteServiceTicketMemberViewRow from "./ticketremote_service_ticket_member_view_table";
+import TicketremoteServiceViviCredentialsViewRow from "./ticketremote_service_vivi_credentials_view_table";
+import TicketremoteStreamCommandSignalRow from "./ticketremote_stream_command_signal_table";
 import TicketremoteTicketActionV3Row from "./ticketremote_ticket_action_v_3_table";
+import TicketremoteTicketInteractionRow from "./ticketremote_ticket_interaction_table";
+import TicketremoteTicketSliderRegionV3Row from "./ticketremote_ticket_slider_region_v_3_table";
 import TicketremoteViviCredentialStateRow from "./ticketremote_vivi_credential_state_table";
 import TicketremoteViviReauthAttemptRow from "./ticketremote_vivi_reauth_attempt_table";
 
@@ -76,6 +179,89 @@ import TicketremoteViviReauthAttemptRow from "./ticketremote_vivi_reauth_attempt
 
 /** The schema information for all tables in this module. This is defined the same was as the tables would have been defined in the server. */
 const tablesSchema = __schema({
+  ticketremote_activation_decision: __table({
+    name: 'ticketremote_activation_decision',
+    indexes: [
+      { accessor: 'backendId', name: 'ticketremote_activation_decision_backend_id_idx_btree', algorithm: 'btree', columns: [
+        'backendId',
+      ] },
+      { accessor: 'expiresAt', name: 'ticketremote_activation_decision_expires_at_idx_btree', algorithm: 'btree', columns: [
+        'expiresAt',
+      ] },
+      { accessor: 'id', name: 'ticketremote_activation_decision_id_idx_btree', algorithm: 'btree', columns: [
+        'id',
+      ] },
+      { accessor: 'ticketBackend', name: 'ticketremote_activation_decision_ticket_id_backend_id_idx_btree', algorithm: 'btree', columns: [
+        'ticketId',
+        'backendId',
+      ] },
+      { accessor: 'ticketExpiresAt', name: 'ticketremote_activation_decision_ticket_id_expires_at_idx_btree', algorithm: 'btree', columns: [
+        'ticketId',
+        'expiresAt',
+      ] },
+      { accessor: 'ticketId', name: 'ticketremote_activation_decision_ticket_id_idx_btree', algorithm: 'btree', columns: [
+        'ticketId',
+      ] },
+    ],
+    constraints: [
+      { name: 'ticketremote_activation_decision_id_key', constraint: 'unique', columns: ['id'] },
+    ],
+  }, TicketremoteActivationDecisionRow),
+  ticketremote_activation_eligibility: __table({
+    name: 'ticketremote_activation_eligibility',
+    indexes: [
+      { accessor: 'backendId', name: 'ticketremote_activation_eligibility_backend_id_idx_btree', algorithm: 'btree', columns: [
+        'backendId',
+      ] },
+      { accessor: 'id', name: 'ticketremote_activation_eligibility_id_idx_btree', algorithm: 'btree', columns: [
+        'id',
+      ] },
+      { accessor: 'ticketBackend', name: 'ticketremote_activation_eligibility_ticket_id_backend_id_idx_btree', algorithm: 'btree', columns: [
+        'ticketId',
+        'backendId',
+      ] },
+      { accessor: 'ticketId', name: 'ticketremote_activation_eligibility_ticket_id_idx_btree', algorithm: 'btree', columns: [
+        'ticketId',
+      ] },
+    ],
+    constraints: [
+      { name: 'ticketremote_activation_eligibility_id_key', constraint: 'unique', columns: ['id'] },
+    ],
+  }, TicketremoteActivationEligibilityRow),
+  ticketremote_control_code_fast_state: __table({
+    name: 'ticketremote_control_code_fast_state',
+    indexes: [
+      { accessor: 'backendId', name: 'ticketremote_control_code_fast_state_backend_id_idx_btree', algorithm: 'btree', columns: [
+        'backendId',
+      ] },
+      { accessor: 'expiresAt', name: 'ticketremote_control_code_fast_state_expires_at_idx_btree', algorithm: 'btree', columns: [
+        'expiresAt',
+      ] },
+      { accessor: 'id', name: 'ticketremote_control_code_fast_state_id_idx_btree', algorithm: 'btree', columns: [
+        'id',
+      ] },
+      { accessor: 'status', name: 'ticketremote_control_code_fast_state_status_idx_btree', algorithm: 'btree', columns: [
+        'status',
+      ] },
+      { accessor: 'ticketBackend', name: 'ticketremote_control_code_fast_state_ticket_id_backend_id_idx_btree', algorithm: 'btree', columns: [
+        'ticketId',
+        'backendId',
+      ] },
+      { accessor: 'ticketExpiresAt', name: 'ticketremote_control_code_fast_state_ticket_id_expires_at_idx_btree', algorithm: 'btree', columns: [
+        'ticketId',
+        'expiresAt',
+      ] },
+      { accessor: 'ticketId', name: 'ticketremote_control_code_fast_state_ticket_id_idx_btree', algorithm: 'btree', columns: [
+        'ticketId',
+      ] },
+      { accessor: 'updatedAt', name: 'ticketremote_control_code_fast_state_updated_at_idx_btree', algorithm: 'btree', columns: [
+        'updatedAt',
+      ] },
+    ],
+    constraints: [
+      { name: 'ticketremote_control_code_fast_state_id_key', constraint: 'unique', columns: ['id'] },
+    ],
+  }, TicketremoteControlCodeFastStateRow),
   ticketremote_control_code_request: __table({
     name: 'ticketremote_control_code_request',
     indexes: [
@@ -118,6 +304,41 @@ const tablesSchema = __schema({
       { name: 'ticketremote_control_code_request_id_key', constraint: 'unique', columns: ['id'] },
     ],
   }, TicketremoteControlCodeRequestRow),
+  ticketremote_latency_link_v1: __table({
+    name: 'ticketremote_latency_link_v1',
+    indexes: [
+      { accessor: 'backendId', name: 'ticketremote_latency_link_v1_backend_id_idx_btree', algorithm: 'btree', columns: [
+        'backendId',
+      ] },
+      { accessor: 'expiresAt', name: 'ticketremote_latency_link_v1_expires_at_idx_btree', algorithm: 'btree', columns: [
+        'expiresAt',
+      ] },
+      { accessor: 'id', name: 'ticketremote_latency_link_v1_id_idx_btree', algorithm: 'btree', columns: [
+        'id',
+      ] },
+      { accessor: 'subjectId', name: 'ticketremote_latency_link_v1_subject_id_idx_btree', algorithm: 'btree', columns: [
+        'subjectId',
+      ] },
+      { accessor: 'subjectKind', name: 'ticketremote_latency_link_v1_subject_kind_idx_btree', algorithm: 'btree', columns: [
+        'subjectKind',
+      ] },
+      { accessor: 'ticketBackendKind', name: 'ticketremote_latency_link_v1_ticket_id_backend_id_subject_kind_idx_btree', algorithm: 'btree', columns: [
+        'ticketId',
+        'backendId',
+        'subjectKind',
+      ] },
+      { accessor: 'ticketExpiresAt', name: 'ticketremote_latency_link_v1_ticket_id_expires_at_idx_btree', algorithm: 'btree', columns: [
+        'ticketId',
+        'expiresAt',
+      ] },
+      { accessor: 'ticketId', name: 'ticketremote_latency_link_v1_ticket_id_idx_btree', algorithm: 'btree', columns: [
+        'ticketId',
+      ] },
+    ],
+    constraints: [
+      { name: 'ticketremote_latency_link_v1_id_key', constraint: 'unique', columns: ['id'] },
+    ],
+  }, TicketremoteLatencyLinkV1Row),
   ticketremote_member_hdr_boost_state: __table({
     name: 'ticketremote_member_hdr_boost_state',
     indexes: [
@@ -139,6 +360,27 @@ const tablesSchema = __schema({
       { name: 'ticketremote_member_hdr_boost_state_id_key', constraint: 'unique', columns: ['id'] },
     ],
   }, TicketremoteMemberHdrBoostStateRow),
+  ticketremote_member_hdr_engine_state: __table({
+    name: 'ticketremote_member_hdr_engine_state',
+    indexes: [
+      { accessor: 'accountScopeId', name: 'ticketremote_member_hdr_engine_state_account_scope_id_idx_btree', algorithm: 'btree', columns: [
+        'accountScopeId',
+      ] },
+      { accessor: 'id', name: 'ticketremote_member_hdr_engine_state_id_idx_btree', algorithm: 'btree', columns: [
+        'id',
+      ] },
+      { accessor: 'ticketAccount', name: 'ticketremote_member_hdr_engine_state_ticket_id_account_scope_id_idx_btree', algorithm: 'btree', columns: [
+        'ticketId',
+        'accountScopeId',
+      ] },
+      { accessor: 'ticketId', name: 'ticketremote_member_hdr_engine_state_ticket_id_idx_btree', algorithm: 'btree', columns: [
+        'ticketId',
+      ] },
+    ],
+    constraints: [
+      { name: 'ticketremote_member_hdr_engine_state_id_key', constraint: 'unique', columns: ['id'] },
+    ],
+  }, TicketremoteMemberHdrEngineStateRow),
   ticketremote_member_hdr_state: __table({
     name: 'ticketremote_member_hdr_state',
     indexes: [
@@ -160,6 +402,17 @@ const tablesSchema = __schema({
       { name: 'ticketremote_member_hdr_state_id_key', constraint: 'unique', columns: ['id'] },
     ],
   }, TicketremoteMemberHdrStateRow),
+  ticketremote_monitoring_config: __table({
+    name: 'ticketremote_monitoring_config',
+    indexes: [
+      { accessor: 'id', name: 'ticketremote_monitoring_config_id_idx_btree', algorithm: 'btree', columns: [
+        'id',
+      ] },
+    ],
+    constraints: [
+      { name: 'ticketremote_monitoring_config_id_key', constraint: 'unique', columns: ['id'] },
+    ],
+  }, TicketremoteMonitoringConfigRow),
   ticketremote_phone_control_state: __table({
     name: 'ticketremote_phone_control_state',
     indexes: [
@@ -175,6 +428,17 @@ const tablesSchema = __schema({
       { name: 'ticketremote_phone_control_state_id_key', constraint: 'unique', columns: ['id'] },
     ],
   }, TicketremotePhoneControlStateRow),
+  ticketremote_stream_command_signal: __table({
+    name: 'ticketremote_stream_command_signal',
+    indexes: [
+      { accessor: 'id', name: 'ticketremote_stream_command_signal_id_idx_btree', algorithm: 'btree', columns: [
+        'id',
+      ] },
+    ],
+    constraints: [
+      { name: 'ticketremote_stream_command_signal_id_key', constraint: 'unique', columns: ['id'] },
+    ],
+  }, TicketremoteStreamCommandSignalRow),
   ticketremote_ticket_action_v3: __table({
     name: 'ticketremote_ticket_action_v3',
     indexes: [
@@ -207,6 +471,62 @@ const tablesSchema = __schema({
       { name: 'ticketremote_ticket_action_v3_id_key', constraint: 'unique', columns: ['id'] },
     ],
   }, TicketremoteTicketActionV3Row),
+  ticketremote_ticket_interaction: __table({
+    name: 'ticketremote_ticket_interaction',
+    indexes: [
+      { accessor: 'backendId', name: 'ticketremote_ticket_interaction_backend_id_idx_btree', algorithm: 'btree', columns: [
+        'backendId',
+      ] },
+      { accessor: 'expiresAt', name: 'ticketremote_ticket_interaction_expires_at_idx_btree', algorithm: 'btree', columns: [
+        'expiresAt',
+      ] },
+      { accessor: 'id', name: 'ticketremote_ticket_interaction_id_idx_btree', algorithm: 'btree', columns: [
+        'id',
+      ] },
+      { accessor: 'ticketBackend', name: 'ticketremote_ticket_interaction_ticket_id_backend_id_idx_btree', algorithm: 'btree', columns: [
+        'ticketId',
+        'backendId',
+      ] },
+      { accessor: 'ticketExpiresAt', name: 'ticketremote_ticket_interaction_ticket_id_expires_at_idx_btree', algorithm: 'btree', columns: [
+        'ticketId',
+        'expiresAt',
+      ] },
+      { accessor: 'ticketId', name: 'ticketremote_ticket_interaction_ticket_id_idx_btree', algorithm: 'btree', columns: [
+        'ticketId',
+      ] },
+    ],
+    constraints: [
+      { name: 'ticketremote_ticket_interaction_id_key', constraint: 'unique', columns: ['id'] },
+    ],
+  }, TicketremoteTicketInteractionRow),
+  ticketremote_ticket_slider_region_v3: __table({
+    name: 'ticketremote_ticket_slider_region_v3',
+    indexes: [
+      { accessor: 'backendId', name: 'ticketremote_ticket_slider_region_v3_backend_id_idx_btree', algorithm: 'btree', columns: [
+        'backendId',
+      ] },
+      { accessor: 'id', name: 'ticketremote_ticket_slider_region_v3_id_idx_btree', algorithm: 'btree', columns: [
+        'id',
+      ] },
+      { accessor: 'proofActionId', name: 'ticketremote_ticket_slider_region_v3_proof_action_id_idx_btree', algorithm: 'btree', columns: [
+        'proofActionId',
+      ] },
+      { accessor: 'ticketBackend', name: 'ticketremote_ticket_slider_region_v3_ticket_id_backend_id_idx_btree', algorithm: 'btree', columns: [
+        'ticketId',
+        'backendId',
+      ] },
+      { accessor: 'ticketExpiresAt', name: 'ticketremote_ticket_slider_region_v3_ticket_id_expires_at_idx_btree', algorithm: 'btree', columns: [
+        'ticketId',
+        'expiresAt',
+      ] },
+      { accessor: 'ticketId', name: 'ticketremote_ticket_slider_region_v3_ticket_id_idx_btree', algorithm: 'btree', columns: [
+        'ticketId',
+      ] },
+    ],
+    constraints: [
+      { name: 'ticketremote_ticket_slider_region_v3_id_key', constraint: 'unique', columns: ['id'] },
+    ],
+  }, TicketremoteTicketSliderRegionV3Row),
   ticketremote_vivi_credential_state: __table({
     name: 'ticketremote_vivi_credential_state',
     indexes: [
@@ -257,6 +577,20 @@ const tablesSchema = __schema({
       { name: 'ticketremote_vivi_reauth_attempt_id_key', constraint: 'unique', columns: ['id'] },
     ],
   }, TicketremoteViviReauthAttemptRow),
+  ticketremote_member_checkin__view: __table({
+    name: 'ticketremote_member_checkin',
+    indexes: [
+    ],
+    constraints: [
+    ],
+  }, TicketremoteMemberCheckinViewRow),
+  ticketremote_member_checkin_groups_view: __table({
+    name: 'ticketremote_member_checkin_groups',
+    indexes: [
+    ],
+    constraints: [
+    ],
+  }, TicketremoteMemberCheckinGroupsViewRow),
   ticketremote_member_checkin_groups_v2_view: __table({
     name: 'ticketremote_member_checkin_groups_v2',
     indexes: [
@@ -285,6 +619,20 @@ const tablesSchema = __schema({
     constraints: [
     ],
   }, TicketremoteMemberOpeningLimitsViewRow),
+  ticketremote_member_phone_control_picture_view: __table({
+    name: 'ticketremote_member_phone_control_picture',
+    indexes: [
+    ],
+    constraints: [
+    ],
+  }, TicketremoteMemberPhoneControlPictureViewRow),
+  ticketremote_member_phone_control_state_view: __table({
+    name: 'ticketremote_member_phone_control_state',
+    indexes: [
+    ],
+    constraints: [
+    ],
+  }, TicketremoteMemberPhoneControlStateViewRow),
   ticketremote_member_stream_state_view: __table({
     name: 'ticketremote_member_stream_state',
     indexes: [
@@ -320,6 +668,76 @@ const tablesSchema = __schema({
     constraints: [
     ],
   }, TicketremotePrivilegedViewersViewRow),
+  ticketremote_service_action_statistics_tracking_view: __table({
+    name: 'ticketremote_service_action_statistics_tracking',
+    indexes: [
+    ],
+    constraints: [
+    ],
+  }, TicketremoteServiceActionStatisticsTrackingViewRow),
+  ticketremote_service_control_code_delivery_view: __table({
+    name: 'ticketremote_service_control_code_delivery',
+    indexes: [
+    ],
+    constraints: [
+    ],
+  }, TicketremoteServiceControlCodeDeliveryViewRow),
+  ticketremote_service_invitation_view: __table({
+    name: 'ticketremote_service_invitation',
+    indexes: [
+    ],
+    constraints: [
+    ],
+  }, TicketremoteServiceInvitationViewRow),
+  ticketremote_service_latest_ticket_reselect_schedule_view: __table({
+    name: 'ticketremote_service_latest_ticket_reselect_schedule',
+    indexes: [
+    ],
+    constraints: [
+    ],
+  }, TicketremoteServiceLatestTicketReselectScheduleViewRow),
+  ticketremote_service_member_account_view: __table({
+    name: 'ticketremote_service_member_account',
+    indexes: [
+    ],
+    constraints: [
+    ],
+  }, TicketremoteServiceMemberAccountViewRow),
+  ticketremote_service_member_daily_actions_view: __table({
+    name: 'ticketremote_service_member_daily_actions',
+    indexes: [
+    ],
+    constraints: [
+    ],
+  }, TicketremoteServiceMemberDailyActionsViewRow),
+  ticketremote_service_member_daily_activity_view: __table({
+    name: 'ticketremote_service_member_daily_activity',
+    indexes: [
+    ],
+    constraints: [
+    ],
+  }, TicketremoteServiceMemberDailyActivityViewRow),
+  ticketremote_service_member_source_view: __table({
+    name: 'ticketremote_service_member_source',
+    indexes: [
+    ],
+    constraints: [
+    ],
+  }, TicketremoteServiceMemberSourceViewRow),
+  ticketremote_service_monitoring_health_view: __table({
+    name: 'ticketremote_service_monitoring_health',
+    indexes: [
+    ],
+    constraints: [
+    ],
+  }, TicketremoteServiceMonitoringHealthViewRow),
+  ticketremote_service_phone_backend_view: __table({
+    name: 'ticketremote_service_phone_backend',
+    indexes: [
+    ],
+    constraints: [
+    ],
+  }, TicketremoteServicePhoneBackendViewRow),
   ticketremote_service_phone_current_report_view: __table({
     name: 'ticketremote_service_phone_current_report',
     indexes: [
@@ -327,26 +745,148 @@ const tablesSchema = __schema({
     constraints: [
     ],
   }, TicketremoteServicePhoneCurrentReportViewRow),
+  ticketremote_service_push_delivery_view: __table({
+    name: 'ticketremote_service_push_delivery',
+    indexes: [
+    ],
+    constraints: [
+    ],
+  }, TicketremoteServicePushDeliveryViewRow),
+  ticketremote_service_push_subscription_view: __table({
+    name: 'ticketremote_service_push_subscription',
+    indexes: [
+    ],
+    constraints: [
+    ],
+  }, TicketremoteServicePushSubscriptionViewRow),
+  ticketremote_service_stream_command_view: __table({
+    name: 'ticketremote_service_stream_command',
+    indexes: [
+    ],
+    constraints: [
+    ],
+  }, TicketremoteServiceStreamCommandViewRow),
+  ticketremote_service_stream_desired_state_view: __table({
+    name: 'ticketremote_service_stream_desired_state',
+    indexes: [
+    ],
+    constraints: [
+    ],
+  }, TicketremoteServiceStreamDesiredStateViewRow),
+  ticketremote_service_ticket__view: __table({
+    name: 'ticketremote_service_ticket',
+    indexes: [
+    ],
+    constraints: [
+    ],
+  }, TicketremoteServiceTicketViewRow),
+  ticketremote_service_ticket_member_view: __table({
+    name: 'ticketremote_service_ticket_member',
+    indexes: [
+    ],
+    constraints: [
+    ],
+  }, TicketremoteServiceTicketMemberViewRow),
+  ticketremote_service_vivi_credentials_view: __table({
+    name: 'ticketremote_service_vivi_credentials',
+    indexes: [
+    ],
+    constraints: [
+    ],
+  }, TicketremoteServiceViviCredentialsViewRow),
 });
 
 /** The schema information for all reducers in this module. This is defined the same way as the reducers would have been defined in the server, except the body of the reducer is omitted in code generation. */
 const reducersSchema = __reducers(
+  __reducerSchema("ticketremote_ack_stream_command", TicketremoteAckStreamCommandReducer),
   __reducerSchema("ticketremote_admin_schedule_ticket_action_v3", TicketremoteAdminScheduleTicketActionV3Reducer),
+  __reducerSchema("ticketremote_advance_cold_restart", TicketremoteAdvanceColdRestartReducer),
+  __reducerSchema("ticketremote_append_safe_operational_log", TicketremoteAppendSafeOperationalLogReducer),
+  __reducerSchema("ticketremote_append_stream_command", TicketremoteAppendStreamCommandReducer),
+  __reducerSchema("ticketremote_begin_cold_restart", TicketremoteBeginColdRestartReducer),
+  __reducerSchema("ticketremote_begin_idle_ticket_refresh", TicketremoteBeginIdleTicketRefreshReducer),
+  __reducerSchema("ticketremote_begin_phone_control_session", TicketremoteBeginPhoneControlSessionReducer),
+  __reducerSchema("ticketremote_cancel_latest_ticket_reselect", TicketremoteCancelLatestTicketReselectReducer),
+  __reducerSchema("ticketremote_claim_push_delivery", TicketremoteClaimPushDeliveryReducer),
+  __reducerSchema("ticketremote_cleanup_expired", TicketremoteCleanupExpiredReducer),
+  __reducerSchema("ticketremote_commit_ticket_activation", TicketremoteCommitTicketActivationReducer),
+  __reducerSchema("ticketremote_complete_activation_refresh", TicketremoteCompleteActivationRefreshReducer),
+  __reducerSchema("ticketremote_complete_control_code_cleanup_ready", TicketremoteCompleteControlCodeCleanupReadyReducer),
+  __reducerSchema("ticketremote_create_invitation", TicketremoteCreateInvitationReducer),
+  __reducerSchema("ticketremote_create_shareable_invitation", TicketremoteCreateShareableInvitationReducer),
+  __reducerSchema("ticketremote_delete_member", TicketremoteDeleteMemberReducer),
+  __reducerSchema("ticketremote_finalize_ticket_action_v3", TicketremoteFinalizeTicketActionV3Reducer),
+  __reducerSchema("ticketremote_finalize_ticket_activation_attempt", TicketremoteFinalizeTicketActivationAttemptReducer),
+  __reducerSchema("ticketremote_finalize_ticket_activation_refresh", TicketremoteFinalizeTicketActivationRefreshReducer),
+  __reducerSchema("ticketremote_finish_push_delivery", TicketremoteFinishPushDeliveryReducer),
+  __reducerSchema("ticketremote_member_activate_ticket_button", TicketremoteMemberActivateTicketButtonReducer),
+  __reducerSchema("ticketremote_member_activate_ticket_button_v2", TicketremoteMemberActivateTicketButtonV2Reducer),
+  __reducerSchema("ticketremote_member_append_safe_operational_log", TicketremoteMemberAppendSafeOperationalLogReducer),
+  __reducerSchema("ticketremote_member_check_in", TicketremoteMemberCheckInReducer),
+  __reducerSchema("ticketremote_member_check_out", TicketremoteMemberCheckOutReducer),
   __reducerSchema("ticketremote_member_checkin_action_v2", TicketremoteMemberCheckinActionV2Reducer),
   __reducerSchema("ticketremote_member_claim_checkin_notice", TicketremoteMemberClaimCheckinNoticeReducer),
+  __reducerSchema("ticketremote_member_claim_ticket_slider", TicketremoteMemberClaimTicketSliderReducer),
+  __reducerSchema("ticketremote_member_claim_ticket_slider_v2", TicketremoteMemberClaimTicketSliderV2Reducer),
   __reducerSchema("ticketremote_member_close_control_code", TicketremoteMemberCloseControlCodeReducer),
   __reducerSchema("ticketremote_member_command", TicketremoteMemberCommandReducer),
   __reducerSchema("ticketremote_member_confirm_control_code_browser_capture", TicketremoteMemberConfirmControlCodeBrowserCaptureReducer),
+  __reducerSchema("ticketremote_member_record_activity_tick", TicketremoteMemberRecordActivityTickReducer),
+  __reducerSchema("ticketremote_member_recover_stream", TicketremoteMemberRecoverStreamReducer),
   __reducerSchema("ticketremote_member_refresh_hdr_boost_state", TicketremoteMemberRefreshHdrBoostStateReducer),
+  __reducerSchema("ticketremote_member_refresh_hdr_engine_state", TicketremoteMemberRefreshHdrEngineStateReducer),
   __reducerSchema("ticketremote_member_refresh_hdr_state", TicketremoteMemberRefreshHdrStateReducer),
   __reducerSchema("ticketremote_member_refresh_limit_state", TicketremoteMemberRefreshLimitStateReducer),
+  __reducerSchema("ticketremote_member_remove_member", TicketremoteMemberRemoveMemberReducer),
+  __reducerSchema("ticketremote_member_request_control_code", TicketremoteMemberRequestControlCodeReducer),
+  __reducerSchema("ticketremote_member_request_keyframe", TicketremoteMemberRequestKeyframeReducer),
+  __reducerSchema("ticketremote_member_request_ticket_action_v3", TicketremoteMemberRequestTicketActionV3Reducer),
+  __reducerSchema("ticketremote_member_request_ticket_reset", TicketremoteMemberRequestTicketResetReducer),
+  __reducerSchema("ticketremote_member_request_ticket_reset_v2", TicketremoteMemberRequestTicketResetV2Reducer),
   __reducerSchema("ticketremote_member_set_hdr_preference", TicketremoteMemberSetHdrPreferenceReducer),
   __reducerSchema("ticketremote_member_set_limit_preference", TicketremoteMemberSetLimitPreferenceReducer),
   __reducerSchema("ticketremote_member_set_stream_focus", TicketremoteMemberSetStreamFocusReducer),
+  __reducerSchema("ticketremote_member_update_ticket_slider", TicketremoteMemberUpdateTicketSliderReducer),
+  __reducerSchema("ticketremote_member_upsert_member", TicketremoteMemberUpsertMemberReducer),
   __reducerSchema("ticketremote_owner_clear_vivi_credentials", TicketremoteOwnerClearViviCredentialsReducer),
   __reducerSchema("ticketremote_owner_prepare_vivi_credentials", TicketremoteOwnerPrepareViviCredentialsReducer),
+  __reducerSchema("ticketremote_owner_request_vivi_reauth", TicketremoteOwnerRequestViviReauthReducer),
+  __reducerSchema("ticketremote_owner_request_vivi_reauth_full_reset", TicketremoteOwnerRequestViviReauthFullResetReducer),
+  __reducerSchema("ticketremote_owner_request_vivi_reauth_logout_login", TicketremoteOwnerRequestViviReauthLogoutLoginReducer),
   __reducerSchema("ticketremote_owner_save_vivi_credentials", TicketremoteOwnerSaveViviCredentialsReducer),
   __reducerSchema("ticketremote_owner_set_hdr_display_boost", TicketremoteOwnerSetHdrDisplayBoostReducer),
+  __reducerSchema("ticketremote_owner_set_hdr_engine", TicketremoteOwnerSetHdrEngineReducer),
+  __reducerSchema("ticketremote_owner_set_maintenance", TicketremoteOwnerSetMaintenanceReducer),
+  __reducerSchema("ticketremote_pause_member_with_message", TicketremotePauseMemberWithMessageReducer),
+  __reducerSchema("ticketremote_publish_phone_control_observation_v2", TicketremotePublishPhoneControlObservationV2Reducer),
+  __reducerSchema("ticketremote_publish_phone_control_state", TicketremotePublishPhoneControlStateReducer),
+  __reducerSchema("ticketremote_purge_sensitive_operational_logs", TicketremotePurgeSensitiveOperationalLogsReducer),
+  __reducerSchema("ticketremote_record_member_activity_slots", TicketremoteRecordMemberActivitySlotsReducer),
+  __reducerSchema("ticketremote_record_streaming_second", TicketremoteRecordStreamingSecondReducer),
+  __reducerSchema("ticketremote_redeem_invitation", TicketremoteRedeemInvitationReducer),
+  __reducerSchema("ticketremote_register_service_identity", TicketremoteRegisterServiceIdentityReducer),
+  __reducerSchema("ticketremote_release_invitation_stream", TicketremoteReleaseInvitationStreamReducer),
+  __reducerSchema("ticketremote_remove_member", TicketremoteRemoveMemberReducer),
+  __reducerSchema("ticketremote_report_monitoring", TicketremoteReportMonitoringReducer),
+  __reducerSchema("ticketremote_reserve_invitation_stream", TicketremoteReserveInvitationStreamReducer),
+  __reducerSchema("ticketremote_revoke_invitation", TicketremoteRevokeInvitationReducer),
+  __reducerSchema("ticketremote_schedule_activation_expiry_reset", TicketremoteScheduleActivationExpiryResetReducer),
+  __reducerSchema("ticketremote_schedule_latest_ticket_reselect", TicketremoteScheduleLatestTicketReselectReducer),
+  __reducerSchema("ticketremote_schedule_latest_ticket_reselect_v3", TicketremoteScheduleLatestTicketReselectV3Reducer),
+  __reducerSchema("ticketremote_service_bootstrap", TicketremoteServiceBootstrapReducer),
+  __reducerSchema("ticketremote_set_monitoring", TicketremoteSetMonitoringReducer),
+  __reducerSchema("ticketremote_set_push_subscription", TicketremoteSetPushSubscriptionReducer),
+  __reducerSchema("ticketremote_set_stream_desired_state", TicketremoteSetStreamDesiredStateReducer),
+  __reducerSchema("ticketremote_share_invitation", TicketremoteShareInvitationReducer),
+  __reducerSchema("ticketremote_start_invitation", TicketremoteStartInvitationReducer),
+  __reducerSchema("ticketremote_update_control_code_request", TicketremoteUpdateControlCodeRequestReducer),
+  __reducerSchema("ticketremote_update_phone", TicketremoteUpdatePhoneReducer),
+  __reducerSchema("ticketremote_update_phone_current_report", TicketremoteUpdatePhoneCurrentReportReducer),
+  __reducerSchema("ticketremote_update_relay_current_report", TicketremoteUpdateRelayCurrentReportReducer),
+  __reducerSchema("ticketremote_update_ticket_action_v3", TicketremoteUpdateTicketActionV3Reducer),
+  __reducerSchema("ticketremote_update_ticket_interaction", TicketremoteUpdateTicketInteractionReducer),
+  __reducerSchema("ticketremote_update_vivi_reauth_attempt", TicketremoteUpdateViviReauthAttemptReducer),
+  __reducerSchema("ticketremote_upsert_member", TicketremoteUpsertMemberReducer),
 );
 
 /** The schema information for all procedures in this module. This is defined the same way as the procedures would have been defined in the server. */

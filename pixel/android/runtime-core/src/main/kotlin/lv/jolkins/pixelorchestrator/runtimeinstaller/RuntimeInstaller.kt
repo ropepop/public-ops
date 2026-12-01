@@ -10,11 +10,11 @@ import kotlinx.coroutines.withContext
 import kotlin.time.Duration
 import lv.jolkins.pixelorchestrator.coreconfig.StackConfigV1
 import lv.jolkins.pixelorchestrator.coreconfig.StackPaths
-import lv.jolkins.pixelorchestrator.rootexec.RootExecutor
-import lv.jolkins.pixelorchestrator.rootexec.ShellEscaper
+import lv.jolkins.pixelorchestrator.deviceexec.DeviceExecutor
+import lv.jolkins.pixelorchestrator.deviceexec.ShellEscaper
 
 class RuntimeInstaller(
-  private val rootExecutor: RootExecutor,
+  private val deviceExecutor: DeviceExecutor,
   private val artifactSyncer: ArtifactSyncer
 ) : RuntimeInstallerControl {
 
@@ -27,13 +27,13 @@ class RuntimeInstaller(
     ensureRequiredArtifactsPresent(manifest, rootfsArtifactId)
     trace("bootstrap:start")
     val preflight = preflight()
-    trace("bootstrap:preflight rootGranted=${preflight.rootGranted}")
-    if (!preflight.rootGranted) {
+    trace("bootstrap:preflight deviceAccessGranted=${preflight.deviceAccessGranted}")
+    if (!preflight.deviceAccessGranted) {
       return BootstrapResult(
         success = false,
-        rootGranted = false,
+        deviceAccessGranted = false,
         installedAtEpochSeconds = Instant.now().epochSecond,
-        message = "Root access not available",
+        message = "Device access not available",
         installedArtifacts = emptyList()
       )
     }
@@ -44,7 +44,7 @@ class RuntimeInstaller(
     if (!syncResult.success) {
       return BootstrapResult(
         success = false,
-        rootGranted = true,
+        deviceAccessGranted = true,
         installedAtEpochSeconds = Instant.now().epochSecond,
         message = "Bootstrap failed: ${syncResult.message}",
         installedArtifacts = emptyList()
@@ -62,8 +62,7 @@ class RuntimeInstaller(
             entry = entry,
             file = file,
             config = config,
-            releaseId = manifest.manifestVersion,
-            rootfsArtifactId = rootfsArtifactId
+            releaseId = manifest.manifestVersion
           )
         } finally {
           artifactSyncer.release(file)
@@ -82,7 +81,7 @@ class RuntimeInstaller(
 
     return BootstrapResult(
       success = true,
-      rootGranted = true,
+      deviceAccessGranted = true,
       installedAtEpochSeconds = Instant.now().epochSecond,
       message = "Bootstrap complete",
       installedArtifacts = installed
@@ -98,7 +97,7 @@ class RuntimeInstaller(
     return runCatching {
       ensureComponentReleasePresent(component, manifest)
       var rollbackMetadata: ReleaseRollbackMetadata? = null
-      orderedComponentReleaseArtifacts(component, manifest.artifacts).forEach { entry ->
+      manifest.artifacts.toList().forEach { entry ->
         trace("component-release:artifact sync:start component=$component id=${entry.id}")
         val file = artifactSyncer.sync(entry)
         val artifactMetadata = try {
@@ -144,10 +143,6 @@ class RuntimeInstaller(
           accessReleaseCommand(config, component, "rollback")
           return@runCatching SyncResult(true, "Access rollback complete")
         }
-        "train_bot" -> rollbackTrainBotRelease(config, checkNotNull(rollbackMetadata))
-        "satiksme_bot" -> rollbackSatiksmeBotRelease(config, checkNotNull(rollbackMetadata))
-        "site_notifier" -> rollbackSiteNotifierRelease(config, checkNotNull(rollbackMetadata))
-        "subscription_bot" -> rollbackSubscriptionBotRelease(config, checkNotNull(rollbackMetadata))
         else -> error("Rollback is unsupported for component: $component")
       }
       SyncResult(
@@ -174,21 +169,7 @@ class RuntimeInstaller(
         accessReleaseCommand(config, component, "prune")
         return@runCatching SyncResult(true, "Access release retention complete")
       }
-      val runtimeRoot = when (component) {
-        "train_bot" -> config.trainBot.runtimeRoot
-        "satiksme_bot" -> config.satiksmeBot.runtimeRoot
-        "site_notifier" -> config.siteNotifier.runtimeRoot
-        "subscription_bot" -> config.subscriptionBot.runtimeRoot
-        else -> return@runCatching SyncResult(
-          success = true,
-          message = "Release pruning skipped for $component"
-        )
-      }
-      pruneComponentReleaseDirs(runtimeRoot, keepReleases)
-      SyncResult(
-        success = true,
-        message = "Release pruning complete for $component"
-      )
+      SyncResult(true, "Release pruning skipped for $component")
     }.getOrElse { error ->
       SyncResult(
         success = false,
@@ -220,20 +201,9 @@ class RuntimeInstaller(
     entry: ArtifactEntry,
     file: Path,
     config: StackConfigV1,
-    releaseId: String,
-    rootfsArtifactId: String?
+    releaseId: String
   ) {
     when (entry.id) {
-      rootfsArtifactId -> {
-        trace("bootstrap:artifact install:rootfs:start")
-        installRootfsFromTarball(file, config.runtime.rootfsPath)
-        trace("bootstrap:artifact install:rootfs:done")
-      }
-      DNS_RUNTIME_ASSET_ID -> {
-        trace("bootstrap:artifact install:dns-runtime-assets:start")
-        installDnsRuntimeAssetsBundle(file)
-        trace("bootstrap:artifact install:dns-runtime-assets:done")
-      }
       DROPBEAR_ARTIFACT_ID -> {
         trace("bootstrap:artifact install:dropbear:start")
         installAccessBundle(file, config, "ssh", entry.sha256, releaseId, config.modules["ssh"]?.enabled != false)
@@ -243,26 +213,6 @@ class RuntimeInstaller(
         trace("bootstrap:artifact install:tailscale:start")
         installAccessBundle(file, config, "vpn", entry.sha256, releaseId, config.vpn.enabled && config.modules["vpn"]?.enabled != false)
         trace("bootstrap:artifact install:tailscale:done")
-      }
-      TRAIN_BOT_ARTIFACT_ID -> {
-        trace("bootstrap:artifact install:train:start")
-        installTrainBotBundle(file, config, releaseId)
-        trace("bootstrap:artifact install:train:done")
-      }
-      SATIKSME_BOT_ARTIFACT_ID -> {
-        trace("bootstrap:artifact install:satiksme:start")
-        installSatiksmeBotBundle(file, config, releaseId)
-        trace("bootstrap:artifact install:satiksme:done")
-      }
-      SITE_NOTIFIER_ARTIFACT_ID -> {
-        trace("bootstrap:artifact install:notifier:start")
-        installSiteNotifierBundle(file, config, releaseId)
-        trace("bootstrap:artifact install:notifier:done")
-      }
-      SUBSCRIPTION_BOT_ARTIFACT_ID -> {
-        trace("bootstrap:artifact install:subscription:start")
-        installSubscriptionBotBundle(file, config, releaseId)
-        trace("bootstrap:artifact install:subscription:done")
       }
     }
   }
@@ -276,17 +226,6 @@ class RuntimeInstaller(
     activate: Boolean
   ): ReleaseRollbackMetadata? {
     when (component) {
-      "dns" -> {
-        require(entry.id == ROOTFS_ARTIFACT_ID || entry.id == DNS_RUNTIME_ASSET_ID) {
-          "Unsupported artifact '${entry.id}' for dns release; expected $ROOTFS_ARTIFACT_ID or $DNS_RUNTIME_ASSET_ID"
-        }
-        if (entry.id == ROOTFS_ARTIFACT_ID) {
-          installRootfsFromTarball(file, config.runtime.rootfsPath)
-        } else {
-          installDnsRuntimeAssetsBundle(file)
-        }
-        return null
-      }
       "ssh" -> {
         require(entry.id == DROPBEAR_ARTIFACT_ID) {
           "Unsupported artifact '${entry.id}' for ssh release; expected $DROPBEAR_ARTIFACT_ID"
@@ -299,30 +238,6 @@ class RuntimeInstaller(
         }
         return installAccessBundle(file, config, component, entry.sha256, releaseId, activate)
       }
-      "train_bot" -> {
-        require(entry.id == TRAIN_BOT_ARTIFACT_ID) {
-          "Unsupported artifact '${entry.id}' for train_bot release; expected $TRAIN_BOT_ARTIFACT_ID"
-        }
-        return installTrainBotBundle(file, config, releaseId)
-      }
-      "satiksme_bot" -> {
-        require(entry.id == SATIKSME_BOT_ARTIFACT_ID) {
-          "Unsupported artifact '${entry.id}' for satiksme_bot release; expected $SATIKSME_BOT_ARTIFACT_ID"
-        }
-        return installSatiksmeBotBundle(file, config, releaseId)
-      }
-      "site_notifier" -> {
-        require(entry.id == SITE_NOTIFIER_ARTIFACT_ID) {
-          "Unsupported artifact '${entry.id}' for site_notifier release; expected $SITE_NOTIFIER_ARTIFACT_ID"
-        }
-        return installSiteNotifierBundle(file, config, releaseId)
-      }
-      "subscription_bot" -> {
-        require(entry.id == SUBSCRIPTION_BOT_ARTIFACT_ID) {
-          "Unsupported artifact '${entry.id}' for subscription_bot release; expected $SUBSCRIPTION_BOT_ARTIFACT_ID"
-        }
-        return installSubscriptionBotBundle(file, config, releaseId)
-      }
       else -> error("Component $component does not support artifact release installs")
     }
   }
@@ -332,17 +247,17 @@ class RuntimeInstaller(
   }
 
   suspend fun preflight(): PreflightResult {
-    val rootGranted = rootExecutor.isRootAvailable()
-    if (!rootGranted) {
+    val deviceAccessGranted = deviceExecutor.isDeviceAccessAvailable()
+    if (!deviceAccessGranted) {
       return PreflightResult(
-        rootGranted = false,
+        deviceAccessGranted = false,
         selinuxMode = "unknown",
         writablePaths = emptyMap(),
         details = "su check failed"
       )
     }
 
-    val selinux = rootExecutor.run("getenforce 2>/dev/null || echo unknown")
+    val selinux = deviceExecutor.run("getenforce 2>/dev/null || echo unknown")
     val probe = listOf(
       StackPaths.BASE,
       StackPaths.CONF,
@@ -357,11 +272,11 @@ class RuntimeInstaller(
     val writable = mutableMapOf<String, Boolean>()
     for (path in probe) {
       val cmd = "mkdir -p ${ShellEscaper.singleQuote(path)} && test -w ${ShellEscaper.singleQuote(path)}"
-      writable[path] = rootExecutor.run(cmd).ok
+      writable[path] = deviceExecutor.run(cmd).ok
     }
 
     return PreflightResult(
-      rootGranted = true,
+      deviceAccessGranted = true,
       selinuxMode = selinux.stdout.trim().ifBlank { "unknown" },
       writablePaths = writable,
       details = "ok"
@@ -381,7 +296,7 @@ class RuntimeInstaller(
       StackPaths.BACKUPS
     )
     val mkdir = dirs.joinToString(" ") { ShellEscaper.singleQuote(it) }
-    rootExecutor.run("mkdir -p $mkdir")
+    deviceExecutor.run("mkdir -p $mkdir")
   }
 
   private suspend fun installBundledScripts(assets: AssetProvider, component: String? = null) {
@@ -540,7 +455,7 @@ class RuntimeInstaller(
       mv -f "${'$'}stage" $quotedTarget
     """.trimIndent()
     try {
-      val result = rootExecutor.run(command)
+      val result = deviceExecutor.run(command)
       if (!result.ok) {
         error("Failed to install asset $sourceAssetPath -> $targetPath: ${result.stderr}")
       }
@@ -549,129 +464,11 @@ class RuntimeInstaller(
     }
   }
 
-  private suspend fun installDnsRuntimeAssetsBundle(bundleTar: Path) {
-    val quotedTar = ShellEscaper.singleQuote(bundleTar.toAbsolutePath().toString())
-    val rootedTemplatesRoot = ShellEscaper.singleQuote("${StackPaths.BASE}/templates/rooted")
-    val binRoot = ShellEscaper.singleQuote(StackPaths.BIN)
-    val command = """
-      set -eu
-      stage_root="$(mktemp -d /data/local/tmp/pixel-dns-assets.XXXXXX)"
-      cleanup() {
-        rm -rf "${'$'}stage_root"
-      }
-      trap cleanup EXIT
-
-      mkdir -p "${'$'}stage_root"
-      tar -xf $quotedTar -C "${'$'}stage_root"
-
-      [ -d "${'$'}stage_root/templates/rooted" ] || {
-        echo "missing templates/rooted in dns runtime asset bundle" >&2
-        exit 41
-      }
-      [ -f "${'$'}stage_root/bin/pixel-dns-start.sh" ] || {
-        echo "missing bin/pixel-dns-start.sh in dns runtime asset bundle" >&2
-        exit 42
-      }
-      [ -f "${'$'}stage_root/bin/pixel-dns-stop.sh" ] || {
-        echo "missing bin/pixel-dns-stop.sh in dns runtime asset bundle" >&2
-        exit 43
-      }
-
-      mkdir -p $rootedTemplatesRoot $binRoot
-      cp -a "${'$'}stage_root/templates/rooted/." $rootedTemplatesRoot/
-      cp "${'$'}stage_root/bin/pixel-dns-start.sh" $binRoot/pixel-dns-start.sh
-      cp "${'$'}stage_root/bin/pixel-dns-stop.sh" $binRoot/pixel-dns-stop.sh
-      find $rootedTemplatesRoot -type f -exec chmod 0755 '{}' '+'
-      chmod 0755 $binRoot/pixel-dns-start.sh $binRoot/pixel-dns-stop.sh
-    """.trimIndent()
-
-    val result = rootExecutor.runScript(command)
-    if (!result.ok) {
-      error("DNS runtime asset bundle install failed: ${result.stderr}")
-    }
-  }
-
-  private suspend fun installRootfsFromTarball(rootfsTar: Path, rootfsPath: String) {
-    val quotedTar = ShellEscaper.singleQuote(rootfsTar.toAbsolutePath().toString())
-    val quotedRootfs = ShellEscaper.singleQuote(rootfsPath)
-
-    val command = """
-      set -eu
-      rootfs=$quotedRootfs
-
-      unmount_if_mounted() {
-        target="${'$'}1"
-        if grep -F " ${'$'}{target} " /proc/mounts >/dev/null 2>&1; then
-          umount "${'$'}target" >/dev/null 2>&1 || umount -l "${'$'}target" >/dev/null 2>&1 || true
-        fi
-      }
-
-      mkdir -p "${'$'}rootfs"
-
-      need_extract=0
-      if [ ! -x "${'$'}rootfs/bin/sh" ] || [ ! -x "${'$'}rootfs/usr/bin/env" ] || [ ! -x "${'$'}rootfs/usr/bin/bash" ]; then
-        need_extract=1
-      fi
-
-      if [ "${'$'}need_extract" -eq 1 ]; then
-        unmount_if_mounted "${'$'}rootfs/opt/adguardhome/conf"
-        unmount_if_mounted "${'$'}rootfs/opt/adguardhome/work"
-        unmount_if_mounted "${'$'}rootfs/dev/pts"
-        unmount_if_mounted "${'$'}rootfs/dev"
-        find "${'$'}rootfs" -mindepth 1 -maxdepth 1 -exec rm -rf {} +
-        tar -xf $quotedTar -C "${'$'}rootfs"
-      fi
-
-      # Repair common merged-/usr symlinks missing from malformed rootfs artifacts.
-      [ -e "${'$'}rootfs/bin" ] || { [ -d "${'$'}rootfs/usr/bin" ] && ln -s usr/bin "${'$'}rootfs/bin" || true; }
-      [ -e "${'$'}rootfs/sbin" ] || { [ -d "${'$'}rootfs/usr/sbin" ] && ln -s usr/sbin "${'$'}rootfs/sbin" || true; }
-      [ -e "${'$'}rootfs/lib" ] || { [ -d "${'$'}rootfs/usr/lib" ] && ln -s usr/lib "${'$'}rootfs/lib" || true; }
-
-      # Ensure baseline dirs used by rooted runtime exist.
-      mkdir -p \
-        "${'$'}rootfs/etc" \
-        "${'$'}rootfs/etc/apt" \
-        "${'$'}rootfs/etc/apt/sources.list.d" \
-        "${'$'}rootfs/etc/cron.d" \
-        "${'$'}rootfs/var/log/adguardhome"
-
-      # Validate chroot can actually execute bash with a sane PATH.
-      chroot "${'$'}rootfs" /usr/bin/env -i PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
-        /usr/bin/bash -c 'command -v mkdir >/dev/null'
-    """.trimIndent()
-
-    val result = rootExecutor.runScript(command)
-    if (!result.ok) {
-      error("Rootfs extraction failed: ${result.stderr}")
-    }
-  }
-
-  private suspend fun ensureRootfsUsable(rootfsPath: String) {
-    val quotedRootfs = ShellEscaper.singleQuote(rootfsPath)
-    val command = """
-      set -eu
-      [ -d $quotedRootfs ] || exit 1
-      [ -e $quotedRootfs/bin ] || { [ -d $quotedRootfs/usr/bin ] && ln -s usr/bin $quotedRootfs/bin || true; }
-      [ -e $quotedRootfs/sbin ] || { [ -d $quotedRootfs/usr/sbin ] && ln -s usr/sbin $quotedRootfs/sbin || true; }
-      [ -e $quotedRootfs/lib ] || { [ -d $quotedRootfs/usr/lib ] && ln -s usr/lib $quotedRootfs/lib || true; }
-      [ -x $quotedRootfs/usr/bin/env ]
-      [ -x $quotedRootfs/usr/bin/bash ]
-      [ -x $quotedRootfs/bin/sh ]
-      chroot $quotedRootfs /usr/bin/env -i PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
-        /usr/bin/bash -c 'command -v mkdir >/dev/null'
-    """.trimIndent()
-
-    val result = rootExecutor.runScript(command)
-    if (!result.ok) {
-      error("Rootfs validation failed: ${result.stderr}")
-    }
-  }
-
   private fun accessRoot(config: StackConfigV1, component: String): String =
-    if (component == "ssh") StackPaths.SSH else config.vpn.runtimeRoot
+    if (component == "ssh") StackPaths.SSH else config.vpn.runtimeExecutor
 
-  private suspend fun accessReleaseCommand(config: StackConfigV1, component: String, operation: String): lv.jolkins.pixelorchestrator.rootexec.RootResult {
-    val result = rootExecutor.runScript(
+  private suspend fun accessReleaseCommand(config: StackConfigV1, component: String, operation: String): lv.jolkins.pixelorchestrator.deviceexec.DeviceResult {
+    val result = deviceExecutor.runScript(
       "/data/local/pixel-stack/bin/pixel-runtime-cleanup access-release $operation " +
         ShellEscaper.singleQuote(accessRoot(config, component)) + " " + ShellEscaper.singleQuote(component)
     )
@@ -686,8 +483,8 @@ class RuntimeInstaller(
     }.getOrElse { SyncResult(false, "Access confirmation failed: ${it.message}") }
 
   override suspend fun hasPendingComponentRelease(config: StackConfigV1, component: String): Boolean {
-    val root = ShellEscaper.singleQuote(accessRoot(config, component))
-    val result = rootExecutor.runScript("if [ -f $root/access-update.json ]; then /data/local/pixel-stack/bin/pixel-runtime-cleanup access-release pending $root $component; else echo pending=false; fi")
+    val quotedAccessRoot = ShellEscaper.singleQuote(accessRoot(config, component))
+    val result = deviceExecutor.runScript("if [ -f $quotedAccessRoot/access-update.json ]; then /data/local/pixel-stack/bin/pixel-runtime-cleanup access-release pending $quotedAccessRoot $component; else echo pending=false; fi")
     check(result.ok) { "Cannot inspect pending access update: ${result.stderr}" }
     check(result.stdout.trim() in setOf("pending=true", "pending=false")) { "Invalid pending access update result" }
     return result.stdout.trim() == "pending=true"
@@ -709,413 +506,9 @@ class RuntimeInstaller(
         ${ShellEscaper.singleQuote(bundleTar.toAbsolutePath().toString())} ${ShellEscaper.singleQuote(sha256)} \
         "${'$'}owner_pid" /data/local/pixel-stack/run/orchestrator-mutation.lock
     """.trimIndent()
-    val result = rootExecutor.runScript(script)
+    val result = deviceExecutor.runScript(script)
     check(result.ok) { "Access release install failed: ${result.stderr}" }
     return parseReleaseRollbackMetadata(result.stdout, component, releaseId)
-  }
-
-  private suspend fun installTrainBotBundle(
-    bundleTar: Path,
-    config: StackConfigV1,
-    releaseId: String
-  ): ReleaseRollbackMetadata {
-    val runtimeRoot = config.trainBot.runtimeRoot
-    val quotedTar = ShellEscaper.singleQuote(bundleTar.toAbsolutePath().toString())
-    val releaseRoot = "$runtimeRoot/releases/$releaseId"
-    val currentLink = "$runtimeRoot/current"
-    val command = """
-      set -eu
-      runtime_root=${ShellEscaper.singleQuote(runtimeRoot)}
-      release_root=${ShellEscaper.singleQuote(releaseRoot)}
-      stage_root=${ShellEscaper.singleQuote("$releaseRoot.install.$$")}
-      current_link=${ShellEscaper.singleQuote(currentLink)}
-      previous_target="$(readlink -f "${'$'}current_link" 2>/dev/null || true)"
-
-      mkdir -p "${'$'}runtime_root" "${'$'}runtime_root/releases"
-      rm -rf "${'$'}stage_root" "${'$'}release_root"
-      mkdir -p "${'$'}stage_root"
-      tar -xf $quotedTar -C "${'$'}stage_root"
-      mkdir -p \
-        ${ShellEscaper.singleQuote("$runtimeRoot/bin")} \
-        ${ShellEscaper.singleQuote("$runtimeRoot/env")} \
-        ${ShellEscaper.singleQuote("$runtimeRoot/data/schedules")} \
-        ${ShellEscaper.singleQuote("$runtimeRoot/logs")} \
-        ${ShellEscaper.singleQuote("$runtimeRoot/run")} \
-        ${ShellEscaper.singleQuote("$runtimeRoot/state")}
-      if [ -d "${'$'}stage_root/data/schedules" ]; then
-        cp -a "${'$'}stage_root/data/schedules/." ${ShellEscaper.singleQuote("$runtimeRoot/data/schedules/")} 2>/dev/null || true
-      fi
-      mv "${'$'}stage_root" "${'$'}release_root"
-      ln -sfn ${ShellEscaper.singleQuote("$runtimeRoot/current/bin/train-bot")} ${ShellEscaper.singleQuote(config.trainBot.binaryPath)}
-      ln -sfn ${ShellEscaper.singleQuote("$runtimeRoot/current/bin/train-bot")} ${ShellEscaper.singleQuote("$runtimeRoot/bin/train-bot")}
-      chmod 0755 "${'$'}release_root/bin/train-bot" 2>/dev/null || true
-      rm -rf "${'$'}current_link"
-      ln -sfn "${'$'}release_root" "${'$'}current_link"
-      echo "__PIXEL_RELEASE_META__ component=train_bot release_id=${releaseId} current_path=${currentLink}"
-      echo "__PIXEL_RELEASE_META__ previous_target=${'$'}previous_target"
-      echo "__PIXEL_RELEASE_META__ installed_target=${'$'}release_root"
-    """.trimIndent()
-
-    val result = rootExecutor.runScript(command)
-    if (!result.ok) {
-      error("Train bot bundle install failed: ${result.stderr}")
-    }
-    return parseReleaseRollbackMetadata(
-      stdout = result.stdout,
-      component = "train_bot",
-      releaseId = releaseId
-    )
-  }
-
-  private suspend fun installSatiksmeBotBundle(
-    bundleTar: Path,
-    config: StackConfigV1,
-    releaseId: String
-  ): ReleaseRollbackMetadata {
-    val runtimeRoot = config.satiksmeBot.runtimeRoot
-    val quotedTar = ShellEscaper.singleQuote(bundleTar.toAbsolutePath().toString())
-    val releaseRoot = "$runtimeRoot/releases/$releaseId"
-    val currentLink = "$runtimeRoot/current"
-    val command = """
-      set -eu
-      runtime_root=${ShellEscaper.singleQuote(runtimeRoot)}
-      release_root=${ShellEscaper.singleQuote(releaseRoot)}
-      stage_root=${ShellEscaper.singleQuote("$releaseRoot.install.$$")}
-      current_link=${ShellEscaper.singleQuote(currentLink)}
-      previous_target="$(readlink -f "${'$'}current_link" 2>/dev/null || true)"
-
-      mkdir -p "${'$'}runtime_root" "${'$'}runtime_root/releases"
-      rm -rf "${'$'}stage_root" "${'$'}release_root"
-      mkdir -p "${'$'}stage_root"
-      tar -xf $quotedTar -C "${'$'}stage_root"
-      mkdir -p \
-        ${ShellEscaper.singleQuote("$runtimeRoot/bin")} \
-        ${ShellEscaper.singleQuote("$runtimeRoot/env")} \
-        ${ShellEscaper.singleQuote("$runtimeRoot/data/catalog")} \
-        ${ShellEscaper.singleQuote("$runtimeRoot/logs")} \
-        ${ShellEscaper.singleQuote("$runtimeRoot/run")} \
-        ${ShellEscaper.singleQuote("$runtimeRoot/state")}
-      if [ -d "${'$'}stage_root/data/catalog" ]; then
-        cp -a "${'$'}stage_root/data/catalog/." ${ShellEscaper.singleQuote("$runtimeRoot/data/catalog/")} 2>/dev/null || true
-      fi
-      mv "${'$'}stage_root" "${'$'}release_root"
-      ln -sfn ${ShellEscaper.singleQuote("$runtimeRoot/current/bin/satiksme-bot")} ${ShellEscaper.singleQuote(config.satiksmeBot.binaryPath)}
-      ln -sfn ${ShellEscaper.singleQuote("$runtimeRoot/current/bin/satiksme-bot")} ${ShellEscaper.singleQuote("$runtimeRoot/bin/satiksme-bot")}
-      chmod 0755 "${'$'}release_root/bin/satiksme-bot" 2>/dev/null || true
-      rm -rf "${'$'}current_link"
-      ln -sfn "${'$'}release_root" "${'$'}current_link"
-      echo "__PIXEL_RELEASE_META__ component=satiksme_bot release_id=${releaseId} current_path=${currentLink}"
-      echo "__PIXEL_RELEASE_META__ previous_target=${'$'}previous_target"
-      echo "__PIXEL_RELEASE_META__ installed_target=${'$'}release_root"
-    """.trimIndent()
-
-    val result = rootExecutor.runScript(command)
-    if (!result.ok) {
-      error("Satiksme bot bundle install failed: ${result.stderr}")
-    }
-    return parseReleaseRollbackMetadata(
-      stdout = result.stdout,
-      component = "satiksme_bot",
-      releaseId = releaseId
-    )
-  }
-
-  private suspend fun installSiteNotifierBundle(
-    bundleTar: Path,
-    config: StackConfigV1,
-    releaseId: String
-  ): ReleaseRollbackMetadata {
-    val runtimeRoot = config.siteNotifier.runtimeRoot
-    val quotedTar = ShellEscaper.singleQuote(bundleTar.toAbsolutePath().toString())
-    val releaseRoot = "$runtimeRoot/releases/$releaseId"
-    val currentLink = "$runtimeRoot/current"
-    val bundledPythonWrapper = "$runtimeRoot/bin/site-notifier-python.current"
-    val bundledPythonBinary = "$runtimeRoot/bin/site-notifier-python3.current"
-    val command = """
-      set -eu
-      runtime_root=${ShellEscaper.singleQuote(runtimeRoot)}
-      release_root=${ShellEscaper.singleQuote(releaseRoot)}
-      stage_root=${ShellEscaper.singleQuote("$releaseRoot.install.$$")}
-      current_link=${ShellEscaper.singleQuote(currentLink)}
-      bundled_python_wrapper=${ShellEscaper.singleQuote(bundledPythonWrapper)}
-      bundled_python_binary=${ShellEscaper.singleQuote(bundledPythonBinary)}
-      bundled_python_wrapper_tmp="${'$'}bundled_python_wrapper.tmp.$$"
-      bundled_python_binary_tmp="${'$'}bundled_python_binary.tmp.$$"
-      previous_target="$(readlink -f "${'$'}current_link" 2>/dev/null || true)"
-
-      mkdir -p "${'$'}runtime_root" "${'$'}runtime_root/releases"
-      rm -rf "${'$'}stage_root" "${'$'}release_root"
-      mkdir -p "${'$'}stage_root"
-      tar -xf $quotedTar -C "${'$'}stage_root"
-      mv "${'$'}stage_root" "${'$'}release_root"
-      mkdir -p \
-        ${ShellEscaper.singleQuote("$runtimeRoot/bin")} \
-        ${ShellEscaper.singleQuote("$runtimeRoot/env")} \
-        ${ShellEscaper.singleQuote("$runtimeRoot/logs")} \
-        ${ShellEscaper.singleQuote("$runtimeRoot/run")} \
-        ${ShellEscaper.singleQuote("$runtimeRoot/state")}
-      mkdir -p "${'$'}release_root/.venv/bin"
-      cp "${'$'}release_root/.runtime/usr/bin/python3" "${'$'}bundled_python_binary_tmp"
-      chmod 0755 "${'$'}bundled_python_binary_tmp"
-      mv -f "${'$'}bundled_python_binary_tmp" "${'$'}bundled_python_binary"
-      cat > "${'$'}bundled_python_wrapper_tmp" <<'EOF_NOTIFIER_PYTHON'
-#!/system/bin/sh
-set -eu
-APP_ROOT=${runtimeRoot}/current
-PYTHON_HOME="${'$'}APP_ROOT/.runtime/usr"
-PYTHON_BIN=${bundledPythonBinary}
-export PYTHONHOME="${'$'}PYTHON_HOME"
-export LD_LIBRARY_PATH="${'$'}PYTHON_HOME/lib${'$'}{LD_LIBRARY_PATH:+:${'$'}LD_LIBRARY_PATH}"
-unset PYTHONPATH
-exec "${'$'}PYTHON_BIN" "${'$'}@"
-EOF_NOTIFIER_PYTHON
-      chmod 0755 "${'$'}bundled_python_wrapper_tmp"
-      mv -f "${'$'}bundled_python_wrapper_tmp" "${'$'}bundled_python_wrapper"
-      ln -sfn "${'$'}bundled_python_wrapper" "${'$'}release_root/.venv/bin/python"
-      ln -sfn python "${'$'}release_root/.venv/bin/python3"
-      ln -sfn python "${'$'}release_root/.venv/bin/python3.12"
-      rm -rf "${'$'}current_link"
-      ln -sfn "${'$'}release_root" "${'$'}current_link"
-      if [ ! -f "${'$'}release_root/app.py" ]; then
-        echo "missing notifier entry script after bundle install: ${config.siteNotifier.entryScript}" >&2
-        exit 22
-      fi
-      if [ ! -x ${ShellEscaper.singleQuote(config.siteNotifier.pythonPath)} ]; then
-        echo "missing notifier python after bundle install: ${config.siteNotifier.pythonPath}" >&2
-        exit 23
-      fi
-      chmod 0755 ${ShellEscaper.singleQuote(config.siteNotifier.pythonPath)} 2>/dev/null || true
-      echo "__PIXEL_RELEASE_META__ component=site_notifier release_id=${releaseId} current_path=${currentLink}"
-      echo "__PIXEL_RELEASE_META__ previous_target=${'$'}previous_target"
-      echo "__PIXEL_RELEASE_META__ installed_target=${'$'}release_root"
-    """.trimIndent()
-    val result = rootExecutor.runScript(command)
-    if (!result.ok) {
-      error("Site notifier bundle install failed: ${result.stderr}")
-    }
-    return parseReleaseRollbackMetadata(
-      stdout = result.stdout,
-      component = "site_notifier",
-      releaseId = releaseId
-    )
-  }
-
-  private suspend fun installSubscriptionBotBundle(
-    bundleTar: Path,
-    config: StackConfigV1,
-    releaseId: String
-  ): ReleaseRollbackMetadata {
-    val runtimeRoot = config.subscriptionBot.runtimeRoot
-    val quotedTar = ShellEscaper.singleQuote(bundleTar.toAbsolutePath().toString())
-    val releaseRoot = "$runtimeRoot/releases/$releaseId"
-    val currentLink = "$runtimeRoot/current"
-    val command = """
-      set -eu
-      runtime_root=${ShellEscaper.singleQuote(runtimeRoot)}
-      release_root=${ShellEscaper.singleQuote(releaseRoot)}
-      stage_root=${ShellEscaper.singleQuote("$releaseRoot.install.$$")}
-      current_link=${ShellEscaper.singleQuote(currentLink)}
-      previous_target="$(readlink -f "${'$'}current_link" 2>/dev/null || true)"
-
-      mkdir -p "${'$'}runtime_root" "${'$'}runtime_root/releases"
-      rm -rf "${'$'}stage_root" "${'$'}release_root"
-      mkdir -p "${'$'}stage_root"
-      tar -xf $quotedTar -C "${'$'}stage_root"
-      mkdir -p \
-        ${ShellEscaper.singleQuote("$runtimeRoot/bin")} \
-        ${ShellEscaper.singleQuote("$runtimeRoot/env")} \
-        ${ShellEscaper.singleQuote("$runtimeRoot/logs")} \
-        ${ShellEscaper.singleQuote("$runtimeRoot/run")} \
-        ${ShellEscaper.singleQuote("$runtimeRoot/state")}
-      mv "${'$'}stage_root" "${'$'}release_root"
-      ln -sfn ${ShellEscaper.singleQuote("$runtimeRoot/current/bin/subscription-bot")} ${ShellEscaper.singleQuote(config.subscriptionBot.binaryPath)}
-      ln -sfn ${ShellEscaper.singleQuote("$runtimeRoot/current/bin/subscription-bot")} ${ShellEscaper.singleQuote("$runtimeRoot/bin/subscription-bot")}
-      chmod 0755 "${'$'}release_root/bin/subscription-bot" 2>/dev/null || true
-      rm -rf "${'$'}current_link"
-      ln -sfn "${'$'}release_root" "${'$'}current_link"
-      echo "__PIXEL_RELEASE_META__ component=subscription_bot release_id=${releaseId} current_path=${currentLink}"
-      echo "__PIXEL_RELEASE_META__ previous_target=${'$'}previous_target"
-      echo "__PIXEL_RELEASE_META__ installed_target=${'$'}release_root"
-    """.trimIndent()
-
-    val result = rootExecutor.runScript(command)
-    if (!result.ok) {
-      error("Subscription bot bundle install failed: ${result.stderr}")
-    }
-    return parseReleaseRollbackMetadata(
-      stdout = result.stdout,
-      component = "subscription_bot",
-      releaseId = releaseId
-    )
-  }
-
-  private suspend fun rollbackTrainBotRelease(
-    config: StackConfigV1,
-    rollbackMetadata: ReleaseRollbackMetadata
-  ) {
-    val runtimeRoot = config.trainBot.runtimeRoot
-    val command = """
-      set -eu
-      runtime_root=${ShellEscaper.singleQuote(runtimeRoot)}
-      current_link=${ShellEscaper.singleQuote(rollbackMetadata.currentSymlinkPath)}
-      rollback_target=${ShellEscaper.singleQuote(rollbackMetadata.previousTargetPath)}
-
-      if [ -z "${'$'}rollback_target" ] || [ ! -d "${'$'}rollback_target" ]; then
-        echo "missing rollback target for train bot: ${'$'}rollback_target" >&2
-        exit 41
-      fi
-
-      rm -rf "${'$'}current_link"
-      ln -sfn "${'$'}rollback_target" "${'$'}current_link"
-      ln -sfn ${ShellEscaper.singleQuote("$runtimeRoot/current/bin/train-bot")} ${ShellEscaper.singleQuote(config.trainBot.binaryPath)}
-      ln -sfn ${ShellEscaper.singleQuote("$runtimeRoot/current/bin/train-bot")} ${ShellEscaper.singleQuote("$runtimeRoot/bin/train-bot")}
-      chmod 0755 ${ShellEscaper.singleQuote("$runtimeRoot/current/bin/train-bot")} 2>/dev/null || true
-    """.trimIndent()
-    val result = rootExecutor.runScript(command)
-    if (!result.ok) {
-      error("Train bot rollback failed: ${result.stderr}")
-    }
-  }
-
-  private suspend fun rollbackSatiksmeBotRelease(
-    config: StackConfigV1,
-    rollbackMetadata: ReleaseRollbackMetadata
-  ) {
-    val runtimeRoot = config.satiksmeBot.runtimeRoot
-    val command = """
-      set -eu
-      runtime_root=${ShellEscaper.singleQuote(runtimeRoot)}
-      current_link=${ShellEscaper.singleQuote(rollbackMetadata.currentSymlinkPath)}
-      rollback_target=${ShellEscaper.singleQuote(rollbackMetadata.previousTargetPath)}
-
-      if [ -z "${'$'}rollback_target" ] || [ ! -d "${'$'}rollback_target" ]; then
-        echo "missing rollback target for satiksme bot: ${'$'}rollback_target" >&2
-        exit 45
-      fi
-
-      rm -rf "${'$'}current_link"
-      ln -sfn "${'$'}rollback_target" "${'$'}current_link"
-      ln -sfn ${ShellEscaper.singleQuote("$runtimeRoot/current/bin/satiksme-bot")} ${ShellEscaper.singleQuote(config.satiksmeBot.binaryPath)}
-      ln -sfn ${ShellEscaper.singleQuote("$runtimeRoot/current/bin/satiksme-bot")} ${ShellEscaper.singleQuote("$runtimeRoot/bin/satiksme-bot")}
-      chmod 0755 ${ShellEscaper.singleQuote("$runtimeRoot/current/bin/satiksme-bot")} 2>/dev/null || true
-    """.trimIndent()
-    val result = rootExecutor.runScript(command)
-    if (!result.ok) {
-      error("Satiksme bot rollback failed: ${result.stderr}")
-    }
-  }
-
-  private suspend fun rollbackSiteNotifierRelease(
-    config: StackConfigV1,
-    rollbackMetadata: ReleaseRollbackMetadata
-  ) {
-    val runtimeRoot = config.siteNotifier.runtimeRoot
-    val bundledPythonWrapper = "$runtimeRoot/bin/site-notifier-python.current"
-    val bundledPythonBinary = "$runtimeRoot/bin/site-notifier-python3.current"
-    val command = """
-      set -eu
-      current_link=${ShellEscaper.singleQuote(rollbackMetadata.currentSymlinkPath)}
-      rollback_target=${ShellEscaper.singleQuote(rollbackMetadata.previousTargetPath)}
-      bundled_python_wrapper=${ShellEscaper.singleQuote(bundledPythonWrapper)}
-      bundled_python_binary=${ShellEscaper.singleQuote(bundledPythonBinary)}
-      bundled_python_wrapper_tmp="${'$'}bundled_python_wrapper.tmp.$$"
-      bundled_python_binary_tmp="${'$'}bundled_python_binary.tmp.$$"
-
-      if [ -z "${'$'}rollback_target" ] || [ ! -d "${'$'}rollback_target" ]; then
-        echo "missing rollback target for site notifier: ${'$'}rollback_target" >&2
-        exit 42
-      fi
-
-      rm -rf "${'$'}current_link"
-      ln -sfn "${'$'}rollback_target" "${'$'}current_link"
-      mkdir -p ${ShellEscaper.singleQuote("$runtimeRoot/current/.venv/bin")}
-      cp ${ShellEscaper.singleQuote("$runtimeRoot/current/.runtime/usr/bin/python3")} "${'$'}bundled_python_binary_tmp"
-      chmod 0755 "${'$'}bundled_python_binary_tmp"
-      mv -f "${'$'}bundled_python_binary_tmp" "${'$'}bundled_python_binary"
-      cat > "${'$'}bundled_python_wrapper_tmp" <<'EOF_NOTIFIER_PYTHON'
-#!/system/bin/sh
-set -eu
-APP_ROOT=${runtimeRoot}/current
-PYTHON_HOME="${'$'}APP_ROOT/.runtime/usr"
-PYTHON_BIN=${bundledPythonBinary}
-export PYTHONHOME="${'$'}PYTHON_HOME"
-export LD_LIBRARY_PATH="${'$'}PYTHON_HOME/lib${'$'}{LD_LIBRARY_PATH:+:${'$'}LD_LIBRARY_PATH}"
-unset PYTHONPATH
-exec "${'$'}PYTHON_BIN" "${'$'}@"
-EOF_NOTIFIER_PYTHON
-      chmod 0755 "${'$'}bundled_python_wrapper_tmp"
-      mv -f "${'$'}bundled_python_wrapper_tmp" "${'$'}bundled_python_wrapper"
-      ln -sfn "${'$'}bundled_python_wrapper" ${ShellEscaper.singleQuote("$runtimeRoot/current/.venv/bin/python")}
-      ln -sfn python ${ShellEscaper.singleQuote("$runtimeRoot/current/.venv/bin/python3")}
-      ln -sfn python ${ShellEscaper.singleQuote("$runtimeRoot/current/.venv/bin/python3.12")}
-      if [ ! -f ${ShellEscaper.singleQuote(config.siteNotifier.entryScript)} ]; then
-        echo "missing notifier entry script after rollback: ${config.siteNotifier.entryScript}" >&2
-        exit 43
-      fi
-      if [ ! -x ${ShellEscaper.singleQuote(config.siteNotifier.pythonPath)} ]; then
-        echo "missing notifier python after rollback: ${config.siteNotifier.pythonPath}" >&2
-        exit 44
-      fi
-      chmod 0755 ${ShellEscaper.singleQuote(config.siteNotifier.pythonPath)} 2>/dev/null || true
-    """.trimIndent()
-    val result = rootExecutor.runScript(command)
-    if (!result.ok) {
-      error("Site notifier rollback failed: ${result.stderr}")
-    }
-  }
-
-  private suspend fun rollbackSubscriptionBotRelease(
-    config: StackConfigV1,
-    rollbackMetadata: ReleaseRollbackMetadata
-  ) {
-    val runtimeRoot = config.subscriptionBot.runtimeRoot
-    val command = """
-      set -eu
-      runtime_root=${ShellEscaper.singleQuote(runtimeRoot)}
-      current_link=${ShellEscaper.singleQuote(rollbackMetadata.currentSymlinkPath)}
-      rollback_target=${ShellEscaper.singleQuote(rollbackMetadata.previousTargetPath)}
-
-      if [ -z "${'$'}rollback_target" ] || [ ! -d "${'$'}rollback_target" ]; then
-        echo "missing rollback target for subscription bot: ${'$'}rollback_target" >&2
-        exit 41
-      fi
-
-      rm -rf "${'$'}current_link"
-      ln -sfn "${'$'}rollback_target" "${'$'}current_link"
-      ln -sfn ${ShellEscaper.singleQuote("$runtimeRoot/current/bin/subscription-bot")} ${ShellEscaper.singleQuote(config.subscriptionBot.binaryPath)}
-      ln -sfn ${ShellEscaper.singleQuote("$runtimeRoot/current/bin/subscription-bot")} ${ShellEscaper.singleQuote("$runtimeRoot/bin/subscription-bot")}
-      chmod 0755 ${ShellEscaper.singleQuote("$runtimeRoot/current/bin/subscription-bot")} 2>/dev/null || true
-    """.trimIndent()
-    val result = rootExecutor.runScript(command)
-    if (!result.ok) {
-      error("Subscription bot rollback failed: ${result.stderr}")
-    }
-  }
-
-  private suspend fun pruneComponentReleaseDirs(runtimeRoot: String, keepReleases: Int) {
-    val command = """
-      set -eu
-      runtime_root=${ShellEscaper.singleQuote(runtimeRoot)}
-      current_target="$(readlink -f "${'$'}runtime_root/current" 2>/dev/null || true)"
-      count=0
-      if [ -n "${'$'}current_target" ]; then
-        count=1
-      fi
-      for dir in $(ls -1dt "${'$'}runtime_root"/releases/* 2>/dev/null || true); do
-        if [ -n "${'$'}current_target" ] && [ "${'$'}dir" = "${'$'}current_target" ]; then
-          continue
-        fi
-        count=$((count + 1))
-        if [ "${'$'}count" -le ${keepReleases} ]; then
-          continue
-        fi
-        rm -rf "${'$'}dir" || true
-      done
-    """.trimIndent()
-    val result = rootExecutor.runScript(command)
-    if (!result.ok) {
-      error("Release pruning failed for $runtimeRoot: ${result.stderr}")
-    }
   }
 
   private fun parseReleaseRollbackMetadata(
@@ -1229,59 +622,9 @@ EOF_NOTIFIER_PYTHON
       fi
     """.trimIndent()
 
-    val result = rootExecutor.runScript(script)
+    val result = deviceExecutor.runScript(script)
     if (!result.ok) {
       error("SSH credential source installation failed: ${result.stderr}")
-    }
-  }
-
-  private suspend fun installAppEnvSources(config: StackConfigV1) {
-    val trainEnvSource = ShellEscaper.singleQuote(config.trainBot.envFile)
-    val satiksmeEnvSource = ShellEscaper.singleQuote(config.satiksmeBot.envFile)
-    val notifierEnvSource = ShellEscaper.singleQuote(config.siteNotifier.envFile)
-    val subscriptionEnvSource = ShellEscaper.singleQuote(config.subscriptionBot.envFile)
-    val trainEnvTarget = ShellEscaper.singleQuote("${config.trainBot.runtimeRoot}/env/train-bot.env")
-    val satiksmeEnvTarget = ShellEscaper.singleQuote("${config.satiksmeBot.runtimeRoot}/env/satiksme-bot.env")
-    val notifierEnvTarget = ShellEscaper.singleQuote("${config.siteNotifier.runtimeRoot}/env/site-notifications.env")
-    val subscriptionEnvTarget = ShellEscaper.singleQuote("${config.subscriptionBot.runtimeRoot}/env/subscription-bot.env")
-    val script = """
-      set -eu
-      train_src=$trainEnvSource
-      satiksme_src=$satiksmeEnvSource
-      notifier_src=$notifierEnvSource
-      subscription_src=$subscriptionEnvSource
-      train_dst=$trainEnvTarget
-      satiksme_dst=$satiksmeEnvTarget
-      notifier_dst=$notifierEnvTarget
-      subscription_dst=$subscriptionEnvTarget
-
-      if [ ! -f "${'$'}train_src" ]; then
-        echo "missing train bot env source: ${'$'}train_src" >&2
-        exit 30
-      fi
-      if [ ! -f "${'$'}satiksme_src" ]; then
-        echo "missing satiksme bot env source: ${'$'}satiksme_src" >&2
-        exit 31
-      fi
-      if [ ! -f "${'$'}notifier_src" ]; then
-        echo "missing site notifier env source: ${'$'}notifier_src" >&2
-        exit 32
-      fi
-      if [ ! -f "${'$'}subscription_src" ]; then
-        echo "missing subscription bot env source: ${'$'}subscription_src" >&2
-        exit 33
-      fi
-
-      mkdir -p ${ShellEscaper.singleQuote("${config.trainBot.runtimeRoot}/env")} ${ShellEscaper.singleQuote("${config.satiksmeBot.runtimeRoot}/env")} ${ShellEscaper.singleQuote("${config.siteNotifier.runtimeRoot}/env")} ${ShellEscaper.singleQuote("${config.subscriptionBot.runtimeRoot}/env")}
-      cp "${'$'}train_src" "${'$'}train_dst"
-      cp "${'$'}satiksme_src" "${'$'}satiksme_dst"
-      cp "${'$'}notifier_src" "${'$'}notifier_dst"
-      cp "${'$'}subscription_src" "${'$'}subscription_dst"
-      chmod 0600 "${'$'}train_dst" "${'$'}satiksme_dst" "${'$'}notifier_dst" "${'$'}subscription_dst"
-    """.trimIndent()
-    val result = rootExecutor.runScript(script)
-    if (!result.ok) {
-      error("App env source installation failed: ${result.stderr}")
     }
   }
 
@@ -1293,25 +636,16 @@ EOF_NOTIFIER_PYTHON
     ArtifactAdmission.validateComponent(component, manifest, false)
   }
 
-  private fun orderedComponentReleaseArtifacts(component: String, artifacts: List<ArtifactEntry>): List<ArtifactEntry> =
-    ArtifactAdmission.orderComponent(component, artifacts)
-
   private companion object {
-    const val ROOTFS_ARTIFACT_ID = "adguardhome-rootfs"
-    const val DNS_RUNTIME_ASSET_ID = "dns-runtime-assets"
     const val DROPBEAR_ARTIFACT_ID = "dropbear-bundle"
     const val TAILSCALE_ARTIFACT_ID = "tailscale-bundle"
-    const val TRAIN_BOT_ARTIFACT_ID = "train-bot-bundle"
-    const val SATIKSME_BOT_ARTIFACT_ID = "satiksme-bot-bundle"
-    const val SITE_NOTIFIER_ARTIFACT_ID = "site-notifier-bundle"
-    const val SUBSCRIPTION_BOT_ARTIFACT_ID = "subscription-bot-bundle"
   }
 }
 
 
 data class BootstrapResult(
   val success: Boolean,
-  val rootGranted: Boolean,
+  val deviceAccessGranted: Boolean,
   val installedAtEpochSeconds: Long,
   val message: String,
   val installedArtifacts: List<String>
@@ -1335,7 +669,7 @@ data class ReleaseRollbackMetadata(
 
 
 data class PreflightResult(
-  val rootGranted: Boolean,
+  val deviceAccessGranted: Boolean,
   val selinuxMode: String,
   val writablePaths: Map<String, Boolean>,
   val details: String

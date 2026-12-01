@@ -65,29 +65,11 @@ internal object SupervisorState {
     val priorIp = normalized(state.lastObservedPublicIpv4)
     val fingerprintChanged = fingerprint.isNotEmpty() && priorFingerprint.isNotEmpty() && fingerprint != priorFingerprint
     val ipChanged = ip.isNotEmpty() && priorIp.isNotEmpty() && ip != priorIp
-    val priorTransition = previous.lastHealthSnapshot.evidence["direct_public_transitioning"] == "true"
     var next = state
     if (fingerprintChanged) {
       next = next.copy(networkConvergenceUntilEpochSeconds = now + config.supervision.networkConvergenceWindowSeconds.coerceAtLeast(0))
       val transport = evidence("network_active_transport").let { if (it.isBlank()) "unknown" else it }
       next = event(next, "supervisor", "network_change", true, "transport=$transport public_ipv4=${ip.ifEmpty { "unknown" }}", now)
-    }
-    val failed = evidence("direct_public_path_healthy") == "false"
-    val transitioning = evidence("direct_public_transitioning") == "true"
-    val priorFailure = next.lastDirectPublicFailureEpochSeconds
-    val details = "published_ip=${evidence("ddns_published_ipv4")} current_ip=${evidence("network_public_ipv4_candidate")}"
-    if (failed) {
-      next = next.copy(lastDirectPublicFailureEpochSeconds = now)
-      if (priorFailure == 0L) next = event(next, "remote", "direct_public_degraded", false, details, now)
-    } else if (priorFailure != 0L) {
-      next = event(next.copy(lastDirectPublicFailureEpochSeconds = 0), "remote", "direct_public_recovered", true, details, now)
-    }
-    if (!failed) {
-      if (transitioning && !priorTransition) {
-        next = event(next, "remote", "direct_public_transition", true, "reason=${evidence("direct_public_transition_reason")} $details", now)
-      } else if (!transitioning && priorTransition) {
-        next = event(next, "remote", "direct_public_transition_recovered", true, details, now)
-      }
     }
     if (fingerprint.isNotEmpty()) next = next.copy(lastNetworkFingerprint = fingerprint)
     if (ip.isNotEmpty()) next = next.copy(lastObservedPublicIpv4 = ip)

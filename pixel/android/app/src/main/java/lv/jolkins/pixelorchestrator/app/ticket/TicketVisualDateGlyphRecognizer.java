@@ -38,6 +38,7 @@ public final class TicketVisualDateGlyphRecognizer {
   private static final int RANGE_ROW_TOLERANCE = 5;
   private static final char[] HEX = "0123456789abcdef".toCharArray();
   private static final Map<Character, List<String[]>> DIGITS = digitTemplates();
+  private static final Map<Character, long[]> DIGIT_MASKS = digitMasks();
   private static final List<RenderedGlyphTemplate> RUNTIME_DIGITS = embeddedFontDigitTemplates();
   private static final byte[] ANCHOR_SALT = loadOrCreateAnchorSalt();
 
@@ -97,43 +98,83 @@ public final class TicketVisualDateGlyphRecognizer {
     int centerY() { return (top + bottom) / 2; }
   }
 
+  private static final class GlyphKey {
+    final int width, height, hash;
+    final boolean[] pixels;
+    GlyphKey(int width, int height, boolean[] pixels) {
+      this.width = width;
+      this.height = height;
+      this.pixels = pixels;
+      hash = 31 * (31 * width + height) + Arrays.hashCode(pixels);
+    }
+    @Override public int hashCode() { return hash; }
+    @Override public boolean equals(Object value) {
+      if (!(value instanceof GlyphKey)) return false;
+      GlyphKey other = (GlyphKey) value;
+      return width == other.width && height == other.height && Arrays.equals(pixels, other.pixels);
+    }
+  }
+
   private TicketVisualDateGlyphRecognizer() {}
+
+  /** Optional per-call work accounting; glyph time is included in group time. */
+  static final class Work {
+    long prepareNanos, groupNanos, glyphNanos, rowsNanos;
+    int conflictedRows;
+    String wire() {
+      return "date_prepare_us=" + micros(prepareNanos) + " date_group_us=" + micros(groupNanos) +
+        " date_glyph_us=" + micros(glyphNanos) + " date_rows_us=" + micros(rowsNanos);
+    }
+    private static long micros(long nanos) { return Math.min(60_000_000L, Math.max(0L, nanos / 1_000L)); }
+  }
 
 
   public static List<DateRange> recognize(int[] pixels, int width, int height) {
+    return recognize(pixels, width, height, null);
+  }
+
+  static List<DateRange> recognize(int[] pixels, int width, int height, Work work) {
     if (pixels == null || width <= 0 || height <= 0 || pixels.length != (long) width * height) {
       return Collections.emptyList();
     }
-    int[] luminances = new int[pixels.length];
+    long prepareStart = work == null ? 0L : System.nanoTime();
+    byte[] luminances = new byte[pixels.length];
+    int[] cumulative = new int[256];
     for (int i = 0; i < pixels.length; i++) {
       int pixel = pixels[i];
-      int red = (pixel >> 16) & 0xff;
-      int green = (pixel >> 8) & 0xff;
-      int blue = pixel & 0xff;
-      luminances[i] = (red * 54 + green * 183 + blue * 19) >> 8;
+      int luminance = (((pixel >> 16) & 255) * 54 + ((pixel >> 8) & 255) * 183 + (pixel & 255) * 19) >> 8;
+      luminances[i] = (byte) luminance;
+      cumulative[luminance]++;
     }
+    for (int i = 1; i < cumulative.length; i++) cumulative[i] += cumulative[i - 1];
     List<DateRange> candidates = new ArrayList<>();
-    List<DateRange> brightCandidates = Collections.emptyList();
-    for (int thresholdIndex = 0; thresholdIndex < DARK_GLYPH_THRESHOLDS.length; thresholdIndex++) {
-      int darkThreshold = DARK_GLYPH_THRESHOLDS[thresholdIndex];
-      int brightThreshold = BRIGHT_GLYPH_THRESHOLDS[thresholdIndex];
-      boolean[] dark = new boolean[pixels.length];
-      boolean[] bright = new boolean[pixels.length];
-      for (int i = 0; i < pixels.length; i++) {
-        dark[i] = luminances[i] <= darkThreshold;
-        bright[i] = luminances[i] >= brightThreshold;
+    List<DateRange> darkCandidates = Collections.emptyList(), brightCandidates = Collections.emptyList();
+    int lastDarkCount = -1, lastBrightCount = -1;
+    DateComponents sweep = new DateComponents(width);
+    Map<GlyphKey, Character> glyphs = new HashMap<>();
+    if (work != null) work.prepareNanos += System.nanoTime() - prepareStart;
+    for (int i = 0; i < DARK_GLYPH_THRESHOLDS.length; i++) {
+      int dark = DARK_GLYPH_THRESHOLDS[i], bright = BRIGHT_GLYPH_THRESHOLDS[i];
+      int darkCount = cumulative[dark], brightCount = pixels.length - cumulative[bright - 1];
+      // Successive thresholds select nested sets. Equal counts prove exactly the same pixels.
+      if (darkCount != lastDarkCount) {
+        darkCandidates = recognizeThreshold(luminances, width, height, dark, false, darkCount, sweep, glyphs, work);
+        lastDarkCount = darkCount;
       }
-      candidates.addAll(recognizePolarity(dark, width, height));
-      if (thresholdIndex == 0 || brightThreshold != BRIGHT_GLYPH_THRESHOLDS[thresholdIndex - 1]) {
-        brightCandidates = recognizePolarity(bright, width, height);
+      candidates.addAll(darkCandidates);
+      if (brightCount != lastBrightCount) {
+        brightCandidates = recognizeThreshold(luminances, width, height, bright, true, brightCount, sweep, glyphs, work);
+        lastBrightCount = brightCount;
       }
-      // Preserve candidate order: a later threshold can change the row-conflict result.
       candidates.addAll(brightCandidates);
     }
-    return agreeingRanges(candidates);
+    long rowsStart = work == null ? 0L : System.nanoTime();
+    List<DateRange> accepted = agreeingRanges(candidates, work);
+    if (work != null) work.rowsNanos += System.nanoTime() - rowsStart;
+    return accepted;
   }
 
-  private static List<DateRange> agreeingRanges(List<DateRange> candidates) {
+  private static List<DateRange> agreeingRanges(List<DateRange> candidates, Work work) {
     List<DateRange> accepted = new ArrayList<>();
     List<Integer> conflictedRows = new ArrayList<>();
     for (DateRange candidate : candidates) {
@@ -154,38 +195,50 @@ public final class TicketVisualDateGlyphRecognizer {
         int center = (accepted.get(matchingIndex).centerY + candidate.centerY) / 2;
         accepted.remove(matchingIndex);
         conflictedRows.add(center);
+        if (work != null) work.conflictedRows++;
       }
     }
     return accepted;
   }
 
-  private static List<DateRange> recognizePolarity(boolean[] foreground, int width, int height) {
-    List<Component> components = components(foreground, width, height);
+  private static List<DateRange> recognizeThreshold(byte[] luminance, int width, int height, int threshold,
+      boolean bright, int count, DateComponents sweep, Map<GlyphKey, Character> glyphs, Work work) {
+    if (count == 0 || count == luminance.length) return Collections.emptyList();
+    List<Component> components = sweep.read(luminance, width, height, threshold, bright, glyphs, work);
+    long rowsStart = work == null ? 0L : System.nanoTime();
     components.sort(Comparator.comparingInt((Component value) -> value.centerY())
       .thenComparingInt(value -> value.left));
     List<String> rowTexts = new ArrayList<>();
     List<Integer> rowCenters = new ArrayList<>();
     Set<String> rowKeys = new HashSet<>();
+    Map<Long, String> bandTexts = new HashMap<>();
     List<DateRange> ranges = new ArrayList<>();
     for (int start = 0; start < components.size(); start++) {
-      List<Component> row = new ArrayList<>();
       Component seed = components.get(start);
-      for (Component component : components) {
-        if (Math.abs(component.centerY() - seed.centerY()) <= Math.max(3, seed.bottom - seed.top)) {
-          row.add(component);
+      int tolerance = Math.max(3, seed.bottom - seed.top);
+      long band = ((long) seed.centerY() << 32) | (tolerance & 0xffffffffL);
+      String rowText = bandTexts.get(band);
+      if (rowText == null) {
+        List<Component> row = new ArrayList<>();
+        for (Component component : components) {
+          if (Math.abs(component.centerY() - seed.centerY()) <= Math.max(3, seed.bottom - seed.top)) {
+            row.add(component);
+          }
         }
-      }
-      row.sort(Comparator.comparingInt(value -> value.left));
-      StringBuilder text = new StringBuilder();
-      int previousRight = -1;
-      for (Component component : row) {
-        if (previousRight >= 0 && component.left - previousRight > Math.max(8, width / 20)) {
-          text.append(' ');
+        row.sort(Comparator.comparingInt(value -> value.left));
+        StringBuilder text = new StringBuilder();
+        int previousRight = -1;
+        for (Component component : row) {
+          if (previousRight >= 0 && component.left - previousRight > Math.max(8, width / 20)) {
+            text.append(' ');
+          }
+          text.append(component.value);
+          previousRight = component.right;
         }
-        text.append(component.value);
-        previousRight = component.right;
+        rowText = text.toString();
+        // Immutable components make identical seed bands select the same ordered row.
+        if (bandTexts.size() < 256 && rowText.length() <= 4_096) bandTexts.put(band, rowText);
       }
-      String rowText = text.toString();
       String rowKey = rowText + "@" + (seed.centerY() / 3);
       if (rowKeys.add(rowKey)) {
         rowTexts.add(rowText);
@@ -211,33 +264,24 @@ public final class TicketVisualDateGlyphRecognizer {
         }
       }
     }
+    if (work != null) work.rowsNanos += System.nanoTime() - rowsStart;
     return ranges;
   }
 
-  /** Testable glyph entry point used by synthetic visual fixtures. */
   static char recognizeGlyph(boolean[] dark, int width, int height) {
-    return recognizeGlyph(dark, width, height, true);
-  }
-
-  /** Test-only view of the unchanged rendered/fixed template confidence gate. */
-  static char recognizeGlyphWithoutTopologyForTest(boolean[] dark, int width, int height) {
-    return recognizeGlyph(dark, width, height, false);
-  }
-
-
-  private static char recognizeGlyph(boolean[] dark, int width, int height, boolean allowTopology) {
     if (dark == null || width <= 0 || height <= 0 || dark.length != width * height) return '?';
     char runtimeMatch = recognizeRenderedGlyph(dark, width, height);
     if (runtimeMatch != '?') return runtimeMatch;
+    long sourceMask = sampledMask(dark, width, height);
     char best = '?';
     double bestError = Double.MAX_VALUE;
     double runnerUpError = Double.MAX_VALUE;
     double zeroError = Double.MAX_VALUE;
     for (Map.Entry<Character, List<String[]>> entry : DIGITS.entrySet()) {
-      double error = entry.getValue().stream()
-        .mapToDouble(template -> templateError(dark, width, height, template))
-        .min()
-        .orElse(Double.MAX_VALUE);
+      double error = Double.MAX_VALUE;
+      for (long template : DIGIT_MASKS.get(entry.getKey())) {
+        error = Math.min(error, Long.bitCount(sourceMask ^ template) / (double) (TEMPLATE_WIDTH * TEMPLATE_HEIGHT));
+      }
       if (entry.getKey() == '0') zeroError = error;
       if (error < bestError) {
         runnerUpError = bestError;
@@ -249,7 +293,6 @@ public final class TicketVisualDateGlyphRecognizer {
     }
     if (bestError > 0.34) return '?';
     if (runnerUpError - bestError >= 0.06) return best;
-    if (!allowTopology) return '?';
     // The exact Android bilinear probe can leave a zero and a nine within two normalized pixels.
     // A zero may be recovered only when its bounded template score is itself within the existing
     // ambiguity margin of the best digit and the full-resolution component retains balanced side
@@ -271,7 +314,6 @@ public final class TicketVisualDateGlyphRecognizer {
       foreground.length != width * height ||
       width * 100 < height * 45 || width * 100 > height * 140
     ) return false;
-    if (!hasSingleCenteredEnclosedCounter(foreground, width, height)) return false;
     int foregroundCount = 0;
     int strongestTopRow = 0;
     int strongestMiddleRow = 0;
@@ -307,7 +349,8 @@ public final class TicketVisualDateGlyphRecognizer {
       strongestMiddleRow * 100 <= width * 60 &&
       middleLeftInk >= 2 && middleRightInk >= 2 &&
       lowerLeftInk >= 2 && lowerRightInk >= 2 &&
-      lowerLeftInk <= lowerRightInk * 2 && lowerRightInk <= lowerLeftInk * 2;
+      lowerLeftInk <= lowerRightInk * 2 && lowerRightInk <= lowerLeftInk * 2 &&
+      hasSingleCenteredEnclosedCounter(foreground, width, height);
   }
 
   private static boolean hasSingleCenteredEnclosedCounter(
@@ -357,15 +400,21 @@ public final class TicketVisualDateGlyphRecognizer {
         counter.top = Math.min(counter.top, y);
         counter.bottom = Math.max(counter.bottom, y);
         counter.exterior |= x == 0 || x == width - 1 || y == 0 || y == height - 1;
-        int[] neighbors = {
-          x > 0 ? current - 1 : -1, x + 1 < width ? current + 1 : -1,
-          y > 0 ? current - width : -1, y + 1 < height ? current + width : -1
-        };
-        for (int neighbor : neighbors) {
-          if (neighbor >= 0 && !foreground[neighbor] && !visited[neighbor]) {
-            visited[neighbor] = true;
-            queue[tail++] = neighbor;
-          }
+        if (x > 0 && !foreground[current - 1] && !visited[current - 1]) {
+          visited[current - 1] = true;
+          queue[tail++] = current - 1;
+        }
+        if (x + 1 < width && !foreground[current + 1] && !visited[current + 1]) {
+          visited[current + 1] = true;
+          queue[tail++] = current + 1;
+        }
+        if (y > 0 && !foreground[current - width] && !visited[current - width]) {
+          visited[current - width] = true;
+          queue[tail++] = current - width;
+        }
+        if (y + 1 < height && !foreground[current + width] && !visited[current + width]) {
+          visited[current + width] = true;
+          queue[tail++] = current + width;
         }
       }
       if (!counter.exterior) counters.add(counter);
@@ -558,6 +607,7 @@ public final class TicketVisualDateGlyphRecognizer {
     int bottom = Math.max(top + 1, (normalizedY + 1) * height / normalizedHeight);
     right = Math.min(width, right);
     bottom = Math.min(height, bottom);
+    if (right - left == 1 && bottom - top == 1) return pixels[top * width + left];
     int foreground = 0;
     int samples = 0;
     for (int y = top; y < bottom; y++) {
@@ -569,63 +619,130 @@ public final class TicketVisualDateGlyphRecognizer {
     return foreground * 2 >= Math.max(1, samples);
   }
 
-  private static List<Component> components(boolean[] dark, int width, int height) {
-    boolean[] seen = new boolean[dark.length];
-    List<Component> values = new ArrayList<>();
-    int[] queue = new int[dark.length];
-    for (int index = 0; index < dark.length; index++) {
-      if (!dark[index] || seen[index]) continue;
-      int head = 0;
-      int tail = 0;
-      queue[tail++] = index;
-      seen[index] = true;
-      int left = width;
-      int top = height;
-      int right = -1;
-      int bottom = -1;
-      int count = 0;
-      while (head < tail) {
-        int current = queue[head++];
-        int x = current % width;
-        int y = current / width;
-        left = Math.min(left, x);
-        top = Math.min(top, y);
-        right = Math.max(right, x);
-        bottom = Math.max(bottom, y);
-        count += 1;
-        int firstX = Math.max(0, x - 1), lastX = Math.min(width - 1, x + 1);
-        int firstY = Math.max(0, y - 1), lastY = Math.min(height - 1, y + 1);
-        for (int nextY = firstY; nextY <= lastY; nextY++) {
-          int rowBase = nextY * width;
-          for (int nextX = firstX; nextX <= lastX; nextX++) {
-            int next = rowBase + nextX;
-            if (next == current) continue;
-            if (dark[next] && !seen[next]) {
-              seen[next] = true;
-              queue[tail++] = next;
-            }
+  /** Label horizontal spans in raster order. Only adjacent rows can connect new ink to old ink. */
+  private static final class DateComponents {
+    private int[] previous, current;
+    private int[] parent = new int[64], lefts = new int[64], tops = new int[64],
+      rights = new int[64], bottoms = new int[64], counts = new int[64];
+    private int labels;
+
+    DateComponents(int width) {
+      // At most ceil(width / 2) disjoint foreground spans per row. Each stores left/right/label.
+      current = new int[3 * ((width + 1) / 2)];
+      previous = new int[current.length];
+    }
+
+    private int root(int label) {
+      while (parent[label] != label) {
+        parent[label] = parent[parent[label]];
+        label = parent[label];
+      }
+      return label;
+    }
+
+    private int create(int x, int y) {
+      if (labels == parent.length) {
+        int size = labels * 2;
+        parent = Arrays.copyOf(parent, size);
+        lefts = Arrays.copyOf(lefts, size);
+        tops = Arrays.copyOf(tops, size);
+        rights = Arrays.copyOf(rights, size);
+        bottoms = Arrays.copyOf(bottoms, size);
+        counts = Arrays.copyOf(counts, size);
+      }
+      int id = labels++;
+      parent[id] = id;
+      lefts[id] = rights[id] = x;
+      tops[id] = bottoms[id] = y;
+      counts[id] = 0;
+      return id;
+    }
+
+    private int join(int a, int b) {
+      if (a == b) return a;
+      // Keep the first raster label for the existing row-conflict ordering.
+      int first = Math.min(a, b), second = Math.max(a, b);
+      parent[second] = first;
+      lefts[first] = Math.min(lefts[first], lefts[second]);
+      tops[first] = Math.min(tops[first], tops[second]);
+      rights[first] = Math.max(rights[first], rights[second]);
+      bottoms[first] = Math.max(bottoms[first], bottoms[second]);
+      counts[first] += counts[second];
+      return first;
+    }
+
+    List<Component> read(byte[] luminance, int width, int height, int threshold, boolean bright,
+        Map<GlyphKey, Character> glyphs, Work work) {
+      long groupStart = work == null ? 0L : System.nanoTime();
+      int previousSize = 0;
+      labels = 0;
+      int invert = bright ? 255 : 0, limit = threshold ^ invert;
+      for (int y = 0; y < height; y++) {
+        int row = y * width, currentSize = 0, firstPrevious = 0;
+        int x = 0;
+        while (x < width) {
+          if (((luminance[row + x] ^ invert) & 255) > limit) { x++; continue; }
+          int left = x++;
+          while (x < width && ((luminance[row + x] ^ invert) & 255) <= limit) x++;
+          int right = x - 1;
+          while (firstPrevious < previousSize && previous[firstPrevious + 1] < left - 1) firstPrevious += 3;
+          int label = -1;
+          for (int k = firstPrevious; k < previousSize && previous[k] <= right + 1; k += 3) {
+            int neighbour = root(previous[k + 2]);
+            label = label < 0 ? neighbour : join(label, neighbour);
+          }
+          if (label < 0) label = create(left, y);
+          lefts[label] = Math.min(lefts[label], left);
+          rights[label] = Math.max(rights[label], right);
+          bottoms[label] = y;
+          counts[label] += x - left;
+          current[currentSize++] = left;
+          current[currentSize++] = right;
+          current[currentSize++] = label;
+        }
+        int[] swap = current;
+        current = previous;
+        previous = swap;
+        previousSize = currentSize;
+      }
+      List<Component> values = new ArrayList<>();
+      for (int id = 0; id < labels; id++) {
+        if (parent[id] != id) continue;
+        int left = lefts[id], right = rights[id], top = tops[id], bottom = bottoms[id], count = counts[id];
+        int componentWidth = right - left + 1;
+        int componentHeight = bottom - top + 1;
+        if (count <= 3 && componentWidth <= 3 && componentHeight <= 3) {
+          values.add(new Component(left, top, right + 1, bottom + 1, '.'));
+          continue;
+        }
+        if (componentHeight < 4 || componentWidth < 2 || componentWidth > componentHeight * 2) continue;
+        boolean[] crop = new boolean[componentWidth * componentHeight];
+        for (int y = top; y <= bottom; y++) {
+          int pixel = y * width + left, offset = (y - top) * componentWidth;
+          for (int x = 0; x < componentWidth; x++) {
+            crop[offset + x] = ((luminance[pixel + x] ^ invert) & 255) <= limit;
           }
         }
-      }
-      int componentWidth = right - left + 1;
-      int componentHeight = bottom - top + 1;
-      if (count <= 3 && componentWidth <= 3 && componentHeight <= 3) {
-        values.add(new Component(left, top, right + 1, bottom + 1, '.'));
-        continue;
-      }
-      if (componentHeight < 4 || componentWidth < 2 || componentWidth > componentHeight * 2) continue;
-      boolean[] crop = new boolean[componentWidth * componentHeight];
-      for (int y = top; y <= bottom; y++) {
-        for (int x = left; x <= right; x++) {
-          crop[(y - top) * componentWidth + (x - left)] = dark[y * width + x];
+        long glyphStart = work == null ? 0L : System.nanoTime();
+        char digit;
+        if (crop.length <= 4_096) {
+          GlyphKey key = new GlyphKey(componentWidth, componentHeight, crop);
+          Character cached = glyphs.get(key);
+          if (cached != null) digit = cached;
+          else {
+            digit = recognizeGlyph(crop, componentWidth, componentHeight);
+            if (glyphs.size() < 256) glyphs.put(key, digit);
+          }
+        } else digit = recognizeGlyph(crop, componentWidth, componentHeight);
+        if (work != null) work.glyphNanos += System.nanoTime() - glyphStart;
+        if (digit != '?') {
+          values.add(new Component(left, top, right + 1, bottom + 1, digit));
         }
       }
-      char digit = recognizeGlyph(crop, componentWidth, componentHeight);
-      if (digit != '?') {
-        values.add(new Component(left, top, right + 1, bottom + 1, digit));
-      }
+      if (work != null) work.groupNanos += System.nanoTime() - groupStart;
+      return values;
     }
-    return values;
+
   }
 
   private static DateRange parseDateRange(String value, int centerY) {
@@ -660,19 +777,31 @@ public final class TicketVisualDateGlyphRecognizer {
     return digits.toString();
   }
 
-  private static double templateError(boolean[] source, int width, int height, String[] template) {
-    int mismatches = 0;
-    int samples = 0;
+  private static long sampledMask(boolean[] source, int width, int height) {
+    long mask = 0L;
     for (int y = 0; y < TEMPLATE_HEIGHT; y++) {
       for (int x = 0; x < TEMPLATE_WIDTH; x++) {
         int sourceX = Math.min(width - 1, Math.max(0, (x * width + width / 2) / TEMPLATE_WIDTH));
         int sourceY = Math.min(height - 1, Math.max(0, (y * height + height / 2) / TEMPLATE_HEIGHT));
-        boolean expected = template[y].charAt(x) == '#';
-        if (source[sourceY * width + sourceX] != expected) mismatches += 1;
-        samples += 1;
+        if (source[sourceY * width + sourceX]) mask |= 1L << (y * TEMPLATE_WIDTH + x);
       }
     }
-    return mismatches / (double) samples;
+    return mask;
+  }
+
+  private static Map<Character, long[]> digitMasks() {
+    Map<Character, long[]> masks = new HashMap<>();
+    for (Map.Entry<Character, List<String[]>> entry : DIGITS.entrySet()) {
+      long[] variants = new long[entry.getValue().size()];
+      for (int index = 0; index < variants.length; index++) {
+        String[] rows = entry.getValue().get(index);
+        for (int y = 0; y < TEMPLATE_HEIGHT; y++) for (int x = 0; x < TEMPLATE_WIDTH; x++) {
+          if (rows[y].charAt(x) == '#') variants[index] |= 1L << (y * TEMPLATE_WIDTH + x);
+        }
+      }
+      masks.put(entry.getKey(), variants);
+    }
+    return masks;
   }
 
   private static String opaqueAnchor(LocalDate from, LocalDate until) {

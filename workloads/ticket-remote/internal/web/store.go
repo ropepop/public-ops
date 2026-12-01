@@ -116,19 +116,18 @@ func (s *Store) Post(ctx context.Context, path string, value any) (any, error) {
 }
 func (s *Store) Reducer(ctx context.Context, name string, value any) (any, error) {
 	switch name {
-	case "record-streaming-second", "service-bootstrap", "upsert-member", "remove-member", "delete-member", "update-phone",
-		"set-stream-desired-state", "begin-cold-restart", "advance-cold-restart", "append-stream-command",
+	case "record-streaming-second", "service-bootstrap", "upsert-member", "remove-member", "pause-member-with-message", "delete-member", "update-phone",
+		"set-stream-desired-state", "begin-cold-restart", "advance-cold-restart",
 		"update-relay-current-report", "append-safe-operational-log", "cancel-latest-ticket-reselect":
 		return s.Post(ctx, "/internal/v1/reducers/"+name, value)
 	}
 	return nil, localError("unsupported Spacetime sidecar reducer")
 }
 func (s *Store) Snapshot(ctx context.Context) (Snapshot, error) {
-	value, err := s.Get(ctx, "/snapshot", url.Values{"ticketId": {s.ticket}})
+	row, err := s.fetchSnapshot(ctx, "")
 	if err != nil {
 		return nil, err
 	}
-	row := object(value)
 	ticket := object(row["ticket"])
 	if strings.TrimSpace(text(ticket, "id")) == "" {
 		ticket["id"] = s.ticket
@@ -137,17 +136,22 @@ func (s *Store) Snapshot(ctx context.Context) (Snapshot, error) {
 		ticket["displayName"] = "ViVi timed ticket"
 	}
 	row["ticket"] = ticket
+	return row, nil
+}
+func (s *Store) fetchSnapshot(ctx context.Context, projection string) (Snapshot, error) {
+	query := url.Values{"ticketId": {s.ticket}}
+	if projection != "" {
+		query.Set("projection", projection)
+	}
+	value, err := s.Get(ctx, "/snapshot", query)
+	if err != nil {
+		return nil, err
+	}
+	row := object(value)
 	if strings.TrimSpace(text(row, "stateBackend")) == "" {
 		row["stateBackend"] = "spacetime"
 	}
 	return Snapshot(row), nil
-}
-func (s *Store) MembershipSnapshot(ctx context.Context) (Snapshot, error) {
-	value, err := s.Get(ctx, "/snapshot", url.Values{"ticketId": {s.ticket}, "projection": {"membership"}})
-	if err != nil {
-		return nil, err
-	}
-	return Snapshot(object(value)), nil
 }
 func (s *Store) request(ctx context.Context, method, path string, query url.Values, body []byte) (any, error) {
 	if len(body) > requestMax {
@@ -235,12 +239,19 @@ func (s *Store) Events(ctx context.Context, path string) (*http.Response, error)
 
 type Snapshot map[string]any
 
-func (s Snapshot) Member(email string) map[string]any {
+func (s Snapshot) MemberRecord(email string) map[string]any {
 	for _, item := range array(s["members"]) {
 		row := object(item)
-		if row["active"] == true && normalizeEmail(text(row, "email")) == normalizeEmail(email) {
+		if normalizeEmail(text(row, "email")) == normalizeEmail(email) {
 			return row
 		}
+	}
+	return nil
+}
+func (s Snapshot) Member(email string) map[string]any {
+	row := s.MemberRecord(email)
+	if row["active"] == true {
+		return row
 	}
 	return nil
 }

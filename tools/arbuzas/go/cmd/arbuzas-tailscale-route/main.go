@@ -8,7 +8,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/ropepop/ops/tools/example.invalid/internal/configutil"
+	"github.com/exampleowner/ops/tools/example.invalid/internal/configutil"
 )
 
 const usage = "arbuzas-tailscale-route classify|exact|absent PORT HOST TARGET FILE; pre|post|remove SERVICE PORT HOST TARGET BEFORE AFTER [OWNED]"

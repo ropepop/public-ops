@@ -31,6 +31,7 @@ type TicketClientConfig = {
   accountScopeId: string;
   backendId?: string;
   ownerViviAuth?: boolean;
+  viewerStartup?: boolean;
   automaticReconnect?: boolean;
 };
 
@@ -53,6 +54,10 @@ function ticketHDRDisplayBoost(value: unknown): TicketHDRDisplayBoost {
 }
 
 const STREAM_FOCUS_REFRESH_MS = 30000;
+function markControlStartup(name: string): void {
+  const data = globalThis.document?.body?.dataset;
+  if (data) data[name] ||= String(performance.timeOrigin + performance.now());
+}
 
 function pickAccessor<T = any>(source: any, candidates: string[]): T {
   for (const candidate of candidates) {
@@ -135,6 +140,7 @@ class TicketSpacetimeClient {
   private handlers: TicketClientHandlers;
   private conn: DbConnection | null = null;
   private subscription: { unsubscribe: () => void } | null = null;
+  private secondarySubscription: { unsubscribe: () => void } | null = null;
   private reconnectTimer = 0;
   private reconnectAttempted = false;
   private connected = false;
@@ -178,6 +184,7 @@ class TicketSpacetimeClient {
           }
           this.conn = connection;
           this.connected = true;
+          markControlStartup('controlDatabaseConnectedAtMillis');
           void prepareOwnerViviAccessBeforeSubscribe({
             ownerViviAuth: this.cfg.ownerViviAuth === true,
             prepare: () => this.callReducerOnConnection(connection, "ownerPrepareViviCredentials", {
@@ -244,6 +251,10 @@ class TicketSpacetimeClient {
     if (this.subscription) {
       try { this.subscription.unsubscribe(); } catch (_) {}
       this.subscription = null;
+    }
+    if (this.secondarySubscription) {
+      try { this.secondarySubscription.unsubscribe(); } catch (_) {}
+      this.secondarySubscription = null;
     }
     this.clearViewerPresenceExpiryTimer();
     if (this.conn) {
@@ -386,21 +397,35 @@ class TicketSpacetimeClient {
     this.controlClockRefresh = null;
   }
 
-  refreshLimitState(): Promise<void> {
+  refreshLimitState(snapshotReady?: Promise<void>): Promise<void> {
     if (this.controlClockRefresh) return this.controlClockRefresh;
     const connection = this.conn;
     const generation = this.connectionGeneration;
     const started = performance.now();
-    const task = this.callReducer("memberRefreshLimitState", { ticketId: this.cfg.ticketId }).then(() => {
+    const args = { ticketId: this.cfg.ticketId };
+    // Send the startup refresh before secondary queries on the already connected socket.
+    const refresh = snapshotReady && connection && this.isReady()
+      ? this.callReducerOnConnection(connection, "memberRefreshLimitState", args)
+      : this.callReducer("memberRefreshLimitState", args);
+    const task: Promise<void> = Promise.all([refresh, snapshotReady]).then(() => {
       if (connection !== this.conn || generation !== this.connectionGeneration || !connection) return;
       const row = tableRows(tableAccessor(connection.db, "member_limits"))
         .find((candidate) => candidate.id === `${this.cfg.ticketId}:${validAccountScopeId(this.cfg.accountScopeId)}:member-limits`);
       const received = performance.now();
       const server = Date.parse(String(row && row.serverAt || ""));
-      if (!Number.isFinite(server) || received - started > 2000) return;
+      if (received - started > 2000) {
+        if (snapshotReady) {
+          // A slow startup rejoins the original post-snapshot refresh order.
+          if (this.controlClockRefresh === task) this.controlClockRefresh = null;
+          return this.refreshLimitState();
+        }
+        return;
+      }
+      if (!Number.isFinite(server)) return;
       // The complete round trip bounds response age without assuming the device's wall clock.
       this.controlClock = { serverUpperAtReceipt: server + received - started,
         receivedMonotonic: received, receivedWall: Date.now() };
+      markControlStartup('controlClockSetAtMillis');
       this.publishFocusedState();
     }).finally(() => { if (this.controlClockRefresh === task) this.controlClockRefresh = null; });
     this.controlClockRefresh = task;
@@ -506,20 +531,25 @@ class TicketSpacetimeClient {
     let applied = false;
     const queries = [
       `SELECT * FROM ticketremote_member_stream_state WHERE id = ${backendRow}`,
-      `SELECT * FROM ticketremote_service_phone_current_report WHERE id = ${backendRow}`,
-      `SELECT * FROM ticketremote_phone_control_state WHERE id = ${backendRow}`,
-      `SELECT * FROM ticketremote_privileged_relay_report WHERE id = ${backendRow}`,
-      `SELECT * FROM ticketremote_privileged_viewers WHERE ticketId = ${ticket} AND backendId = ${backendId}`,
-      `SELECT * FROM ticketremote_member_checkin_v2`,
-      `SELECT * FROM ticketremote_member_checkin_groups_v2`,
+      `SELECT * FROM ticketremote_member_phone_control_state WHERE id = ${backendRow}`,
+      `SELECT * FROM ticketremote_member_phone_control_picture WHERE id = ${backendRow}`,
       `SELECT * FROM ticketremote_control_code_request WHERE ticketId = ${ticket} AND ownerPublicId = ${ownerPublicId}`,
-      `SELECT * FROM ticketremote_member_ticket_switch WHERE ticketId = ${ticket} AND backendId = ${backendId}`,
       `SELECT * FROM ticketremote_ticket_action_v3 WHERE ticketId = ${ticket} AND backendId = ${backendId}`,
       `SELECT * FROM ticketremote_member_hdr_state WHERE ticketId = ${ticket} AND accountScopeId = ${accountScopeId}`,
       `SELECT * FROM ticketremote_member_hdr_boost_state WHERE ticketId = ${ticket} AND accountScopeId = ${accountScopeId}`,
       `SELECT * FROM ticketremote_member_limits`,
       `SELECT * FROM ticketremote_member_opening_limits`,
     ];
+    const secondary = [
+      `SELECT * FROM ticketremote_service_phone_current_report WHERE id = ${backendRow}`,
+      `SELECT * FROM ticketremote_privileged_relay_report WHERE id = ${backendRow}`,
+      `SELECT * FROM ticketremote_privileged_viewers WHERE ticketId = ${ticket} AND backendId = ${backendId}`,
+      `SELECT * FROM ticketremote_member_checkin_v2`,
+      `SELECT * FROM ticketremote_member_checkin_groups_v2`,
+      `SELECT * FROM ticketremote_member_ticket_switch WHERE ticketId = ${ticket} AND backendId = ${backendId}`,
+    ];
+    const viewerStartup = this.cfg.viewerStartup && !this.cfg.ownerViviAuth;
+    if (!viewerStartup) queries.push(...secondary);
     if (this.cfg.ownerViviAuth) {
       queries.push(
         `SELECT * FROM ticketremote_vivi_credential_state WHERE id = ${backendRow}`,
@@ -533,6 +563,8 @@ class TicketSpacetimeClient {
       eventConnection: connection,
       currentConnection: this.conn,
     });
+    let resolveSnapshot!: () => void;
+    const snapshotReady = new Promise<void>((resolve) => { resolveSnapshot = resolve; });
     this.subscription = connection.subscriptionBuilder()
       .onError((ctx) => {
         if (!connectionIsCurrent()) return;
@@ -541,16 +573,14 @@ class TicketSpacetimeClient {
       .onApplied(() => {
         if (!connectionIsCurrent()) return;
         this.reconnectAttempted = false;
+        markControlStartup('controlSnapshotAppliedAtMillis');
+        resolveSnapshot();
         if (!applied) {
           applied = true;
           this.attachStateListeners(connection, generation);
         }
         this.handlers.onSnapshotApplied?.();
         this.publishFocusedState();
-        void this.refreshLimitState().catch((error) => {
-          if (!connectionIsCurrent()) return;
-          this.handlers.onStatus?.("limit_refresh_failed", error && String(error));
-        });
         void this.refreshHDRState().catch((error) => {
           if (!connectionIsCurrent()) return;
           this.handlers.onStatus?.("hdr_refresh_failed", error && String(error));
@@ -561,6 +591,20 @@ class TicketSpacetimeClient {
         });
       })
       .subscribe(queries);
+    void this.refreshLimitState(snapshotReady).catch((error) => {
+      if (!connectionIsCurrent()) return;
+      this.handlers.onStatus?.("limit_refresh_failed", error && String(error));
+    });
+    if (viewerStartup) {
+      this.secondarySubscription = connection.subscriptionBuilder()
+        .onError(ctx => {
+          if (connectionIsCurrent()) this.handlers.onStatus?.("subscription_failed", ctx.event && String(ctx.event));
+        })
+        .onApplied(() => {
+          if (connectionIsCurrent() && applied) this.publishFocusedState();
+        })
+        .subscribe(secondary);
+    }
   }
 
   private publishFocusedState(): void {
@@ -579,7 +623,13 @@ class TicketSpacetimeClient {
     const account = (name: string) => rows(name).find(row => row.ticketId === ticketId && row.accountScopeId === accountScopeId) || null;
     const desired = backend("member_stream_state");
     const phoneReport = backend("service_phone_current_report");
-    const phoneControlState = backend("phone_control_state");
+    const phoneControlState = backend("member_phone_control_state");
+    const phonePicture = backend("member_phone_control_picture");
+    const pictureContext = phoneControlState && phonePicture &&
+      phonePicture.sessionId === phoneControlState.sessionId &&
+      phonePicture.contextRevision === phoneControlState.contextRevision &&
+      phonePicture.observationSequence === phoneControlState.observationSequence &&
+      phonePicture.expiresAt === phoneControlState.expiresAt ? phonePicture.pictureContext : "";
     const relayReport = backend("privileged_relay_report");
     const baseLimits = rows("member_limits").find(row => row.id === `${ticketId}:${accountScopeId}:member-limits`) || null;
     const openingLimits = rows("member_opening_limits").find(row => row.id === `${ticketId}:${accountScopeId}:member-limits`) || null;
@@ -628,6 +678,7 @@ class TicketSpacetimeClient {
       controlClock: this.controlClock,
       phoneControlState: phoneControlState ? {
         ...phoneControlState,
+        pictureContext,
         sessionGeneration: String(phoneControlState.sessionGeneration),
         observationSequence: String(phoneControlState.observationSequence),
       } : null,
@@ -644,7 +695,7 @@ class TicketSpacetimeClient {
   }
 
   private focusedStateTables(source: any): any[] {
-    const names = ["member_stream_state", "service_phone_current_report", "phone_control_state", "privileged_relay_report", "privileged_viewers", "member_checkin_v2", "member_checkin_groups_v2", "control_code_request", "ticket_action_v3", "member_ticket_switch", "member_hdr_state", "member_hdr_boost_state", "member_limits", "member_opening_limits"];
+    const names = ["member_stream_state", "service_phone_current_report", "member_phone_control_state", "member_phone_control_picture", "privileged_relay_report", "privileged_viewers", "member_checkin_v2", "member_checkin_groups_v2", "control_code_request", "ticket_action_v3", "member_ticket_switch", "member_hdr_state", "member_hdr_boost_state", "member_limits", "member_opening_limits"];
     if (this.cfg.ownerViviAuth) {
       names.push("vivi_credential_state", "vivi_reauth_attempt", "owner_vivi_credentials");
     }

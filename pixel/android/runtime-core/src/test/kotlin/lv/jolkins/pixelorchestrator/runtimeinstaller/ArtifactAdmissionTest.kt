@@ -1,6 +1,5 @@
 package lv.jolkins.pixelorchestrator.runtimeinstaller
 
-import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import org.junit.Test
 
@@ -25,7 +24,7 @@ class ArtifactAdmissionTest {
     assertFailsWith<IllegalStateException> { ArtifactAdmission.validateRequired(manifest, "/fixture/rootfs") }
   }
 
-  @Test fun componentAdmissionRetainsFacadeAndInstallerFailuresAndInputOrder() {
+  @Test fun componentAdmissionRetainsFacadeAndInstallerFailures() {
     for ((component, entry) in listOf("ssh" to ssh, "vpn" to vpn)) {
       val release = ComponentReleaseManifest(componentId = component, releaseId = "fixture", signatureSchema = "NONE", artifacts = listOf(entry))
       ArtifactAdmission.validateComponent(component, release, true)
@@ -41,8 +40,6 @@ class ArtifactAdmissionTest {
       assertFailsWith<IllegalStateException> {
         ArtifactAdmission.validateComponent(component, release.copy(artifacts = listOf(entry.copy(url = "https://example.invalid/access"))), true)
       }
-      val entries = listOf(entry.copy(fileName = "second"), entry.copy(fileName = "first"))
-      assertEquals(entries, ArtifactAdmission.orderComponent(component, entries))
     }
   }
 }

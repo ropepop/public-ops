@@ -10,8 +10,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/ropepop/ops/workloads/train-bot/internal/domain"
-	"github.com/ropepop/ops/workloads/train-bot/internal/store"
+	"github.com/exampleowner/ops/workloads/train-bot/internal/domain"
+	"github.com/exampleowner/ops/workloads/train-bot/internal/store"
 )
 
 var ErrUnavailable = errors.New("schedule unavailable")

@@ -87,8 +87,8 @@ func RunReport(action string, args []string) int {
 		return 0
 	}
 	server := reportSetting([]string{"TICKET_REMOTE_SPACETIME_HOST", "SPACETIME_HOST"}, "https://maincloud.spacetimedb.com")
-	database := reportSetting([]string{"TICKET_REMOTE_SPACETIME_DATABASE", "SPACETIME_DATABASE"}, "ticket-remote-prod-v3")
-	ticket := reportSetting([]string{"TICKET_REMOTE_TICKET_ID"}, "vivi-default")
+	database := reportSetting([]string{"TICKET_REMOTE_SPACETIME_DATABASE", "SPACETIME_DATABASE"}, "example-service-08")
+	ticket := reportSetting([]string{"TICKET_REMOTE_TICKET_ID"}, "example-service-10")
 	ticketSQL := reportQuote(ticket)
 	if action == "activation-report" {
 		since := reportQuote(reportSince("ACTIVATION_REPORT_SINCE", 30*24*time.Hour))
@@ -130,7 +130,7 @@ func RunReport(action string, args []string) int {
 		return 0
 	}
 	loggingServer := reportSetting([]string{"TICKET_REMOTE_OPERATIONAL_LOGGING_HOST", "OPERATIONAL_LOGGING_HOST"}, "https://maincloud.spacetimedb.com")
-	loggingDatabase := reportSetting([]string{"TICKET_REMOTE_OPERATIONAL_LOGGING_DATABASE", "OPERATIONAL_LOGGING_DATABASE"}, "operational-logging-prod")
+	loggingDatabase := reportSetting([]string{"TICKET_REMOTE_OPERATIONAL_LOGGING_DATABASE", "OPERATIONAL_LOGGING_DATABASE"}, "example-service-05")
 	since := reportSince("TRACE_SINCE", 30*time.Minute)
 	sinceSQL := reportQuote(since)
 	limit := strings.Map(func(r rune) rune {
@@ -143,7 +143,7 @@ func RunReport(action string, args []string) int {
 		limit = "80"
 	}
 	fmt.Printf("server=%s\ndatabase=%s\nlogging_server=%s\nlogging_database=%s\nticket=%s\nsince=%s\n", server, database, loggingServer, loggingDatabase, ticket, since)
-	queries := [][2]string{{"desired state", fmt.Sprintf("SELECT ticketId, backendId, desiredActive, viewerCount, reason, revision, updatedBy, updatedAt FROM ticketremote_stream_desired_state WHERE ticketId = '%s';", ticketSQL)}, {"relay report", fmt.Sprintf("SELECT ticketId, backendId, videoClients, streamVerdict, lastFrameAgoMillis, framesForwarded, updatedAt FROM ticketremote_relay_current_report WHERE ticketId = '%s';", ticketSQL)}, {"phone report", fmt.Sprintf("SELECT ticketId, backendId, streamState, desiredActive, lastCommandId, lastCommandRevision, updatedAt FROM ticketremote_phone_current_report WHERE ticketId = '%s';", ticketSQL)}, {"pending commands", fmt.Sprintf("SELECT id, backendId, commandType, status, reason, revision, createdAt, updatedAt, expiresAt FROM ticketremote_stream_command WHERE ticketId = '%s' LIMIT %s;", ticketSQL, limit)}}
+	queries := [][2]string{{"desired state", fmt.Sprintf("SELECT ticketId, backendId, desiredActive, viewerCount, reason, revision, updatedBy, updatedAt FROM ticketremote_stream_desired_state WHERE ticketId = '%s';", ticketSQL)}, {"relay report", fmt.Sprintf("SELECT ticketId, backendId, videoClients, streamVerdict, lastFrameAt, framesForwarded, updatedAt FROM ticketremote_relay_current_report WHERE ticketId = '%s';", ticketSQL)}, {"phone report", fmt.Sprintf("SELECT ticketId, backendId, streamState, desiredActive, lastCommandId, lastCommandRevision, updatedAt FROM ticketremote_phone_current_report WHERE ticketId = '%s';", ticketSQL)}, {"command rows", fmt.Sprintf("SELECT id, backendId, commandType, status, reason, revision, createdAt, updatedAt, expiresAt FROM ticketremote_stream_command WHERE ticketId = '%s' LIMIT %s;", ticketSQL, limit)}}
 	for _, row := range queries {
 		fmt.Printf("\n## %s\n", row[0])
 		code, raw, _ := reportSQL(server, database, row[1])

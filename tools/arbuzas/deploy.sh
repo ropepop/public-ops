@@ -21,7 +21,7 @@ PUBLIC_VALIDATE_REMOTE_TOOL="/usr/local/libexec/arbuzas-public-validate"
 DOCKER_GC_REMOTE_STATE_DIR="/etc/example.invalid/docker-gc"
 DOCKER_GC_REMOTE_STATE_FILE="${DOCKER_GC_REMOTE_STATE_DIR}/state.json"
 DOCKER_GC_AUTOMATIC_STAMP_FILE="${DOCKER_GC_REMOTE_STATE_DIR}/last-automatic-success"
-DOCKER_GC_AUTOMATIC_MIN_INTERVAL_SECONDS="${DOCKER_GC_AUTOMATIC_MIN_INTERVAL_SECONDS:-86400}"
+DOCKER_GC_AUTOMATIC_MIN_INTERVAL_SECONDS="${DOCKER_GC_AUTOMATIC_MIN_INTERVAL_SECONDS:-0}"
 DOCKER_GC_BUILD_CACHE_UNTIL="${DOCKER_GC_BUILD_CACHE_UNTIL:-168h}"
 DOCKER_GC_RELEASE_KEEP_PER_FAMILY="${DOCKER_GC_RELEASE_KEEP_PER_FAMILY:-10}"
 ARBUZAS_LOCAL_RELEASE_MAX_AGE_HOURS="${ARBUZAS_LOCAL_RELEASE_MAX_AGE_HOURS:-72}"
@@ -42,7 +42,7 @@ NETDATA_REMOTE_DASHBOARD_DIR="${NETDATA_REMOTE_WEB_ROOT}/example.invalid"
 NETDATA_REMOTE_NATIVE_DASHBOARD_PATCHER="/usr/local/libexec/arbuzas-netdata-native-dashboard.py"
 NETDATA_REMOTE_NATIVE_DASHBOARD_SERVICE="/etc/systemd/system/arbuzas-netdata-native-dashboard.service"
 NETDATA_REMOTE_NATIVE_DASHBOARD_DROPIN="/etc/systemd/system/netdata.service.d/20-arbuzas-native-dashboard.conf"
-NETDATA_KICKSTART_URL="${NETDATA_KICKSTART_URL:-https://get.netdata.cloud/kickstart.sh}"
+NETDATA_KICKSTART_URL="${NETDATA_KICKSTART_URL:-https://example.invalid/kickstart.sh}"
 MEMORY_REPORT_CONFIG_ROOT="${REPO_ROOT}/infra/example.invalid/memory-report"
 MEMORY_REPORT_REMOTE_SERVICE_FILE="/etc/systemd/system/arbuzas-memory-report.service"
 MEMORY_REPORT_REMOTE_TIMER_FILE="/etc/systemd/system/arbuzas-memory-report.timer"
@@ -52,14 +52,6 @@ MEMORY_REPORT_REMOTE_OUTPUT_DIR="/var/lib/example.invalid/memory-report"
 MEMORY_REPORT_REMOTE_JSON_FILE="${MEMORY_REPORT_REMOTE_OUTPUT_DIR}/latest.json"
 MEMORY_REPORT_REMOTE_TEXT_FILE="${MEMORY_REPORT_REMOTE_OUTPUT_DIR}/latest.txt"
 MEMORY_REPORT_REMOTE_PROM_FILE="${MEMORY_REPORT_REMOTE_OUTPUT_DIR}/latest.prom"
-THINKPAD_FAN_CONFIG_ROOT="${REPO_ROOT}/infra/example.invalid/thinkpad-fan"
-THINKPAD_FAN_REMOTE_SERVICE_FILE="/etc/systemd/system/arbuzas-thinkpad-fan.service"
-THINKPAD_FAN_REMOTE_DEFAULT_FILE="/etc/default/arbuzas-thinkpad-fan"
-THINKPAD_FAN_REMOTE_MODPROBE_FILE="/etc/modprobe.d/arbuzas-thinkpad-fan.conf"
-THINKPAD_FAN_REMOTE_SCRIPT_FILE="/usr/local/libexec/arbuzas-thinkpad-fan.py"
-THINKPAD_FAN_REMOTE_PROC_FILE="/proc/acpi/ibm/fan"
-THINKPAD_FAN_REMOTE_PARAM_FILE="/sys/module/thinkpad_acpi/parameters/fan_control"
-THINKPAD_FAN_REMOTE_TEMP_GLOB="/sys/devices/platform/thinkpad_hwmon/hwmon/hwmon*/temp1_input"
 QBITTORRENT_CONFIG_ROOT="${REPO_ROOT}/infra/example.invalid/qbittorrent"
 QBITTORRENT_REMOTE_ROOT="/srv/example.invalid/qbittorrent"
 QBITTORRENT_REMOTE_CONFIG_FILE="${QBITTORRENT_REMOTE_ROOT}/storage/config/qBittorrent/qBittorrent.conf"
@@ -80,7 +72,7 @@ if [[ -f "${DOCKER_DEFAULT_ENV_FILE}" ]]; then
   set +a
 fi
 
-ARBUZAS_HOST="${ARBUZAS_HOST:-kitty-gration}"
+ARBUZAS_HOST="${ARBUZAS_HOST:-example-host}"
 ARBUZAS_USER="${ARBUZAS_USER:-${USER}}"
 ARBUZAS_SSH_PORT="${ARBUZAS_SSH_PORT:-}"
 ARBUZAS_SSH_KNOWN_HOSTS_FILE="${ARBUZAS_SSH_KNOWN_HOSTS_FILE:-}"
@@ -112,14 +104,12 @@ ARBUZAS_JELLYFIN_TAILSCALE_HOSTNAME="${ARBUZAS_JELLYFIN_TAILSCALE_HOSTNAME:-exam
 ARBUZAS_JELLYFIN_PUID="${ARBUZAS_JELLYFIN_PUID:-1000}"
 ARBUZAS_JELLYFIN_PGID="${ARBUZAS_JELLYFIN_PGID:-1000}"
 ARBUZAS_TAILSCALE_IPV4="${ARBUZAS_TAILSCALE_IPV4:-}"
-ARBUZAS_FAN_ENTER_AUTO_C="${ARBUZAS_FAN_ENTER_AUTO_C:-89}"
-ARBUZAS_FAN_EXIT_AUTO_C="${ARBUZAS_FAN_EXIT_AUTO_C:-89}"
 
 ARBUZAS_TRAIN_BOT_HOSTNAME="${ARBUZAS_TRAIN_BOT_HOSTNAME:-vilciens.kontrole.info}"
 ARBUZAS_SATIKSME_BOT_HOSTNAME="${ARBUZAS_SATIKSME_BOT_HOSTNAME:-kontrole.info}"
 ARBUZAS_TICKET_REMOTE_HOSTNAME="${ARBUZAS_TICKET_REMOTE_HOSTNAME:example.invalid}"
-ARBUZAS_CLOUDFLARED_IMAGE="${ARBUZAS_CLOUDFLARED_IMAGE:-cloudflare/cloudflared@sha256:faa8e0a1475f137c910be6025f43c8e4092fdd35461b31e19fd1390657a1ff39}"
-ARBUZAS_TICKET_CLOUDFLARED_IMAGE="${ARBUZAS_TICKET_CLOUDFLARED_IMAGE:-cloudflare/cloudflared@sha256:faa8e0a1475f137c910be6025f43c8e4092fdd35461b31e19fd1390657a1ff39}"
+ARBUZAS_CLOUDFLARED_IMAGE="${ARBUZAS_CLOUDFLARED_IMAGE:-cloudflare/cloudflared@sha256:4955524aeaa379e154023d5a027c250f7b35041a2e7e950cf13f144bc9b9c5ba}"
+ARBUZAS_TICKET_CLOUDFLARED_IMAGE="${ARBUZAS_TICKET_CLOUDFLARED_IMAGE:-cloudflare/cloudflared@sha256:4955524aeaa379e154023d5a027c250f7b35041a2e7e950cf13f144bc9b9c5ba}"
 
 action=""
 requested_release_id=""
@@ -156,28 +146,11 @@ DEPLOYMENT_TIMING_PHASE_BUNDLE="-"
 DEPLOYMENT_TIMING_EXIT_CLEANUP_PATH=""
 DEPLOY_ROLLBACK_DIR=""
 DEPLOY_ROLLBACK_KEEP=0
+MESHCENTRAL_CERT_ROLLBACK_ROOT=""
 QBITTORRENT_SERVE_ADDED=0
 JELLYFIN_SERVE_ADDED=0
 JELLYFIN_SECRET_CREATED=0
 
-ALL_SERVICES=(
-  train_bot
-  satiksme_bot
-  satiksme_analyzer
-  ticket_phone_bridge
-  ticket_remote_spacetime_sidecar
-  ticket_remote
-  train_tunnel
-  satiksme_tunnel
-  ticket_remote_tunnel
-  qbittorrent
-  qbittorrent_housekeeper
-  jellyfin
-  meshcentral
-  tiny_vless
-  tuvuma
-  tuvuma_tunnel
-)
 
 log() {
   printf '[%s] %s\n' "$(date '+%Y-%m-%dT%H:%M:%S%z')" "$*" >&2
@@ -617,11 +590,16 @@ remote_root_shell() {
 
 remote_inline_shell() {
   local script="$1"
+  local max_attempts="${2:-1}"
   local script_base64=""
   local attempt=0
 
+  [[ "${max_attempts}" =~ ^[1-9][0-9]*$ ]] || {
+    echo "remote_inline_shell retry count must be a positive integer" >&2
+    return 2
+  }
   script_base64="$(printf '%s\n' 'set -euo pipefail' "${script}" | base64 | tr -d '\n')"
-  for attempt in 1 2 3; do
+  for (( attempt = 1; attempt <= max_attempts; attempt++ )); do
     if run_ssh \
       -o ConnectTimeout=15 \
       -o ServerAliveInterval=15 \
@@ -630,7 +608,7 @@ remote_inline_shell() {
       "printf '%s' '${script_base64}' | base64 -d | bash -s"; then
       return 0
     fi
-    if (( attempt < 3 )); then
+    if (( attempt < max_attempts )); then
       log "Remote command attempt ${attempt} failed on ${ARBUZAS_HOST}; retrying"
       sleep 2
     fi
@@ -641,7 +619,7 @@ remote_inline_shell() {
 
 remote_root_command() {
   local script="$1"
-  local max_attempts="${2:-3}"
+  local max_attempts="${2:-1}"
   local attempt=0
 
   [[ "${max_attempts}" =~ ^[1-9][0-9]*$ ]] || {
@@ -818,7 +796,7 @@ remote_run_memory_report() {
   )
 }
 
-configure_remote_journald_limit() {
+configure_remote_host_cache_limits() {
   if [[ ! "${ARBUZAS_HOST_CLEANUP_JOURNAL_MAX_SIZE}" =~ ^[0-9]+[KMGTP]?$ ]]; then
     echo "ARBUZAS_HOST_CLEANUP_JOURNAL_MAX_SIZE must be a systemd size such as 100M" >&2
     return 2
@@ -838,6 +816,13 @@ configure_remote_journald_limit() {
       install -o root -g root -m 0644 \"\${policy_tmp}\" \"\${policy_path}\"
       systemctl restart systemd-journald.service
       journalctl --vacuum-size='${ARBUZAS_HOST_CLEANUP_JOURNAL_MAX_SIZE}'
+    fi
+    apt_policy_path='/etc/apt/apt.conf.d/52arbuzas-clean'
+    apt_policy_tmp=\$(mktemp)
+    trap 'rm -f \"\${policy_tmp}\" \"\${apt_policy_tmp}\"' EXIT
+    printf '%s\n' 'APT::Periodic::CleanInterval \"7\";' > \"\${apt_policy_tmp}\"
+    if [[ ! -f \"\${apt_policy_path}\" ]] || ! cmp -s \"\${apt_policy_tmp}\" \"\${apt_policy_path}\"; then
+      install -o root -g root -m 0644 \"\${apt_policy_tmp}\" \"\${apt_policy_path}\"
     fi
   "
 }
@@ -1355,6 +1340,8 @@ if sys.argv[3] in ('arbuzas-tools', 'tiny-vless-go'):
     directories = [go / 'cmd' / name for name in commands]
     parents = [go, go / 'cmd']
     directories.append(go / 'internal' / 'configutil')
+    if sys.argv[3] == 'arbuzas-tools':
+        directories.append(go / 'internal' / 'releasebind')
     parents.append(go / 'internal')
     for parent in (*parents, *directories):
         mode = parent.lstat().st_mode
@@ -1636,87 +1623,6 @@ install_remote_memory_report() {
   "
 }
 
-stage_thinkpad_fan_config_to_remote() {
-  local remote_tmp_dir="/tmp/arbuzas-thinkpad-fan.$$"
-  local thinkpad_fan_tree_base64=""
-  local attempt=0
-
-  [[ -d "${THINKPAD_FAN_CONFIG_ROOT}" ]] || {
-    echo "missing ThinkPad fan config root: ${THINKPAD_FAN_CONFIG_ROOT}" >&2
-    return 1
-  }
-  thinkpad_fan_tree_base64="$(archive_tar -C "${THINKPAD_FAN_CONFIG_ROOT}" -cf - . | base64 | tr -d '\n')"
-
-  log "Staging ThinkPad fan config on ${ARBUZAS_HOST}:${remote_tmp_dir}"
-  for attempt in 1 2 3; do
-    if remote_inline_shell "
-      rm -rf '${remote_tmp_dir}'
-      install -d '${remote_tmp_dir}'
-      printf '%s' '${thinkpad_fan_tree_base64}' | base64 -d | tar -xf - -C '${remote_tmp_dir}'
-    "; then
-      printf '%s\n' "${remote_tmp_dir}"
-      return 0
-    fi
-    if (( attempt < 3 )); then
-      log "ThinkPad fan config staging attempt ${attempt} failed; retrying"
-      sleep 2
-    fi
-  done
-
-  echo "failed to stage ThinkPad fan config on ${ARBUZAS_HOST}" >&2
-  return 1
-}
-
-install_remote_thinkpad_fan() {
-  local remote_stage_root="$1"
-
-  log "Maintenance: installing the ThinkPad fan controller on ${ARBUZAS_HOST}"
-  remote_root_command "
-    command -v python3 >/dev/null 2>&1 || {
-      echo 'python3 is required for the example.invalid ThinkPad fan controller' >&2
-      exit 1
-    }
-
-    [[ -f '${THINKPAD_FAN_REMOTE_PROC_FILE}' ]] || {
-      echo 'missing ThinkPad fan control path: ${THINKPAD_FAN_REMOTE_PROC_FILE}' >&2
-      exit 1
-    }
-
-    trap 'rm -rf \"${remote_stage_root}\"' EXIT
-
-    tar -C '${remote_stage_root}' -cf - . | (umask 022; tar --no-overwrite-dir --no-same-owner --no-same-permissions -C / -xf -)
-    chmod 0644 '${THINKPAD_FAN_REMOTE_DEFAULT_FILE}' '${THINKPAD_FAN_REMOTE_MODPROBE_FILE}' '${THINKPAD_FAN_REMOTE_SERVICE_FILE}'
-    chmod 0755 '${THINKPAD_FAN_REMOTE_SCRIPT_FILE}'
-
-    systemctl stop arbuzas-thinkpad-fan.service >/dev/null 2>&1 || true
-    printf 'watchdog 0\n' > '${THINKPAD_FAN_REMOTE_PROC_FILE}' || true
-    printf 'level auto\n' > '${THINKPAD_FAN_REMOTE_PROC_FILE}' || true
-
-    fan_control_status=\$(cat '${THINKPAD_FAN_REMOTE_PARAM_FILE}' 2>/dev/null || printf 'N')
-    if [[ \"\${fan_control_status}\" != 'Y' ]]; then
-      modprobe -r thinkpad_acpi
-      modprobe thinkpad_acpi fan_control=1
-    fi
-
-    systemctl daemon-reload
-    systemctl enable arbuzas-thinkpad-fan.service >/dev/null
-    systemctl restart arbuzas-thinkpad-fan.service
-
-    deadline=\$((SECONDS + 30))
-    while true; do
-      fan_control_status=\$(cat '${THINKPAD_FAN_REMOTE_PARAM_FILE}' 2>/dev/null || printf 'N')
-      if systemctl is-active --quiet arbuzas-thinkpad-fan.service && [[ \"\${fan_control_status}\" == 'Y' ]]; then
-        break
-      fi
-      if (( SECONDS >= deadline )); then
-        echo 'example.invalid ThinkPad fan controller did not become ready' >&2
-        exit 1
-      fi
-      sleep 2
-    done
-  "
-}
-
 automatic_docker_gc_classify() {
   local decision="" message=""
   automatic_gc_next=""
@@ -1869,8 +1775,6 @@ Actions:
   validate-memory-report  Validate the corrected host memory report service, timer, and latest snapshot
   install-netdata   Install Netdata plus hardware monitoring packages on the live host and publish it privately over Tailscale
   validate-netdata  Validate the live Netdata host install, private Tailscale access, and expected host charts
-  install-thinkpad-fan   Install the example.invalid ThinkPad fan controller on the live host
-  validate-thinkpad-fan  Validate the live ThinkPad fan controller and current control mode
   mirror-pull       Pull deployment variables and secrets from the host into the local plaintext mirror
   mirror-audit      Compare the local host mirror with the host and report drift before deploy
   mirror-push       Push local host mirror changes to the host when the host has not drifted
@@ -1890,8 +1794,8 @@ Options:
 Services:
   train_bot, train_tunnel, satiksme_bot, satiksme_analyzer, satiksme_tunnel, ticket_phone_bridge,
   ticket_remote_spacetime_sidecar, ticket_remote, ticket_remote_tunnel,
-  qbittorrent, qbittorrent_housekeeper,
-  jellyfin,
+  qbittorrent, qbittorrent_housekeeper, meshcentral,
+  jellyfin (retained-release validation/rollback only),
   tuvuma, tuvuma_tunnel (preview; explicit selection and verified energy cap required),
   tiny_vless (separate Compose project; explicit selection required to recreate)
 EOF
@@ -1991,16 +1895,14 @@ validate_jellyfin_fixed_parameters() {
   done
 }
 
-is_known_service() {
-  local service_name="$1"
-  array_contains "${service_name}" "${ALL_SERVICES[@]}"
-}
-
-
-
 resolve_requested_services() {
   case "${action}" in deploy|validate|rollback) ;; *) return 0 ;; esac
-  local plan="" key="" values="" index=0
+  if [[ "${action}" == deploy ]] && array_contains jellyfin ${REQUESTED_SERVICES[@]+"${REQUESTED_SERVICES[@]}"}; then
+    echo 'Jellyfin has been replaced by private SFTP; see docs/runbooks/MEDIA_SFTP_TAILSCALE.md' >&2
+    return 2
+  fi
+  local plan="" key="" values="" index=0 validation_name=""
+  local -a validation_names=()
   local -a keys=(targeted compose diagnostic validation build pull tunnels all all_tunnels)
   build_deployment_validator || return $?
   plan="$("${DEPLOYMENT_VALIDATE_LOCAL_TOOL}" service-plan \
@@ -2017,9 +1919,23 @@ resolve_requested_services() {
       compose) IFS=' ' read -r -a COMPOSE_TARGET_SERVICES <<< "${values}" ;;
       diagnostic) IFS=' ' read -r -a DIAGNOSTIC_SERVICES <<< "${values}" ;;
       validation)
-        [[ "${values}" =~ ^[01](\ [01]){8}$ ]] || return 2
-        read -r VALIDATE_TRAIN VALIDATE_SATIKSME VALIDATE_TICKET_PHONE_BRIDGE VALIDATE_TICKET_REMOTE \
-          VALIDATE_QBITTORRENT VALIDATE_JELLYFIN VALIDATE_MESHCENTRAL VALIDATE_TINY_VLESS VALIDATE_TUVUMA <<< "${values}"
+        VALIDATE_TRAIN=0 VALIDATE_SATIKSME=0 VALIDATE_TICKET_PHONE_BRIDGE=0 VALIDATE_TICKET_REMOTE=0
+        VALIDATE_QBITTORRENT=0 VALIDATE_JELLYFIN=0 VALIDATE_MESHCENTRAL=0 VALIDATE_TINY_VLESS=0 VALIDATE_TUVUMA=0
+        IFS=' ' read -r -a validation_names <<< "${values}"
+        for validation_name in ${validation_names[@]+"${validation_names[@]}"}; do
+          case "${validation_name}" in
+            train) VALIDATE_TRAIN=1 ;;
+            satiksme) VALIDATE_SATIKSME=1 ;;
+            ticket_phone_bridge) VALIDATE_TICKET_PHONE_BRIDGE=1 ;;
+            ticket_remote) VALIDATE_TICKET_REMOTE=1 ;;
+            qbittorrent) VALIDATE_QBITTORRENT=1 ;;
+            jellyfin) VALIDATE_JELLYFIN=1 ;;
+            meshcentral) VALIDATE_MESHCENTRAL=1 ;;
+            tiny_vless) VALIDATE_TINY_VLESS=1 ;;
+            tuvuma) VALIDATE_TUVUMA=1 ;;
+            *) echo 'Invalid native validation selection' >&2; return 2 ;;
+          esac
+        done
         ;;
       build) IFS=' ' read -r -a COMPOSE_BUILD_SERVICES <<< "${values}" ;;
       pull) IFS=' ' read -r -a COMPOSE_PULL_SERVICES <<< "${values}" ;;
@@ -2277,10 +2193,10 @@ tiny_vless_deployed_release() {
   remote_root_shell "
     reference=\$(docker inspect --format '{{.Config.Image}}' tiny-vless-3xui) || exit \$?
     case \"\${reference}\" in
-      example.invalid/tiny-vless-3.8.5-go1.27.3-xray26.10.21:*) ;;
+      example.invalid/tiny-vless-3.8.5-go1.27.3-xray26.10.31:*) ;;
       *) echo 'Repatch the retained VPN first: deploy --services tiny_vless --validation-profile standard' >&2; exit 1 ;;
     esac
-    origin=\${reference#example.invalid/tiny-vless-3.8.5-go1.27.3-xray26.10.21:}
+    origin=\${reference#example.invalid/tiny-vless-3.8.5-go1.27.3-xray26.10.31:}
     [[ \"\${origin}\" =~ ^[A-Za-z0-9._-]+$ && \"\${origin}\" != . && \"\${origin}\" != .. ]] || exit 1
     [[ -d '${REMOTE_RELEASES_ROOT}/'\"\${origin}\" ]] || exit 1
     printf '%s' \"\${origin}\"
@@ -2417,7 +2333,7 @@ resolve_remote_tailnet_self_name() {
   hostname="$(
     remote_inline_shell "
       '${DEPLOYMENT_VALIDATE_REMOTE_TOOL}' tailnet-self-name
-    " 2>/dev/null | tail -n 1 | tr -d '\r\n[:space:]'
+    " 3 2>/dev/null | tail -n 1 | tr -d '\r\n[:space:]'
   )" || return 1
 
   [[ -n "${hostname}" ]] || return 1
@@ -2440,7 +2356,7 @@ validate_remote_netdata() {
       fi
       sleep 5
     done
-  "
+  " 3
 
   log "Validate: netdata local API responds"
   remote_root_command "
@@ -2455,19 +2371,19 @@ validate_remote_netdata() {
       fi
       sleep 5
     done
-  "
+  " 3
 
   log "Validate: the shared dashboard API contract returns current data"
   remote_root_command "
     '${DEPLOYMENT_VALIDATE_REMOTE_TOOL}' netdata-api 'http://127.0.0.1:${ARBUZAS_NETDATA_PORT}'
-  "
+  " 3
 
   log "Validate: Netdata stays private, unclaimed, and opted out of telemetry"
   remote_root_command "
     [[ ! -f /var/lib/netdata/cloud.d/claim.conf ]]
     [[ ! -f '${NETDATA_REMOTE_CONFIG_DIR}/claim.conf' ]]
     [[ -f '${NETDATA_REMOTE_CONFIG_DIR}/.opt-out-from-anonymous-statistics' ]]
-  "
+  " 3
 
   log "Validate: Netdata keeps focused host-service collection and Docker polling disabled"
   remote_root_command "
@@ -2485,8 +2401,8 @@ validate_remote_netdata() {
     }
     grep -F 'disabled: yes' '${NETDATA_REMOTE_DOCKER_CONFIG_FILE}' >/dev/null
     grep -F 'disabled: yes' '${NETDATA_REMOTE_DOCKER_SD_CONFIG_FILE}' >/dev/null
-    grep -F 'name: kitty-gration-core' '${NETDATA_REMOTE_SYSTEMD_CONFIG_FILE}' >/dev/null
-  "
+    grep -F 'name: example-host-core' '${NETDATA_REMOTE_SYSTEMD_CONFIG_FILE}' >/dev/null
+  " 3
 
   log "Validate: the native Netdata dashboard is responsive and package-update resilient"
   remote_root_command "
@@ -2519,12 +2435,12 @@ validate_remote_netdata() {
     trap 'rm -f \"\${netdata_package_verify}\"' EXIT
     dpkg --verify netdata-dashboard > \"\${netdata_package_verify}\" || true
     '${DEPLOYMENT_VALIDATE_REMOTE_TOOL}' netdata-native '${NETDATA_REMOTE_WEB_ROOT}' \"\${netdata_package_verify}\" 'http://127.0.0.1:${ARBUZAS_NETDATA_PORT}'
-  "
+  " 3
 
   log "Validate: the shared example.invalid dashboard is installed and served"
   remote_root_command "
     '${DEPLOYMENT_VALIDATE_REMOTE_TOOL}' netdata-dashboard '${NETDATA_REMOTE_DASHBOARD_DIR}' 'http://127.0.0.1:${ARBUZAS_NETDATA_PORT}/example.invalid/'
-  "
+  " 3
 
   log "Validate: netdata binds only to loopback"
   remote_root_command "
@@ -2547,12 +2463,12 @@ validate_remote_netdata() {
       printf 'Netdata has non-loopback listeners:\n%s\n' \"\${unexpected_netdata_listeners}\" >&2
       exit 1
     fi
-  "
+  " 3
 
   log "Validate: Netdata charts cover the host, disks, containers, and core services"
   remote_root_command "
     '${DEPLOYMENT_VALIDATE_REMOTE_TOOL}' netdata-charts 'http://127.0.0.1:${ARBUZAS_NETDATA_PORT}/api/v1/info' 'http://127.0.0.1:${ARBUZAS_NETDATA_PORT}/api/v1/charts' \"\$(docker ps --filter 'label=com.docker.compose.project=example.invalid' --format '{{.Names}}' | sort | tr '\\n' ',')\"
-  "
+  " 3
 
   log "Validate: current Netdata restart logs stay free of Docker collector activity"
   remote_root_command "
@@ -2567,13 +2483,13 @@ validate_remote_netdata() {
       echo 'Netdata still logged Docker collector activity after restart' >&2
       exit 1
     fi
-  "
+  " 3
 
   log "Validate: Tailscale Serve publishes the exact private Netdata HTTPS proxy"
   remote_root_command "
     netdata_serve_json=\$(tailscale serve status --json)
     printf '%s' \"\${netdata_serve_json}\" | '${DEPLOYMENT_VALIDATE_REMOTE_TOOL}' netdata-route - '${ARBUZAS_NETDATA_PORT}'
-  "
+  " 3
 
   tailnet_dns_name="$(resolve_remote_tailnet_self_name)" || {
     echo "failed to resolve the example.invalid Tailscale DNS name" >&2
@@ -2620,13 +2536,13 @@ validate_remote_memory_report() {
       echo 'missing executable memory report script: ${MEMORY_REPORT_REMOTE_SCRIPT_FILE}' >&2
       exit 1
     }
-  "
+  " 3
 
   log "Validate: corrected memory report timer is active"
   remote_root_command "
     systemctl is-enabled --quiet arbuzas-memory-report.timer
     systemctl is-active --quiet arbuzas-memory-report.timer
-  "
+  " 3
 
   log "Validate: corrected memory report publishes real pressure and cache separately"
   remote_root_command "
@@ -2646,63 +2562,6 @@ validate_remote_memory_report() {
     '${DEPLOYMENT_VALIDATE_REMOTE_TOOL}' memory-report '${MEMORY_REPORT_REMOTE_JSON_FILE}'
     grep -F 'Source of truth:' '${MEMORY_REPORT_REMOTE_TEXT_FILE}' >/dev/null
     grep -F 'arbuzas_memory_real_pressure_percent' '${MEMORY_REPORT_REMOTE_PROM_FILE}' >/dev/null
-  "
-}
-
-validate_remote_thinkpad_fan() {
-  log "Validate: ThinkPad fan controller service active"
-  remote_root_command "
-    systemctl is-active --quiet arbuzas-thinkpad-fan.service
-  "
-
-  log "Validate: ThinkPad fan controller files are installed and manual control is enabled"
-  remote_root_command "
-    [[ -f '${THINKPAD_FAN_REMOTE_SERVICE_FILE}' ]] || {
-      echo 'missing ThinkPad fan controller service file: ${THINKPAD_FAN_REMOTE_SERVICE_FILE}' >&2
-      exit 1
-    }
-    [[ -f '${THINKPAD_FAN_REMOTE_DEFAULT_FILE}' ]] || {
-      echo 'missing ThinkPad fan controller defaults file: ${THINKPAD_FAN_REMOTE_DEFAULT_FILE}' >&2
-      exit 1
-    }
-    [[ -f '${THINKPAD_FAN_REMOTE_MODPROBE_FILE}' ]] || {
-      echo 'missing ThinkPad fan controller modprobe file: ${THINKPAD_FAN_REMOTE_MODPROBE_FILE}' >&2
-      exit 1
-    }
-    [[ -x '${THINKPAD_FAN_REMOTE_SCRIPT_FILE}' ]] || {
-      echo 'missing executable ThinkPad fan controller script: ${THINKPAD_FAN_REMOTE_SCRIPT_FILE}' >&2
-      exit 1
-    }
-    grep -Fx 'options thinkpad_acpi fan_control=1' '${THINKPAD_FAN_REMOTE_MODPROBE_FILE}' >/dev/null
-    [[ \$(cat '${THINKPAD_FAN_REMOTE_PARAM_FILE}' 2>/dev/null) == 'Y' ]]
-  "
-
-  log "Validate: ThinkPad fan controller matches the expected mode for the current temperature"
-  remote_root_command "
-    temp_file=\$(ls ${THINKPAD_FAN_REMOTE_TEMP_GLOB} 2>/dev/null | head -n 1)
-    [[ -n \"\${temp_file}\" ]] || {
-      echo 'missing ThinkPad CPU temperature sensor' >&2
-      exit 1
-    }
-    temp_c=\$(awk '{printf \"%.1f\", \$1/1000}' \"\${temp_file}\")
-    fan_state=\$(cat '${THINKPAD_FAN_REMOTE_PROC_FILE}')
-    level=\$(printf '%s\n' \"\${fan_state}\" | awk -F': *' '/^level:/ {gsub(/^[[:space:]]+|[[:space:]]+$/, \"\", \$2); print \$2}')
-    if awk 'BEGIN { exit !('"\"\${temp_c}\""' >= '"${ARBUZAS_FAN_ENTER_AUTO_C}"') }'; then
-      [[ \"\${level}\" == 'auto' ]] || {
-        echo \"unexpected ThinkPad fan level \${level} for temp \${temp_c}C; expected auto\" >&2
-        exit 1
-      }
-    elif awk 'BEGIN { exit !('"\"\${temp_c}\""' <= '"${ARBUZAS_FAN_EXIT_AUTO_C}"') }'; then
-      [[ \"\${level}\" == '1' ]] || {
-        echo \"unexpected ThinkPad fan level \${level} for temp \${temp_c}C; expected level 1\" >&2
-        exit 1
-      }
-    else
-      [[ \"\${level}\" == '1' || \"\${level}\" == 'auto' ]] || {
-        echo \"unexpected ThinkPad fan level \${level} for temp \${temp_c}C; expected level 1 or auto\" >&2
-        exit 1
-      }
-    fi
   "
 }
 
@@ -2771,7 +2630,7 @@ compute_release_source_dirty() {
     printf 'unknown\n'
     return
   fi
-  source_status="$(git -C "${REPO_ROOT}" status --porcelain --untracked-files=all -- infra/example.invalid/docker infra/example.invalid/qbittorrent infra/example.invalid/jellyfin infra/example.invalid/tiny-vless tools/example.invalid test_arbuzas_deploy_contract.sh workloads/shared-go workloads/shared-web workloads/train-bot workloads/satiksme-bot workloads/ticket-remote workloads/qbittorrent-housekeeper workloads/tuvuma)" || return $?
+  source_status="$(git -C "${REPO_ROOT}" status --porcelain --untracked-files=all -- infra/example.invalid/docker infra/example.invalid/qbittorrent infra/example.invalid/jellyfin infra/example.invalid/media-sftp infra/example.invalid/tiny-vless tools/example.invalid test_arbuzas_deploy_contract.sh workloads/shared-go workloads/shared-web workloads/train-bot workloads/satiksme-bot workloads/ticket-remote workloads/qbittorrent-housekeeper workloads/tuvuma)" || return $?
   if [[ -n "${source_status}" ]]; then
     printf 'dirty\n'
   else
@@ -2809,10 +2668,10 @@ validate_release_identity_values() {
 }
 
 prepare_local_release_metadata() {
-  ARBUZAS_MESHCENTRAL_IMAGE="${ARBUZAS_MESHCENTRAL_IMAGE:-arbuzas/meshcentral-1.3.0-node24.22.1:${ARBUZAS_RELEASE_ID}}"
+  ARBUZAS_MESHCENTRAL_IMAGE="${ARBUZAS_MESHCENTRAL_IMAGE:-arbuzas/meshcentral-1.3.1-node24.22.1:${ARBUZAS_RELEASE_ID}}"
   local runtime_ids runtime_uid runtime_gid
   local ticket_service_event_token="${ARBUZAS_TICKET_REMOTE_SERVICE_EVENT_TOKEN:-}"
-  runtime_ids="$(remote_inline_shell "printf '%s:%s\\n' \"\$(id -u)\" \"\$(id -g)\"")" || return $?
+  runtime_ids="$(remote_inline_shell "printf '%s:%s\\n' \"\$(id -u)\" \"\$(id -g)\"" 3)" || return $?
   IFS=: read -r runtime_uid runtime_gid <<< "${runtime_ids}"
   [[ "${runtime_uid}" =~ ^[1-9][0-9]*$ && "${runtime_gid}" =~ ^[1-9][0-9]*$ ]] || {
     echo "Unable to resolve a positive runtime UID/GID for ${ARBUZAS_USER} on ${ARBUZAS_HOST}" >&2
@@ -2899,11 +2758,11 @@ ARBUZAS_TICKET_REMOTE_HOSTNAME=${ARBUZAS_TICKET_REMOTE_HOSTNAME}
 ARBUZAS_TICKET_REMOTE_AUTH_MODE=${ARBUZAS_TICKET_REMOTE_AUTH_MODE:-spacetime}
 ARBUZAS_TICKET_REMOTE_CF_ACCESS_TEAM_DOMAIN=${ARBUZAS_TICKET_REMOTE_CF_ACCESS_TEAM_DOMAIN:-}
 ARBUZAS_TICKET_REMOTE_CF_ACCESS_AUDIENCE=${ARBUZAS_TICKET_REMOTE_CF_ACCESS_AUDIENCE:-}
-ARBUZAS_TICKET_REMOTE_SPACETIME_AUTH_ISSUER=${ARBUZAS_TICKET_REMOTE_SPACETIME_AUTH_ISSUER:-https://auth.spacetimedb.com/oidc}
+ARBUZAS_TICKET_REMOTE_SPACETIME_AUTH_ISSUER=${ARBUZAS_TICKET_REMOTE_SPACETIME_AUTH_ISSUER:-https://example.invalid/oidc}
 ARBUZAS_TICKET_REMOTE_SPACETIME_AUTH_CLIENT_ID=${ARBUZAS_TICKET_REMOTE_SPACETIME_AUTH_CLIENT_ID:-}
 ARBUZAS_TICKET_REMOTE_SERVICE_EVENT_TOKEN=${ticket_service_event_token}
 OPERATIONAL_LOGGING_HOST=${OPERATIONAL_LOGGING_HOST:-https://maincloud.spacetimedb.com}
-OPERATIONAL_LOGGING_DATABASE=${OPERATIONAL_LOGGING_DATABASE:-operational-logging-prod}
+OPERATIONAL_LOGGING_DATABASE=${OPERATIONAL_LOGGING_DATABASE:-example-service-05}
 ARBUZAS_CLOUDFLARED_IMAGE=${ARBUZAS_CLOUDFLARED_IMAGE}
 ARBUZAS_TICKET_CLOUDFLARED_IMAGE=${ARBUZAS_TICKET_CLOUDFLARED_IMAGE}
 EOF
@@ -2920,6 +2779,7 @@ prepare_local_release_bundle() {
   copy_tree_into_release "infra/example.invalid/host-security" || return $?
   copy_tree_into_release "infra/example.invalid/qbittorrent" || return $?
   copy_tree_into_release "infra/example.invalid/jellyfin" || return $?
+  copy_tree_into_release "infra/example.invalid/media-sftp" || return $?
   copy_tree_into_release "infra/example.invalid/meshcentral" || return $?
   copy_tree_into_release "infra/example.invalid/tiny-vless" || return $?
   copy_tree_into_release "workloads/shared-go" || return $?
@@ -2969,6 +2829,10 @@ prepare_local_fast_release_overlay() {
         ;;
       ticket_remote_spacetime_sidecar|ticket_hdr_transformer|ticket_remote)
         copy_tree_into_fast_release_overlay "workloads/ticket-remote" || return $?
+        if [[ "${service_name}" == ticket_remote ]]; then
+          # The pinned public CA build recipe is needed only on the build host.
+          copy_tree_into_release "workloads/qbittorrent-housekeeper/Dockerfile" || return $?
+        fi
         ;;
       qbittorrent|qbittorrent_housekeeper)
         copy_tree_into_fast_release_overlay "infra/example.invalid/host-security" || return $?
@@ -3055,7 +2919,6 @@ prepare_remote_ticket_runtime_permissions() {
       -delete
 
     if (( ${train_selected} == 1 )); then
-      secure_private_file '/etc/example.invalid/secrets/train-bot-test-ticket.secret' 'root:root'
       for path in \
         '/etc/example.invalid/env/train-bot.env' \
         '/etc/example.invalid/secrets/train-bot-spacetime.key' \
@@ -3250,7 +3113,7 @@ prepare_remote_host_layout() {
     fi
     touch '/etc/example.invalid/env/ticket-remote.env' 2>/dev/null || true
   " || return $?
-  configure_remote_journald_limit || return $?
+  configure_remote_host_cache_limits || return $?
   prepare_remote_ticket_runtime_permissions
 }
 
@@ -3349,7 +3212,7 @@ prepare_remote_qbittorrent_runtime() {
     fi
   " || return $?
 
-  remote_ids="$(remote_inline_shell "printf '%s:%s\\n' \"\$(id -u)\" \"\$(id -g)\"")" || return $?
+  remote_ids="$(remote_inline_shell "printf '%s:%s\\n' \"\$(id -u)\" \"\$(id -g)\"" 3)" || return $?
   IFS=: read -r qbittorrent_uid qbittorrent_gid <<< "${remote_ids}"
   [[ "${qbittorrent_uid}" =~ ^[1-9][0-9]*$ ]] || {
     echo "Unable to resolve a positive qBittorrent PUID for ${ARBUZAS_USER} on ${ARBUZAS_HOST}" >&2
@@ -3405,8 +3268,9 @@ prepare_remote_qbittorrent_runtime() {
   fi
 }
 
+# Retained releases still need their existing validation and recovery owner.
 jellyfin_deployment_selected() {
-  targeted_service_selected jellyfin
+  (( TARGETED_MODE == 1 )) && targeted_service_selected jellyfin
 }
 
 jellyfin_only_deployment_selected() {
@@ -3428,7 +3292,7 @@ prepare_remote_jellyfin_runtime() {
     return 0
   fi
 
-  remote_ids="$(remote_inline_shell "printf '%s:%s\\n' \"\$(id -u)\" \"\$(id -g)\"")" || return $?
+  remote_ids="$(remote_inline_shell "printf '%s:%s\\n' \"\$(id -u)\" \"\$(id -g)\"" 3)" || return $?
   IFS=: read -r jellyfin_uid jellyfin_gid <<< "${remote_ids}"
   [[ "${jellyfin_uid}" =~ ^[1-9][0-9]*$ ]] || {
     echo "Unable to resolve a positive Jellyfin PUID for ${ARBUZAS_USER} on ${ARBUZAS_HOST}" >&2
@@ -3517,6 +3381,17 @@ prepare_remote_jellyfin_runtime() {
   fi
 }
 
+running_qbittorrent_version_script() {
+  printf 'image=$(docker inspect --format %q $(docker ps -q --filter label=com.docker.compose.project=example.invalid --filter label=com.docker.compose.service=qbittorrent)) && %q artifact-image-version qbittorrent "$image"' \
+    '{{.Config.Image}}' "${DEPLOYMENT_VALIDATE_REMOTE_TOOL}"
+}
+
+release_runtime_version_script() {
+  local release_dir="$1" service="$2"
+  printf 'docker compose --project-name example.invalid --env-file %q -f %q config --format json | %q artifact-compose-version - %q' \
+    "${release_dir}/release.env" "${release_dir}/infra/example.invalid/docker/compose.yml" "${DEPLOYMENT_VALIDATE_REMOTE_TOOL}" "${service}"
+}
+
 bootstrap_remote_jellyfin() {
   local release_id="${1:-${ARBUZAS_RELEASE_ID}}"
   local force_bootstrap="${2:-0}"
@@ -3528,6 +3403,7 @@ bootstrap_remote_jellyfin() {
 
   remote_root_command "
     bootstrap='${JELLYFIN_BOOTSTRAP_REMOTE_TOOL}'
+    expected_jellyfin_version=\$($(release_runtime_version_script "${remote_release_dir}" jellyfin)) || exit \$?
     [[ -f \"\${bootstrap}\" && ! -L \"\${bootstrap}\" && -x \"\${bootstrap}\" ]] || { echo \"missing Jellyfin bootstrap helper: \${bootstrap}\" >&2; exit 1; }
     deadline=\$((SECONDS + 180))
     until curl -fsS --connect-timeout 2 --max-time 5 \
@@ -3539,9 +3415,11 @@ bootstrap_remote_jellyfin() {
       sleep 5
     done
     \"\${bootstrap}\" bootstrap \
+      --expected-version \"\${expected_jellyfin_version}\" \
       --url 'http://127.0.0.1:${ARBUZAS_JELLYFIN_HOST_PORT}' \
       --admin-password-file '${JELLYFIN_REMOTE_ADMIN_PASSWORD_FILE}'
     \"\${bootstrap}\" check \
+      --expected-version \"\${expected_jellyfin_version}\" \
       --url 'http://127.0.0.1:${ARBUZAS_JELLYFIN_HOST_PORT}' \
       --admin-password-file '${JELLYFIN_REMOTE_ADMIN_PASSWORD_FILE}'
   "
@@ -3563,7 +3441,7 @@ publish_remote_qbittorrent_tailscale() {
     state=\$('${TAILSCALE_ROUTE_REMOTE_TOOL}' classify '${ARBUZAS_QBITTORRENT_TAILSCALE_HTTPS_PORT}' '${ARBUZAS_QBITTORRENT_TAILSCALE_HOSTNAME}' 'http://127.0.0.1:${ARBUZAS_QBITTORRENT_WEBUI_PORT}' \"\${snapshot}\")
     printf '%s|' \"\${state}\"
     base64 < \"\${snapshot}\" | tr -d '\\n'
-  " | tail -n 1 | tr -d '\r\n[:space:]')"; then
+  " 3 | tail -n 1 | tr -d '\r\n[:space:]')"; then
     return 1
   fi
   IFS='|' read -r existing_state before_status_base64 <<< "${preflight}"
@@ -3602,7 +3480,7 @@ publish_remote_qbittorrent_tailscale() {
   "; then
     if (( serve_was_absent == 1 )) && remote_inline_shell "
       tailscale serve status --json | '${TAILSCALE_ROUTE_REMOTE_TOOL}' exact '${ARBUZAS_QBITTORRENT_TAILSCALE_HTTPS_PORT}' '${ARBUZAS_QBITTORRENT_TAILSCALE_HOSTNAME}' 'http://127.0.0.1:${ARBUZAS_QBITTORRENT_WEBUI_PORT}' -
-    " >/dev/null 2>&1; then
+    " 3 >/dev/null 2>&1; then
       QBITTORRENT_SERVE_ADDED=1
     fi
     return 1
@@ -3622,7 +3500,7 @@ publish_remote_qbittorrent_tailscale() {
     panel_code=\$(curl -skS --connect-timeout 3 --max-time 8 -o /dev/null -w '%{http_code}' \
       'https://${ARBUZAS_QBITTORRENT_TAILSCALE_HOSTNAME}:10000/' || true)
     [[ "\${panel_code}" != '000' ]] || { echo 'existing Tailscale Serve :10000 stopped answering after qBittorrent publish' >&2; exit 1; }
-  "; then
+  " 3; then
     return 1
   fi
 }
@@ -3645,7 +3523,7 @@ publish_remote_jellyfin_tailscale() {
     state=\$('${TAILSCALE_ROUTE_REMOTE_TOOL}' classify '${ARBUZAS_JELLYFIN_TAILSCALE_HTTPS_PORT}' '${ARBUZAS_JELLYFIN_TAILSCALE_HOSTNAME}' 'http://127.0.0.1:${ARBUZAS_JELLYFIN_HOST_PORT}' \"\${snapshot}\")
     printf '%s|' \"\${state}\"
     base64 < \"\${snapshot}\" | tr -d '\\n'
-  " | tail -n 1 | tr -d '\r\n[:space:]')"; then
+  " 3 | tail -n 1 | tr -d '\r\n[:space:]')"; then
     return 1
   fi
   IFS='|' read -r existing_state before_status_base64 <<< "${preflight}"
@@ -3673,15 +3551,16 @@ publish_remote_jellyfin_tailscale() {
     printf '%s' '${before_status_base64}' | base64 -d > \"\${before}\"
     tailscale serve status --json > \"\${current}\"
     '${TAILSCALE_ROUTE_REMOTE_TOOL}' pre jellyfin '${ARBUZAS_JELLYFIN_TAILSCALE_HTTPS_PORT}' '${ARBUZAS_JELLYFIN_TAILSCALE_HOSTNAME}' 'http://127.0.0.1:${ARBUZAS_JELLYFIN_HOST_PORT}' \"\${before}\" \"\${current}\"
+    expected_qbittorrent_version=\$($(running_qbittorrent_version_script)) || exit \$?
     test \"\$(curl -fsS --connect-timeout 3 --max-time 8 \
-      'https://${ARBUZAS_QBITTORRENT_TAILSCALE_HOSTNAME}:${ARBUZAS_QBITTORRENT_TAILSCALE_HTTPS_PORT}/api/v2/app/version')\" = v5.2.3
+      'https://${ARBUZAS_QBITTORRENT_TAILSCALE_HOSTNAME}:${ARBUZAS_QBITTORRENT_TAILSCALE_HTTPS_PORT}/api/v2/app/version')\" = \"\${expected_qbittorrent_version}\"
     tailscale serve --bg --yes \
       --https '${ARBUZAS_JELLYFIN_TAILSCALE_HTTPS_PORT}' \
       'http://127.0.0.1:${ARBUZAS_JELLYFIN_HOST_PORT}'
   "; then
     if (( serve_was_absent == 1 )) && remote_inline_shell "
       tailscale serve status --json | '${TAILSCALE_ROUTE_REMOTE_TOOL}' exact '${ARBUZAS_JELLYFIN_TAILSCALE_HTTPS_PORT}' '${ARBUZAS_JELLYFIN_TAILSCALE_HOSTNAME}' 'http://127.0.0.1:${ARBUZAS_JELLYFIN_HOST_PORT}' -
-    " >/dev/null 2>&1; then
+    " 3 >/dev/null 2>&1; then
       JELLYFIN_SERVE_ADDED=1
     fi
     return 1
@@ -3698,12 +3577,13 @@ publish_remote_jellyfin_tailscale() {
     printf '%s' '${before_status_base64}' | base64 -d > \"\${before}\"
     tailscale serve status --json > \"\${after}\"
     '${TAILSCALE_ROUTE_REMOTE_TOOL}' post jellyfin '${ARBUZAS_JELLYFIN_TAILSCALE_HTTPS_PORT}' '${ARBUZAS_JELLYFIN_TAILSCALE_HOSTNAME}' 'http://127.0.0.1:${ARBUZAS_JELLYFIN_HOST_PORT}' \"\${before}\" \"\${after}\"
+    expected_qbittorrent_version=\$($(running_qbittorrent_version_script)) || exit \$?
     test \"\$(curl -fsS --connect-timeout 3 --max-time 8 \
-      'https://${ARBUZAS_QBITTORRENT_TAILSCALE_HOSTNAME}:${ARBUZAS_QBITTORRENT_TAILSCALE_HTTPS_PORT}/api/v2/app/version')\" = v5.2.3
+      'https://${ARBUZAS_QBITTORRENT_TAILSCALE_HOSTNAME}:${ARBUZAS_QBITTORRENT_TAILSCALE_HTTPS_PORT}/api/v2/app/version')\" = \"\${expected_qbittorrent_version}\"
     curl -fsS --connect-timeout 3 --max-time 8 \
       'https://${ARBUZAS_JELLYFIN_TAILSCALE_HOSTNAME}:${ARBUZAS_JELLYFIN_TAILSCALE_HTTPS_PORT}/health' \
       | grep -Fx Healthy >/dev/null
-  "
+  " 3
 }
 
 previous_release_has_qbittorrent() {
@@ -3712,7 +3592,7 @@ previous_release_has_qbittorrent() {
     compose_file='${REMOTE_RELEASES_ROOT}/${release_id}/infra/example.invalid/docker/compose.yml'
     [[ -f \"\${compose_file}\" ]] || exit 1
     grep -Eq '^  qbittorrent:' \"\${compose_file}\"
-  " >/dev/null 2>&1
+  " 3 >/dev/null 2>&1
 }
 
 rollback_release_before_qbittorrent() {
@@ -3836,7 +3716,7 @@ previous_release_has_jellyfin() {
     compose_file='${REMOTE_RELEASES_ROOT}/${release_id}/infra/example.invalid/docker/compose.yml'
     [[ -f \"\${compose_file}\" ]] || exit 1
     grep -Eq '^  jellyfin:' \"\${compose_file}\"
-  " >/dev/null 2>&1
+  " 3 >/dev/null 2>&1
 }
 
 remove_remote_jellyfin_tailscale_route() {
@@ -3878,8 +3758,9 @@ remove_remote_jellyfin_tailscale_route() {
     fi
     tailscale serve status --json > \"\${after}\"
     '${TAILSCALE_ROUTE_REMOTE_TOOL}' remove jellyfin '${ARBUZAS_JELLYFIN_TAILSCALE_HTTPS_PORT}' '${ARBUZAS_JELLYFIN_TAILSCALE_HOSTNAME}' 'http://127.0.0.1:${ARBUZAS_JELLYFIN_HOST_PORT}' \"\${before}\" \"\${after}\" '${remove_managed_route}'
+    expected_qbittorrent_version=\$($(running_qbittorrent_version_script)) || exit \$?
     test \"\$(curl -fsS --connect-timeout 3 --max-time 8 \
-      'https://${ARBUZAS_QBITTORRENT_TAILSCALE_HOSTNAME}:${ARBUZAS_QBITTORRENT_TAILSCALE_HTTPS_PORT}/api/v2/app/version')\" = v5.2.3
+      'https://${ARBUZAS_QBITTORRENT_TAILSCALE_HOSTNAME}:${ARBUZAS_QBITTORRENT_TAILSCALE_HTTPS_PORT}/api/v2/app/version')\" = \"\${expected_qbittorrent_version}\"
   "
 }
 
@@ -3966,8 +3847,9 @@ validate_release_before_jellyfin_recovery() {
       if [[ '${require_route_absent}' == '1' ]]; then
         tailscale serve status --json | '${TAILSCALE_ROUTE_REMOTE_TOOL}' absent '${ARBUZAS_JELLYFIN_TAILSCALE_HTTPS_PORT}' '${ARBUZAS_JELLYFIN_TAILSCALE_HOSTNAME}' 'http://127.0.0.1:${ARBUZAS_JELLYFIN_HOST_PORT}' -
       fi
+      expected_qbittorrent_version=\$($(running_qbittorrent_version_script)) || exit \$?
       test \"\$(curl -fsS --connect-timeout 3 --max-time 8 \
-        'https://${ARBUZAS_QBITTORRENT_TAILSCALE_HOSTNAME}:${ARBUZAS_QBITTORRENT_TAILSCALE_HTTPS_PORT}/api/v2/app/version')\" = v5.2.3" \
+        'https://${ARBUZAS_QBITTORRENT_TAILSCALE_HOSTNAME}:${ARBUZAS_QBITTORRENT_TAILSCALE_HTTPS_PORT}/api/v2/app/version')\" = \"\${expected_qbittorrent_version}\"" \
     qbittorrent qbittorrent_housekeeper
 }
 
@@ -4525,6 +4407,20 @@ restore_remote_meshcentral_certificate_rollback() {
   remote_root_command "${remote_script}" 1
 }
 
+cleanup_remote_meshcentral_certificate_rollback() {
+  [[ -n "${MESHCENTRAL_CERT_ROLLBACK_ROOT}" ]] || return 0
+  local remote_script="backup_root=$(shell_quote "${MESHCENTRAL_CERT_ROLLBACK_ROOT}")"
+  remote_script+=$'\n'
+  remote_script+="$(cat <<'REMOTE_MESH_CLEANUP'
+[[ "$backup_root" =~ ^/tmp/arbuzas-meshcentral-rollback\.[A-Za-z0-9]+$ && -d "$backup_root" && ! -L "$backup_root" ]] || exit 1
+[[ $(stat -c '%u:%g:%a' "$backup_root") == 0:0:700 ]] || exit 1
+rm -rf -- "$backup_root"
+REMOTE_MESH_CLEANUP
+)"
+  remote_root_command "${remote_script}" 1 || return $?
+  MESHCENTRAL_CERT_ROLLBACK_ROOT=""
+}
+
 install_remote_meshcentral_certificate_runtime() {
   if (( TARGETED_MODE == 1 )) && ! targeted_service_selected meshcentral; then return 0; fi
   local remote_release_dir="${REMOTE_RELEASES_ROOT}/${ARBUZAS_RELEASE_ID}"
@@ -4623,7 +4519,7 @@ resolve_remote_current_release_id() {
     if [[ -n \"\${current_target}\" ]]; then
       basename \"\${current_target}\"
     fi
-  " 2>/dev/null | tail -n 1 | tr -d '\r\n[:space:]')"
+  " 3 2>/dev/null | tail -n 1 | tr -d '\r\n[:space:]')"
 
   if [[ -n "${output_variable}" ]]; then
     printf -v "${output_variable}" '%s' "${resolved_release_id}"
@@ -4702,19 +4598,18 @@ validate_and_prepare_remote_release_compose() {
   local pull_image_args=""
   local pull_service_args=""
   if (( TARGETED_MODE == 0 )) || targeted_service_selected meshcentral; then
-    [[ "${ARBUZAS_MESHCENTRAL_IMAGE}" == "example.invalid/meshcentral-1.3.0-node24.22.1:${ARBUZAS_RELEASE_ID}" ]] || {
+    [[ "${ARBUZAS_MESHCENTRAL_IMAGE}" == "example.invalid/meshcentral-1.3.1-node24.22.1:${ARBUZAS_RELEASE_ID}" ]] || {
       echo 'MeshCentral requires the locally built image for this release; remove the image override' >&2
       return 1
     }
   fi
   pull_service_args="$(compose_pull_service_args)"
-  pull_image_args+=" $(shell_quote "jellyfin=jellyfin/jellyfin:12.1@sha256:78d3ea1207d1322471fcac39a614f004f2ccf7e878f95ab2977d752f07e4dd7e")"
   pull_image_args+=" $(shell_quote "train_tunnel=${ARBUZAS_CLOUDFLARED_IMAGE}")"
   pull_image_args+=" $(shell_quote "satiksme_tunnel=${ARBUZAS_CLOUDFLARED_IMAGE}")"
   pull_image_args+=" $(shell_quote "ticket_remote_tunnel=${ARBUZAS_TICKET_CLOUDFLARED_IMAGE}")"
   pull_image_args+=" $(shell_quote "tuvuma_tunnel=${ARBUZAS_CLOUDFLARED_IMAGE}")"
   pull_image_args+=" $(shell_quote "qbittorrent_housekeeper=alpine:3.22@sha256:14358309a308569c32bdc37e2e0e9694be33a9d99e68afb0f5ff33cc1f695dce")"
-  pull_image_args+=" $(shell_quote "qbittorrent=lscr.io/linuxserver/qbittorrent:5.2.3@sha256:1a4641fa759dee784708ed277ece10adbbc5810ebb8bb9fdfe1cf00031f5ab2b")"
+  pull_image_args+=" $(shell_quote "qbittorrent=lscr.io/linuxserver/qbittorrent:5.3.0@sha256:05c1454f9a32967affc1f34f67f8cc0cc57dd805dca45489fe797095a6286556")"
   pull_image_args+=" $(shell_quote "train_bot=alpine:3.22@sha256:14358309a308569c32bdc37e2e0e9694be33a9d99e68afb0f5ff33cc1f695dce")"
   pull_image_args+=" $(shell_quote "satiksme_bot=alpine:3.22@sha256:14358309a308569c32bdc37e2e0e9694be33a9d99e68afb0f5ff33cc1f695dce")"
   pull_image_args+=" $(shell_quote "satiksme_analyzer=alpine:3.22@sha256:14358309a308569c32bdc37e2e0e9694be33a9d99e68afb0f5ff33cc1f695dce")"
@@ -4761,8 +4656,8 @@ release_image_recipe() {
     satiksme_bot) printf 'example.invalid/satiksme-bot infra/example.invalid/docker/images/satiksme-bot.Dockerfile .\n' ;;
     ticket_phone_bridge) printf 'example.invalid/ticket-phone-bridge infra/example.invalid/docker/images/ticket-phone-bridge.Dockerfile .\n' ;;
     qbittorrent_housekeeper) printf 'example.invalid/qbittorrent-housekeeper workloads/qbittorrent-housekeeper/Dockerfile workloads/qbittorrent-housekeeper\n' ;;
-    meshcentral) printf 'example.invalid/meshcentral-1.3.0-node24.22.1 infra/example.invalid/docker/images/meshcentral.Dockerfile .\n' ;;
-    tiny_vless) printf 'example.invalid/tiny-vless-3.8.5-go1.27.3-xray26.10.21 infra/example.invalid/tiny-vless/Dockerfile .\n' ;;
+    meshcentral) printf 'example.invalid/meshcentral-1.3.1-node24.22.1 infra/example.invalid/docker/images/meshcentral.Dockerfile .\n' ;;
+    tiny_vless) printf 'example.invalid/tiny-vless-3.8.5-go1.27.3-xray26.10.31 infra/example.invalid/tiny-vless/Dockerfile .\n' ;;
     *) echo 'Unsupported release image build recipe' >&2; return 2 ;;
   esac
 }
@@ -5062,7 +4957,7 @@ build_local_component_artifacts() {
   fi
   if array_contains ticket_remote ${COMPOSE_BUILD_SERVICES[@]+"${COMPOSE_BUILD_SERVICES[@]}"}; then
     local application="${ARBUZAS_RELEASE_DIR}/generated/artifacts/ticket_remote"
-    local package=github.com/ropepop/ops/workloads/ticket-remote/internal/version built flags
+    local package=github.com/exampleowner/ops/workloads/ticket-remote/internal/version built flags
     require_cmd go || return $?
     [[ "${ARBUZAS_RELEASE_ID}" =~ ^[A-Za-z0-9._-]+$ && "${ARBUZAS_RELEASE_SOURCE_COMMIT}" =~ ^[A-Za-z0-9._-]+$ && \
        "${ARBUZAS_RELEASE_SOURCE_DIRTY}" =~ ^(clean|dirty|unknown)$ && "${ARBUZAS_RELEASE_SOURCE_SHA256}" =~ ^[0-9a-f]{64}$ ]] || { echo 'Invalid Ticket public build metadata' >&2; return 1; }
@@ -5143,7 +5038,7 @@ build_local_component_artifacts() {
       stage="$(mktemp -d "${TMPDIR:-/tmp}/tuvuma-source.XXXXXX")" || exit $?
       trap 'rm -rf -- "$stage"' EXIT
       archive_tar -C "${ARBUZAS_RELEASE_DIR}/workloads/tuvuma" -cf - \
-        server/package.json server/package-lock.json server/build.mjs server/src \
+        server/package.json server/package-lock.json server/build.mjs server/src shared \
         web-client/package.json web-client/package-lock.json web-client/tsconfig.json \
         web-client/build.mjs web-client/index.html web-client/src | tar -C "$stage" -xf - || exit $?
       cd "$stage/web-client" || exit $?
@@ -5583,7 +5478,7 @@ validate_remote_satiksme_workload_health() {
     "wait_until_ok sh -lc 'curl -fsS https://${ARBUZAS_SATIKSME_BOT_HOSTNAME}/api/v1/health >/dev/null 2>/dev/null'" \
     satiksme_bot satiksme_tunnel
   validate_remote_probe "${remote_release_dir}" "satiksme Telegram Mini App embeds in Telegram Web" \
-    "wait_until_ok sh -lc 'headers=\$(curl -fsSI https://${ARBUZAS_SATIKSME_BOT_HOSTNAME}/app | tr -d \"\\r\"); printf \"%s\\n\" \"\${headers}\" | grep -Fi \"content-security-policy:\" | grep -F \"frame-ancestors https://web.telegram.org\" >/dev/null && ! printf \"%s\\n\" \"\${headers}\" | grep -Fi \"x-frame-options:\" >/dev/null'" \
+    "wait_until_ok sh -lc 'headers=\$(curl -fsSI https://${ARBUZAS_SATIKSME_BOT_HOSTNAME}/app | tr -d \"\\r\"); printf \"%s\\n\" \"\${headers}\" | grep -Fi \"content-security-policy:\" | grep -F \"frame-ancestors https://example.invalid\" >/dev/null && ! printf \"%s\\n\" \"\${headers}\" | grep -Fi \"x-frame-options:\" >/dev/null'" \
     satiksme_bot satiksme_tunnel
   validate_remote_probe "${remote_release_dir}" "satiksme local internal health is detailed" \
     "wait_until_ok compose exec -T satiksme_bot sh -lc 'body=\$(if command -v curl >/dev/null; then curl -fsS http://127.0.0.1:${ARBUZAS_SATIKSME_BOT_PORT}/api/v1/internal/health; else wget -q -T 8 -O - http://127.0.0.1:${ARBUZAS_SATIKSME_BOT_PORT}/api/v1/internal/health; fi) && printf %s \"\${body}\" | grep -F runtime >/dev/null && printf %s \"\${body}\" | grep -F assets >/dev/null && printf %s \"\${body}\" | grep -F catalog >/dev/null'" \
@@ -5715,14 +5610,17 @@ validate_remote_qbittorrent_workload_health() {
       docker exec \"\${housekeeper_container_id}\" grep -Fx 'oom_kill 0' /sys/fs/cgroup/memory.events >/dev/null
       network_json=\$(docker network inspect arbuzas_qbittorrent_private)
       printf '%s' \"\${network_json}\" | '${DEPLOYMENT_VALIDATE_REMOTE_TOOL}' qbittorrent-network -
+      expected_qbittorrent_version=\$($(release_runtime_version_script "${remote_release_dir}" qbittorrent)) || exit \$?
       wait_until_ok curl -fsS \
         -H 'Host: ${ARBUZAS_QBITTORRENT_TAILSCALE_HOSTNAME}:${ARBUZAS_QBITTORRENT_INTERNAL_WEBUI_PORT}' \
         'http://127.0.0.1:${ARBUZAS_QBITTORRENT_WEBUI_PORT}/api/v2/app/version' \
-        | grep -Fx 'v5.2.3' >/dev/null" \
+        | grep -Fx \"\${expected_qbittorrent_version}\" >/dev/null" \
     qbittorrent qbittorrent_housekeeper
   validate_remote_probe "${remote_release_dir}" "qBittorrent private Tailscale VueTorrent page needs no login" \
     "root='https://${ARBUZAS_QBITTORRENT_TAILSCALE_HOSTNAME}:${ARBUZAS_QBITTORRENT_TAILSCALE_HTTPS_PORT}'
-      wait_until_ok sh -lc 'test \"\$(curl -fsS https://${ARBUZAS_QBITTORRENT_TAILSCALE_HOSTNAME}:${ARBUZAS_QBITTORRENT_TAILSCALE_HTTPS_PORT}/api/v2/app/version)\" = v5.2.3'
+      expected_qbittorrent_version=\$($(release_runtime_version_script "${remote_release_dir}" qbittorrent)) || exit \$?
+      export expected_qbittorrent_version
+      wait_until_ok sh -lc 'test \"\$(curl -fsS https://${ARBUZAS_QBITTORRENT_TAILSCALE_HOSTNAME}:${ARBUZAS_QBITTORRENT_TAILSCALE_HTTPS_PORT}/api/v2/app/version)\" = \"\${expected_qbittorrent_version}\"'
       tmpdir=\$(mktemp -d)
       trap 'rm -rf \"\${tmpdir}\"' EXIT
       curl -fsS \"\${root}/api/v2/app/preferences\" > \"\${tmpdir}/preferences.json\"
@@ -5806,8 +5704,10 @@ validate_remote_jellyfin_workload_health() {
         'http://127.0.0.1:${ARBUZAS_JELLYFIN_HOST_PORT}/health' | grep -Fx Healthy >/dev/null" \
     jellyfin
 
-  validate_remote_host_probe "${remote_release_dir}" "Jellyfin passwordless profile, library, and direct-play policy" \
-    "sudo -n '${JELLYFIN_BOOTSTRAP_REMOTE_TOOL}' check \
+  validate_remote_root_probe "${remote_release_dir}" "Jellyfin passwordless profile, library, and direct-play policy" \
+    "expected_jellyfin_version=\$($(release_runtime_version_script "${remote_release_dir}" jellyfin)) || exit \$?
+      sudo -n '${JELLYFIN_BOOTSTRAP_REMOTE_TOOL}' check \
+      --expected-version \"\${expected_jellyfin_version}\" \
       --url 'http://127.0.0.1:${ARBUZAS_JELLYFIN_HOST_PORT}' \
       --admin-password-file '${JELLYFIN_REMOTE_ADMIN_PASSWORD_FILE}'" \
     jellyfin
@@ -5816,8 +5716,9 @@ validate_remote_jellyfin_workload_health() {
     "root='https://${ARBUZAS_JELLYFIN_TAILSCALE_HOSTNAME}:${ARBUZAS_JELLYFIN_TAILSCALE_HTTPS_PORT}'
       wait_until_ok sh -lc 'curl -fsS https://${ARBUZAS_JELLYFIN_TAILSCALE_HOSTNAME}:${ARBUZAS_JELLYFIN_TAILSCALE_HTTPS_PORT}/health | grep -Fx Healthy >/dev/null'
       curl -fsSL \"\${root}/web/\" | grep -Fi Jellyfin >/dev/null
+      expected_qbittorrent_version=\$($(running_qbittorrent_version_script)) || exit \$?
       test \"\$(curl -fsS --connect-timeout 3 --max-time 8 \
-        'https://${ARBUZAS_QBITTORRENT_TAILSCALE_HOSTNAME}:${ARBUZAS_QBITTORRENT_TAILSCALE_HTTPS_PORT}/api/v2/app/version')\" = v5.2.3
+        'https://${ARBUZAS_QBITTORRENT_TAILSCALE_HOSTNAME}:${ARBUZAS_QBITTORRENT_TAILSCALE_HTTPS_PORT}/api/v2/app/version')\" = \"\${expected_qbittorrent_version}\"
       panel_code=\$(curl -skS --connect-timeout 3 --max-time 8 -o /dev/null -w '%{http_code}' \
         'https://${ARBUZAS_JELLYFIN_TAILSCALE_HOSTNAME}:10000/' || true)
       [[ \"\${panel_code}\" != 000 ]]" \
@@ -5887,7 +5788,7 @@ validate_remote_tuvuma_workload_health() {
       sleep 2
     done
     tunnel_url=\$(compose exec -T tuvuma sh -c 'printf %s \"\${PUBLIC_ORIGIN:-}\"')
-    [[ \"\${tunnel_url}\" == https://dzimumakts.lv ]] || { echo 'Dzimumakts requires PUBLIC_ORIGIN=https://dzimumakts.lv' >&2; exit 1; }
+    [[ \"\${tunnel_url}\" == https://example.invalid ]] || { echo 'Dzimumakts requires PUBLIC_ORIGIN=https://example.invalid' >&2; exit 1; }
     curl -fsS --retry 5 --retry-all-errors --retry-delay 2 --connect-timeout 3 --max-time 8 \"\${tunnel_url}/healthz\" >/dev/null
     printf 'Dzimumakts: %s\\n' \"\${tunnel_url}\"
   " tuvuma tuvuma_tunnel
@@ -5911,7 +5812,7 @@ validate_remote_selected_smoke_health() {
   local require_current_link="${2:-0}"
   local selected_service_args=""
   local diagnostics_services=()
-  local ticket_sidecar_health="if command -v node >/dev/null; then node -e 'fetch(\"http://127.0.0.1:9346/healthz\",{signal:AbortSignal.timeout(8000),redirect:\"manual\"}).then(r=>{if(!r.ok)throw Error();return r.json()}).then(b=>{if(!Object.hasOwn(b,\"status\"))throw Error()}).catch(()=>process.exit(1))'; else curl -fsS http://127.0.0.1:9346/healthz | grep -F '\"status\"' >/dev/null; fi"
+  local ticket_sidecar_health="if command -v node >/dev/null; then node -e 'fetch(\"http://127.0.0.1:9346/healthz\",{signal:AbortSignal.timeout(8000),redirect:\"manual\"}).then(r=>{if(!r.ok)throw Error();return r.json()}).then(b=>{if(b.status!==\"ok\")throw Error()}).catch(()=>process.exit(1))'; else curl -fsS http://127.0.0.1:9346/healthz | grep -F '\"status\":\"ok\"' >/dev/null; fi"
 
   if ! [[ "${ARBUZAS_FAST_SMOKE_TIMEOUT_SECONDS}" =~ ^[1-9][0-9]*$ ]]; then
     echo "ARBUZAS_FAST_SMOKE_TIMEOUT_SECONDS must be a positive integer" >&2
@@ -6028,10 +5929,11 @@ validate_remote_selected_smoke_health() {
           container_id=\$(compose ps -q \"\${service_name}\")
           [[ \"\$(docker inspect --format '{{.State.Health.Status}}' \"\${container_id}\")\" == healthy ]] || return 1
         done
+        expected_qbittorrent_version=\$($(release_runtime_version_script "${remote_release_dir}" qbittorrent)) || exit \$?
         curl -fsS --connect-timeout 2 --max-time 4 \
           -H 'Host: ${ARBUZAS_QBITTORRENT_TAILSCALE_HOSTNAME}:${ARBUZAS_QBITTORRENT_INTERNAL_WEBUI_PORT}' \
           http://127.0.0.1:${ARBUZAS_QBITTORRENT_WEBUI_PORT}/api/v2/app/version \
-          | grep -Fx v5.2.3 >/dev/null || return 1
+          | grep -Fx \"\${expected_qbittorrent_version}\" >/dev/null || return 1
       fi
       if [[ '${VALIDATE_JELLYFIN}' == '1' ]]; then
         case \" \${running} \" in *' jellyfin '*) ;; *) return 1 ;; esac
@@ -6042,7 +5944,9 @@ validate_remote_selected_smoke_health() {
         curl -fsS --connect-timeout 2 --max-time 4 \
           'http://127.0.0.1:${ARBUZAS_JELLYFIN_HOST_PORT}/health' \
           | grep -Fx Healthy >/dev/null || return 1
+        expected_jellyfin_version=\$($(release_runtime_version_script "${remote_release_dir}" jellyfin)) || return 1
         sudo -n '${JELLYFIN_BOOTSTRAP_REMOTE_TOOL}' check \
+          --expected-version \"\${expected_jellyfin_version}\" \
           --url 'http://127.0.0.1:${ARBUZAS_JELLYFIN_HOST_PORT}' \
           --admin-password-file '${JELLYFIN_REMOTE_ADMIN_PASSWORD_FILE}' >/dev/null || return 1
       fi
@@ -6093,7 +5997,6 @@ validate_remote_workload_health() {
   validate_remote_satiksme_workload_health "${remote_release_dir}"
   validate_remote_ticket_phone_bridge_workload_health "${remote_release_dir}"
   validate_remote_qbittorrent_workload_health "${remote_release_dir}"
-  validate_remote_jellyfin_workload_health "${remote_release_dir}"
   validate_remote_meshcentral_workload_health "${remote_release_dir}"
   validate_remote_ticket_remote_workload_health "${remote_release_dir}"
   validate_remote_tiny_vless_workload_health "${remote_release_dir}" "${VALIDATION_PROFILE}"
@@ -6746,7 +6649,7 @@ deploy_config_from_mirror() {
 
 while (( $# > 0 )); do
   case "$1" in
-    check-local-build|deploy|validate|rollback|cleanup-docker|memory-report|install-memory-report|install-config-tools|validate-memory-report|install-netdata|validate-netdata|install-thinkpad-fan|validate-thinkpad-fan|mirror-pull|mirror-audit|mirror-push|deploy-config)
+    check-local-build|deploy|validate|rollback|cleanup-docker|memory-report|install-memory-report|install-config-tools|validate-memory-report|install-netdata|validate-netdata|mirror-pull|mirror-audit|mirror-push|deploy-config)
       if [[ -n "${action}" ]]; then
         echo "Only one action is allowed" >&2
         exit 2
@@ -6770,7 +6673,7 @@ while (( $# > 0 )); do
         if [[ -z "${service_name}" ]]; then
           continue
         fi
-        if ! is_known_service "${service_name}"; then
+        if [[ ! "${service_name}" =~ ^[a-z][a-z0-9_]*$ ]]; then
           echo "Unknown service: ${service_name}" >&2
           exit 2
         fi
@@ -7027,6 +6930,7 @@ case "${action}" in
     if (( deploy_ready_for_validation == 1 )) && run_timed_phase validate_release validate_deployed_release; then
       if run_timed_phase commit_tiny_vless commit_remote_tiny_vless; then
         DEPLOY_ROLLBACK_KEEP=0
+        run_timed_phase cleanup_meshcentral_rollback cleanup_remote_meshcentral_certificate_rollback
         run_timed_phase post_deploy_maintenance run_post_deploy_maintenance
         exit 0
       fi
@@ -7205,22 +7109,5 @@ case "${action}" in
       exit 2
     fi
     validate_remote_netdata
-    ;;
-  install-thinkpad-fan)
-    if [[ -n "${requested_release_id}" ]]; then
-      echo "--release-id is not supported for install-thinkpad-fan" >&2
-      exit 2
-    fi
-    require_cmd base64
-    remote_stage_root="$(stage_thinkpad_fan_config_to_remote)"
-    install_remote_thinkpad_fan "${remote_stage_root}"
-    validate_remote_thinkpad_fan
-    ;;
-  validate-thinkpad-fan)
-    if [[ -n "${requested_release_id}" ]]; then
-      echo "--release-id is not supported for validate-thinkpad-fan" >&2
-      exit 2
-    fi
-    validate_remote_thinkpad_fan
     ;;
 esac

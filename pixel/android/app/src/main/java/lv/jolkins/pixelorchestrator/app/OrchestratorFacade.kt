@@ -15,12 +15,10 @@ import kotlinx.serialization.json.Json
 import lv.jolkins.pixelorchestrator.app.cpufrequency.CpuFrequencyComponentController
 import lv.jolkins.pixelorchestrator.coreconfig.BootPath
 import lv.jolkins.pixelorchestrator.coreconfig.HealthSnapshot
-import lv.jolkins.pixelorchestrator.coreconfig.LegacyConfigCompat
 import lv.jolkins.pixelorchestrator.coreconfig.StackConfigV1
 import lv.jolkins.pixelorchestrator.coreconfig.StackPaths
-import lv.jolkins.pixelorchestrator.health.HealthScope
 import lv.jolkins.pixelorchestrator.health.RuntimeHealthChecker
-import lv.jolkins.pixelorchestrator.rootexec.RootExecutor
+import lv.jolkins.pixelorchestrator.deviceexec.DeviceExecutor
 import lv.jolkins.pixelorchestrator.runtimeinstaller.ArtifactManifest
 import lv.jolkins.pixelorchestrator.runtimeinstaller.AssetProvider
 import lv.jolkins.pixelorchestrator.runtimeinstaller.ComponentReleaseManifest
@@ -34,7 +32,7 @@ import kotlin.time.Duration
 
 class OrchestratorFacade(
   private val stackStore: StackStore,
-  private val rootExecutor: RootExecutor,
+  private val deviceExecutor: DeviceExecutor,
   private val runtimeInstaller: RuntimeInstallerControl,
   private val supervisor: SupervisorControl,
   private val healthChecker: RuntimeHealthChecker,
@@ -48,14 +46,14 @@ class OrchestratorFacade(
   private var activeMutationOwner: String? = null
   private val cleanupSupport = NightlyCleanupSupport(
     stackStore = stackStore,
-    rootExecutor = rootExecutor,
+    deviceExecutor = deviceExecutor,
     runtimeInstaller = runtimeInstaller,
     assetProvider = assetProvider,
     json = json
   )
 
   suspend fun bootstrapStack(): FacadeOperationResult {
-    requireRootAccess(operation = "bootstrap")?.let { return it }
+    requireDeviceAccess(operation = "bootstrap")?.let { return it }
     reconcileAbandonedAccess(loadExternalConfig())?.let { return it }
     if (!bootstrapMutex.tryLock()) {
       return FacadeOperationResult(
@@ -162,16 +160,16 @@ class OrchestratorFacade(
 
   private suspend fun waitForBootstrapHealth(config: StackConfigV1): HealthSnapshot {
     val deadline = System.currentTimeMillis() + BOOTSTRAP_HEALTH_WAIT_MILLIS
-    var health = supervisor.runHealthCheck(HealthScope.FULL)
+    var health = supervisor.runHealthCheck()
     while (!isBootstrapHealthGateOk(config, health) && System.currentTimeMillis() < deadline) {
       val remainingSeconds = ((deadline - System.currentTimeMillis()) / 1000L).coerceAtLeast(0L)
       logStep(
-        "bootstrap: health gate pending root=${health.rootGranted} dns=${health.dnsHealthy} ssh=${health.sshHealthy} " +
+        "bootstrap: health gate pending device_access=${health.deviceAccessGranted} dns=${health.dnsHealthy} ssh=${health.sshHealthy} " +
           "vpn=${health.vpnHealthy} management=${health.managementHealthy} managementAuth=${health.managementAuthHealthy} train=${health.trainBotHealthy} satiksme=${health.satiksmeBotHealthy} notifier=${health.siteNotifierHealthy} subscription=${health.subscriptionBotHealthy} " +
           "remote=${health.remoteHealthy} ddns=${health.ddnsHealthy} loop=${health.supervisorLoopHealthy} deploy=${health.deployHealthy} remaining=${remainingSeconds}s"
       )
       delay(BOOTSTRAP_HEALTH_RETRY_MILLIS)
-      health = supervisor.runHealthCheck(HealthScope.FULL)
+      health = supervisor.runHealthCheck()
     }
     return health
   }
@@ -203,13 +201,10 @@ class OrchestratorFacade(
     if (config.ssh.port != 2222) {
       error("supervision.managementRequireWirelessDebug=true requires ssh.port=2222.")
     }
-    if (config.ssh.port == config.remote.httpsPort) {
-      error("ssh.port must not match remote.httpsPort for tailnet-managed recovery profiles.")
-    }
   }
 
   suspend fun startAll(): FacadeOperationResult {
-    requireRootAccess(operation = "start_all")?.let { return it }
+    requireDeviceAccess(operation = "start_all")?.let { return it }
     return runCatching {
       val config = loadExternalConfig()
       reconcileAbandonedAccess(config)?.let { return@runCatching it }
@@ -226,7 +221,7 @@ class OrchestratorFacade(
   }
 
   suspend fun resumeSupervision(): FacadeOperationResult {
-    requireRootAccess(operation = "resume_supervision")?.let { return it }
+    requireDeviceAccess(operation = "resume_supervision")?.let { return it }
     return runCatching {
       val config = loadExternalConfig()
       reconcileAbandonedAccess(config)?.let { return@runCatching it }
@@ -243,7 +238,7 @@ class OrchestratorFacade(
   }
 
   suspend fun stopAll(): FacadeOperationResult {
-    requireRootAccess(operation = "stop_all")?.let { return it }
+    requireDeviceAccess(operation = "stop_all")?.let { return it }
     supervisor.stopAll()
     return FacadeOperationResult(true, "Supervisor stop requested")
   }
@@ -258,7 +253,7 @@ class OrchestratorFacade(
     if (normalized == RUNTIME_CLEANUP_COMPONENT) {
       return runCleanup(trigger = CleanupTrigger.MANUAL, dryRun = false)
     }
-    requireRootAccess(operation = "start_component:$normalized")?.let { return it }
+    requireDeviceAccess(operation = "start_component:$normalized")?.let { return it }
     if (!tryAcquireMutationLock(owner = "start:$normalized")) {
       return FacadeOperationResult(false, "Start is blocked because another runtime mutation is active")
     }
@@ -290,7 +285,7 @@ class OrchestratorFacade(
     if (normalized == RUNTIME_CLEANUP_COMPONENT) {
       return FacadeOperationResult(true, "Runtime cleanup has no running service to stop")
     }
-    requireRootAccess(operation = "stop_component:$normalized")?.let { return it }
+    requireDeviceAccess(operation = "stop_component:$normalized")?.let { return it }
     if (normalized == CPU_FREQUENCY_COMPONENT) {
       cpuFrequencyController?.setEnabled(false)
     }
@@ -314,7 +309,7 @@ class OrchestratorFacade(
     if (normalized == RUNTIME_CLEANUP_COMPONENT) {
       return runCleanup(trigger = CleanupTrigger.MANUAL, dryRun = false)
     }
-    requireRootAccess(operation = "restart_component:$normalized")?.let { return it }
+    requireDeviceAccess(operation = "restart_component:$normalized")?.let { return it }
     if (normalized == CPU_FREQUENCY_COMPONENT) {
       cpuFrequencyController?.setEnabled(true)
     }
@@ -339,7 +334,7 @@ class OrchestratorFacade(
     val normalized = normalizeComponent(component)
       ?: return FacadeOperationResult(false, "Unknown component: $component")
     val fastTicketRedeploy = fastTicketScreenRedeploy && normalized == "ticket_screen"
-    requireRootAccess(operation = "redeploy_component:$normalized")?.let { return it }
+    requireDeviceAccess(operation = "redeploy_component:$normalized")?.let { return it }
     reconcileAbandonedAccess(loadExternalConfig())?.let { return it }
     if (normalized == CPU_FREQUENCY_COMPONENT) {
       return FacadeOperationResult(false, "Redeploy is not supported for $normalized")
@@ -373,7 +368,7 @@ class OrchestratorFacade(
         val preMutation = if (fileOnlyDisabledRedeploy || fastTicketRedeploy) {
           HealthSnapshot()
         } else {
-          supervisor.runHealthCheck(HealthScope.FULL)
+          supervisor.runHealthCheck()
         }
         val redeployPolicy = resolveRedeployPolicy(config)
         stackStore.saveConfig(config)
@@ -386,17 +381,6 @@ class OrchestratorFacade(
             message = "[runtime_asset_sync_failed] Runtime asset sync failed for redeploy_component:$normalized: ${runtimeSync.message}",
             healthSnapshot = preMutation
           )
-        }
-
-        if (spec.requiresQuiescentInstall) {
-          val stopOutcome = stopAndQuiesceComponent(spec)
-          if (!stopOutcome.success) {
-            return@runCatching FacadeOperationResult(
-              success = false,
-              message = buildQuiescenceFailureMessage(spec, stopOutcome),
-              healthSnapshot = preMutation
-            )
-          }
         }
 
         var installRollbackMetadata: ReleaseRollbackMetadata? = null
@@ -433,24 +417,10 @@ class OrchestratorFacade(
           return@runCatching FacadeOperationResult(true, "Access release staged; $normalized remains disabled. Enable and redeploy to activate it.")
         }
         if (fileOnlyDisabledRedeploy) {
-          if (spec.runtimeActionComponent == "dns") {
-            val stageResult = rootExecutor.runScript(
-              "sh /data/local/pixel-stack/bin/pixel-dns-start.sh --stage-only",
-              timeout = Duration.parse("30s")
-            )
-            if (!stageResult.ok) {
-              return@runCatching FacadeOperationResult(
-                success = false,
-                message = "[runtime_stage_failed] DNS runtime staging failed while the component remained disabled: ${abbreviateForError(stageResult.stderr)}",
-                healthSnapshot = preMutation
-              )
-            }
-          }
           supervisor.stopComponent(spec.runtimeActionComponent)
         } else {
           when (spec.runtimeAction) {
             "restart_component" -> supervisor.restart(spec.runtimeActionComponent)
-            "sync_ddns" -> supervisor.syncDdnsNow()
             else -> error("Unsupported redeploy runtime action: ${spec.runtimeAction}")
           }
         }
@@ -549,7 +519,7 @@ class OrchestratorFacade(
     trigger: CleanupTrigger = CleanupTrigger.MANUAL,
     dryRun: Boolean = false
   ): FacadeOperationResult {
-    requireRootAccess(operation = "cleanup")?.let { return it }
+    requireDeviceAccess(operation = "cleanup")?.let { return it }
     if (!tryAcquireMutationLock(owner = "cleanup", recoverStale = !dryRun)) {
       return cleanupSupport.buildSkippedResult(
         trigger = trigger,
@@ -565,7 +535,7 @@ class OrchestratorFacade(
   }
 
   suspend fun runFrequentMaintenance(): FacadeOperationResult {
-    requireRootAccess(operation = "frequent_maintenance")?.let { return it }
+    requireDeviceAccess(operation = "frequent_maintenance")?.let { return it }
     if (!tryAcquireMutationLock(owner = "frequent_maintenance")) {
       return cleanupSupport.buildFrequentMaintenanceDeferredResult(
         reason = "another runtime mutation is active"
@@ -582,11 +552,10 @@ class OrchestratorFacade(
     val normalized = normalizeComponent(component)
       ?: return FacadeOperationResult(false, "Unknown component: $component")
     if ((normalized == "ssh" || normalized == "vpn") && runtimeInstaller.hasPendingComponentRelease(stackStore.loadConfigOrDefault(), normalized)) {
-      return FacadeOperationResult(false, "Access release is pending lifecycle reconciliation", supervisor.runHealthCheck(HealthScope.FULL))
+      return FacadeOperationResult(false, "Access release is pending lifecycle reconciliation", supervisor.runHealthCheck())
     }
     val snapshot =
       waitForStabilizedHealth(
-        scope = HealthScope.FULL,
         deadlineMillis = HEALTHCHECK_WAIT_MILLIS,
         retryMillis = HEALTHCHECK_RETRY_MILLIS
       ) { candidate -> componentHealthy(candidate, normalized) }
@@ -635,7 +604,7 @@ class OrchestratorFacade(
       appendLine("chmod 600 \"${'$'}{tmp}\"")
       appendLine("mv \"${'$'}{tmp}\" \"${'$'}{target}\"")
     }
-    val writeResult = rootExecutor.runScript(script)
+    val writeResult = deviceExecutor.runScript(script)
     if (!writeResult.ok) {
       Log.w(
         "OrchestratorFacade",
@@ -659,7 +628,7 @@ class OrchestratorFacade(
       return null
     }
     val path = actionResultPath(normalizedRunId, normalizedAction, normalizedComponent)
-    val readResult = rootExecutor.run("cat ${singleQuote(path)} 2>/dev/null || true")
+    val readResult = deviceExecutor.run("cat ${singleQuote(path)} 2>/dev/null || true")
     if (!readResult.ok || readResult.stdout.isBlank()) return null
     val payload = runCatching {
       json.decodeFromString<OrchestratorActionResult>(readResult.stdout)
@@ -670,7 +639,7 @@ class OrchestratorFacade(
     ) {
       return null
     }
-    val deleteResult = rootExecutor.run("rm -f ${singleQuote(path)}")
+    val deleteResult = deviceExecutor.run("rm -f ${singleQuote(path)}")
     if (!deleteResult.ok) {
       Log.w("OrchestratorFacade", "action_result_consume_delete_failed")
     }
@@ -682,15 +651,14 @@ class OrchestratorFacade(
     )
   }
 
-  suspend fun runHealthCheck(scope: HealthScope): FacadeOperationResult {
+  suspend fun runHealthCheck(): FacadeOperationResult {
     val config = stackStore.loadConfigOrDefault()
     if (listOf("ssh", "vpn").any { runtimeInstaller.hasPendingComponentRelease(config, it) }) {
-      return FacadeOperationResult(false, "Access release is pending lifecycle reconciliation", supervisor.runHealthCheck(scope))
+      return FacadeOperationResult(false, "Access release is pending lifecycle reconciliation", supervisor.runHealthCheck())
     }
     supervisor.resumeSupervision()
     val snapshot =
       waitForStabilizedHealth(
-        scope = scope,
         deadlineMillis = HEALTHCHECK_WAIT_MILLIS,
         retryMillis = HEALTHCHECK_RETRY_MILLIS
       ) { candidate -> candidate.deployHealthy }
@@ -756,22 +724,21 @@ class OrchestratorFacade(
   }
 
   private suspend fun waitForStabilizedHealth(
-    scope: HealthScope,
     deadlineMillis: Long,
     retryMillis: Long,
     gate: (HealthSnapshot) -> Boolean
   ): HealthSnapshot {
     val deadline = System.currentTimeMillis() + deadlineMillis
-    var health = supervisor.runHealthCheck(scope)
+    var health = supervisor.runHealthCheck()
     while (!gate(health) && System.currentTimeMillis() < deadline) {
       val remainingSeconds = ((deadline - System.currentTimeMillis()) / 1000L).coerceAtLeast(0L)
       logStep(
-        "health: pending root=${health.rootGranted} dns=${health.dnsHealthy} ssh=${health.sshHealthy} " +
+        "health: pending device_access=${health.deviceAccessGranted} dns=${health.dnsHealthy} ssh=${health.sshHealthy} " +
           "vpn=${health.vpnHealthy} management=${health.managementHealthy} train=${health.trainBotHealthy} satiksme=${health.satiksmeBotHealthy} notifier=${health.siteNotifierHealthy} subscription=${health.subscriptionBotHealthy} " +
           "remote=${health.remoteHealthy} remaining=${remainingSeconds}s"
       )
       delay(retryMillis)
-      health = supervisor.runHealthCheck(scope)
+      health = supervisor.runHealthCheck()
     }
     return health
   }
@@ -784,7 +751,7 @@ class OrchestratorFacade(
   ): PostDeployEvaluation {
     val deadline = System.currentTimeMillis() + policy.healthWaitMillis
     val watchedNeighbors = healthyNeighborsOutsideTarget(preMutation, spec.targetComponents)
-    var health = supervisor.runHealthCheck(HealthScope.FULL)
+    var health = supervisor.runHealthCheck()
     var targetHealthySince: Long? = null
     val regressedNeighborSince = mutableMapOf<String, Long>()
 
@@ -852,7 +819,7 @@ class OrchestratorFacade(
           "regressedNeighbors=${currentRegressedNeighbors.joinToString(",").ifBlank { "none" }} remaining=${remainingSeconds}s"
       )
       delay(policy.healthRetryMillis)
-      health = supervisor.runHealthCheck(HealthScope.FULL)
+      health = supervisor.runHealthCheck()
     }
   }
 
@@ -884,7 +851,7 @@ class OrchestratorFacade(
     val command = "sh ${singleQuote("${StackPaths.BIN}/pixel-ticket-health.sh")}"
     var lastExitCode = -1
     while (System.currentTimeMillis() < deadline) {
-      val probe = rootExecutor.run(command, timeout = Duration.parse("3s"))
+      val probe = deviceExecutor.run(command, timeout = Duration.parse("3s"))
       lastExitCode = probe.exitCode
       if (probe.ok) {
         return FacadeOperationResult(
@@ -905,7 +872,6 @@ class OrchestratorFacade(
   private suspend fun waitForMutatedComponentHealth(action: String, component: String): FacadeOperationResult {
     val snapshot =
       waitForStabilizedHealth(
-        scope = HealthScope.FULL,
         deadlineMillis = HEALTHCHECK_WAIT_MILLIS,
         retryMillis = HEALTHCHECK_RETRY_MILLIS
       ) { candidate -> componentHealthy(candidate, component) }
@@ -922,74 +888,6 @@ class OrchestratorFacade(
     )
   }
 
-  private suspend fun stopAndQuiesceComponent(spec: RedeploySpec): StopAndQuiesceOutcome {
-    supervisor.stopComponent(spec.stopComponent)
-    val initial = waitForComponentQuiescence(spec)
-    if (initial.quiescent) {
-      return StopAndQuiesceOutcome(success = true)
-    }
-    if (spec.retryBudget <= 0 || spec.staleCleanupCommand.isBlank()) {
-      return StopAndQuiesceOutcome(
-        success = false,
-        failureCode = "stop_timeout",
-        detail = initial.detail
-      )
-    }
-
-    val cleanupResult = rootExecutor.run(spec.staleCleanupCommand, timeout = Duration.parse("45s"))
-    val retryProbe = waitForComponentQuiescence(spec)
-    if (retryProbe.quiescent) {
-      return StopAndQuiesceOutcome(success = true, cleanupAttempted = true)
-    }
-    if (!cleanupResult.ok) {
-      return StopAndQuiesceOutcome(
-        success = false,
-        failureCode = "cleanup_retry_failed",
-        detail = "cleanup_hook_failed stderr=${abbreviateForError(cleanupResult.stderr)} stdout=${abbreviateForError(cleanupResult.stdout)}",
-        cleanupAttempted = true
-      )
-    }
-    return StopAndQuiesceOutcome(
-      success = false,
-      failureCode = "cleanup_retry_failed",
-      detail = retryProbe.detail,
-      cleanupAttempted = true
-    )
-  }
-
-  private suspend fun waitForComponentQuiescence(spec: RedeploySpec): QuiescenceProbe {
-    if (!spec.requiresQuiescentInstall || spec.quiescenceProbeScript.isBlank()) {
-      return QuiescenceProbe(quiescent = true, detail = "quiescence_not_required")
-    }
-    val deadline = System.currentTimeMillis() + QUIESCENCE_WAIT_MILLIS
-    var probe = probeComponentQuiescence(spec)
-    while (!probe.quiescent && System.currentTimeMillis() < deadline) {
-      delay(QUIESCENCE_RETRY_MILLIS)
-      probe = probeComponentQuiescence(spec)
-    }
-    return probe
-  }
-
-  private suspend fun probeComponentQuiescence(spec: RedeploySpec): QuiescenceProbe {
-    if (spec.quiescenceProbeScript.isBlank()) {
-      return QuiescenceProbe(quiescent = true, detail = "quiescence_not_required")
-    }
-    val result = rootExecutor.runScript(spec.quiescenceProbeScript, timeout = Duration.parse("15s"))
-    if (!result.ok) {
-      return QuiescenceProbe(
-        quiescent = false,
-        detail = "probe_failed stderr=${abbreviateForError(result.stderr)} stdout=${abbreviateForError(result.stdout)}"
-      )
-    }
-    val detail = result.stdout.trim().ifBlank { "QUIESCENT" }
-    return QuiescenceProbe(quiescent = detail == "QUIESCENT", detail = detail)
-  }
-
-  private fun buildQuiescenceFailureMessage(spec: RedeploySpec, outcome: StopAndQuiesceOutcome): String {
-    val detail = outcome.detail.ifBlank { "component still running after stop" }
-    return "[${outcome.failureCode}] Redeploy failed for ${spec.requestedComponent}: $detail"
-  }
-
   private suspend fun reconcileAbandonedAccess(config: StackConfigV1): FacadeOperationResult? {
     val pending = listOf("ssh", "vpn").filter { runtimeInstaller.hasPendingComponentRelease(config, it) }
     if (pending.isEmpty()) return null
@@ -1003,7 +901,7 @@ class OrchestratorFacade(
         check(recovered.success) { recovered.message }
         if (componentEnabledInConfig(config, component)) supervisor.startComponent(component)
       }
-      val health = waitForStabilizedHealth(HealthScope.FULL, HEALTHCHECK_WAIT_MILLIS, HEALTHCHECK_RETRY_MILLIS) { snapshot ->
+      val health = waitForStabilizedHealth(HEALTHCHECK_WAIT_MILLIS, HEALTHCHECK_RETRY_MILLIS) { snapshot ->
         pending.all { !componentEnabledInConfig(config, it) || componentHealthy(snapshot, it) }
       }
       check(pending.all { !componentEnabledInConfig(config, it) || componentHealthy(health, it) }) { "Restored access did not become ready" }
@@ -1027,17 +925,6 @@ class OrchestratorFacade(
     policy: RedeployPolicy,
     disabledHealthGates: Set<String>
   ): RollbackOutcome {
-    if (spec.requiresQuiescentInstall) {
-      val quiescence = stopAndQuiesceComponent(spec)
-      if (!quiescence.success) {
-        return RollbackOutcome(
-          success = false,
-          releaseId = rollbackMetadata?.releaseId ?: "previous access generation",
-          message = "rollback stop failed: ${quiescence.detail}"
-        )
-      }
-    }
-
     val access = spec.requestedComponent == "ssh" || spec.requestedComponent == "vpn"
     val pendingAccess = access && runtimeInstaller.hasPendingComponentRelease(config, spec.requestedComponent)
     if (pendingAccess) {
@@ -1062,7 +949,6 @@ class OrchestratorFacade(
     supervisor.startComponent(spec.runtimeActionComponent)
     val rollbackHealth =
       waitForStabilizedHealth(
-        scope = HealthScope.FULL,
         deadlineMillis = policy.healthWaitMillis,
         retryMillis = policy.healthRetryMillis
       ) { snapshot ->
@@ -1126,12 +1012,6 @@ class OrchestratorFacade(
     return issues.joinToString("; ").ifBlank { "unknown post-deploy failure" }
   }
 
-  suspend fun syncDdnsNow(): FacadeOperationResult {
-    requireRootAccess(operation = "sync_ddns")?.let { return it }
-    supervisor.syncDdnsNow()
-    return FacadeOperationResult(true, "DDNS sync requested")
-  }
-
   suspend fun exportSupportBundle(includeSecrets: Boolean): FacadeOperationResult {
     val config = stackStore.loadConfigOrDefault()
     val state = stackStore.loadStateOrDefault().copy(
@@ -1155,7 +1035,7 @@ class OrchestratorFacade(
 
   private suspend fun loadExternalConfig(): StackConfigV1 {
     val command = "if [ -f '${StackConfigPath.FILE}' ]; then cat '${StackConfigPath.FILE}'; fi"
-    val result = rootExecutor.run(command)
+    val result = deviceExecutor.run(command)
     if (!result.ok) {
       error("Failed to read orchestrator config at ${StackConfigPath.FILE}: ${result.stderr}")
     }
@@ -1166,8 +1046,7 @@ class OrchestratorFacade(
     }
 
     return runCatching {
-      val migratedRaw = LegacyConfigCompat.migrateConfigJson(raw, json)
-      json.decodeFromString<StackConfigV1>(migratedRaw)
+      json.decodeFromString<StackConfigV1>(raw)
     }.getOrElse { parseError ->
       error("Invalid orchestrator config JSON at ${StackConfigPath.FILE}: ${parseError.message}")
     }
@@ -1175,7 +1054,7 @@ class OrchestratorFacade(
 
   private suspend fun loadArtifactManifest(): ArtifactManifest {
     val command = "if [ -f '${RuntimeManifestPath.FILE}' ]; then cat '${RuntimeManifestPath.FILE}'; fi"
-    val result = rootExecutor.run(command)
+    val result = deviceExecutor.run(command)
     if (!result.ok) {
       error("Failed to read runtime manifest at ${RuntimeManifestPath.FILE}: ${result.stderr}")
     }
@@ -1201,7 +1080,7 @@ class OrchestratorFacade(
   private suspend fun loadComponentReleaseManifest(component: String): ComponentReleaseManifest {
     val manifestPath = ComponentReleasePath.fileFor(component)
     val command = "if [ -f '${manifestPath}' ]; then cat '${manifestPath}'; fi"
-    val result = rootExecutor.run(command)
+    val result = deviceExecutor.run(command)
     if (!result.ok) {
       error("Failed to read component release manifest at $manifestPath: ${result.stderr}")
     }
@@ -1345,10 +1224,10 @@ class OrchestratorFacade(
     validateTailnetManagementConfig(config)
     val script = buildString {
       appendLine("set -eu")
-      appendLine("mkdir -p /data/local/pixel-stack/conf/vpn ${singleQuote(config.vpn.runtimeRoot)} ${singleQuote("${config.vpn.runtimeRoot}/conf")} ${singleQuote("${config.vpn.runtimeRoot}/logs")} ${singleQuote("${config.vpn.runtimeRoot}/run")} ${singleQuote("${config.vpn.runtimeRoot}/state")} ${singleQuote("${config.vpn.runtimeRoot}/bin")}")
+      appendLine("mkdir -p /data/local/pixel-stack/conf/vpn ${singleQuote(config.vpn.runtimeExecutor)} ${singleQuote("${config.vpn.runtimeExecutor}/conf")} ${singleQuote("${config.vpn.runtimeExecutor}/logs")} ${singleQuote("${config.vpn.runtimeExecutor}/run")} ${singleQuote("${config.vpn.runtimeExecutor}/state")} ${singleQuote("${config.vpn.runtimeExecutor}/bin")}")
       appendLine("cat > /data/local/pixel-stack/conf/vpn/tailscale.env <<'EOF_VPN'")
       appendLine("VPN_ENABLED=${if (config.vpn.enabled) 1 else 0}")
-      appendLine("VPN_RUNTIME_ROOT=${config.vpn.runtimeRoot}")
+      appendLine("VPN_RUNTIME_ROOT=${config.vpn.runtimeExecutor}")
       appendLine("VPN_AUTH_KEY_FILE=${config.vpn.authKeyFile}")
       appendLine("VPN_INTERFACE_NAME=${config.vpn.interfaceName}")
       appendLine("VPN_HOSTNAME=${config.vpn.hostname}")
@@ -1363,20 +1242,20 @@ class OrchestratorFacade(
       appendLine("SERVICE_BACKOFF_MAX_SEC=${config.vpn.backoffMaxSeconds}")
       appendLine("EOF_VPN")
       appendLine("chmod 600 /data/local/pixel-stack/conf/vpn/tailscale.env")
-      appendLine("cp /data/local/pixel-stack/conf/vpn/tailscale.env ${singleQuote("${config.vpn.runtimeRoot}/conf/tailscale.env")}")
-      appendLine("chmod 600 ${singleQuote("${config.vpn.runtimeRoot}/conf/tailscale.env")}")
+      appendLine("cp /data/local/pixel-stack/conf/vpn/tailscale.env ${singleQuote("${config.vpn.runtimeExecutor}/conf/tailscale.env")}")
+      appendLine("chmod 600 ${singleQuote("${config.vpn.runtimeExecutor}/conf/tailscale.env")}")
     }
     runRetriedRootScript("write vpn runtime inputs", script)
   }
 
   private suspend fun writeTicketScreenRuntimeInputs() {
-    val root = "/data/local/pixel-stack/apps/ticket-screen"
+    val appDir = "/data/local/pixel-stack/apps/ticket-screen"
     val envFile = "/data/local/pixel-stack/conf/apps/ticket-screen.env"
-    val runtimeEnvFile = "$root/env/ticket-screen.env"
+    val runtimeEnvFile = "$appDir/env/ticket-screen.env"
     val script = buildString {
       appendLine("set -eu")
-      appendLine("mkdir -p /data/local/pixel-stack/conf/apps ${singleQuote("$root/env")} ${singleQuote("$root/logs")} ${singleQuote("$root/run")} ${singleQuote("$root/state")}")
-      appendLine("chcon u:object_r:shell_data_file:s0 ${singleQuote(root)} ${singleQuote("$root/env")} ${singleQuote("$root/logs")} ${singleQuote("$root/run")} ${singleQuote("$root/state")} /data/local/pixel-stack/conf/apps 2>/dev/null || true")
+      appendLine("mkdir -p /data/local/pixel-stack/conf/apps ${singleQuote("$appDir/env")} ${singleQuote("$appDir/logs")} ${singleQuote("$appDir/run")} ${singleQuote("$appDir/state")}")
+      appendLine("chcon u:object_r:shell_data_file:s0 ${singleQuote(appDir)} ${singleQuote("$appDir/env")} ${singleQuote("$appDir/logs")} ${singleQuote("$appDir/run")} ${singleQuote("$appDir/state")} /data/local/pixel-stack/conf/apps 2>/dev/null || true")
       appendLine("tmp=${singleQuote("$envFile.tmp.$$")}")
       appendLine("trap 'rm -f \"${'$'}tmp\"' EXIT HUP INT TERM")
       appendLine("cat > \"${'$'}tmp\" <<'EOF_TICKET_SCREEN_ENV'")
@@ -1384,9 +1263,9 @@ class OrchestratorFacade(
       appendLine("TICKET_SCREEN_PORT=9388")
       appendLine("TICKET_SCREEN_SPACETIME_DIRECT_ENABLED=1")
       appendLine("TICKET_SCREEN_SPACETIME_HOST=https://maincloud.spacetimedb.com")
-      appendLine("TICKET_SCREEN_SPACETIME_DATABASE=ticket-remote-prod-v3")
-      appendLine("OPERATIONAL_LOGGING_DATABASE=operational-logging-prod")
-      appendLine("TICKET_SCREEN_TICKET_ID=vivi-default")
+      appendLine("TICKET_SCREEN_SPACETIME_DATABASE=example-service-08")
+      appendLine("OPERATIONAL_LOGGING_DATABASE=example-service-05")
+      appendLine("TICKET_SCREEN_TICKET_ID=example-service-10")
       appendLine("TICKET_SCREEN_SPACETIME_BACKEND_ID=pixel")
       appendLine("TICKET_SCREEN_SPACETIME_WORKER_ID=pixel-ticket-direct")
       appendLine("TICKET_SCREEN_SPACETIME_SERVICE_TOKEN_FILE=/data/local/pixel-stack/conf/apps/ticket-screen-spacetime-token")
@@ -1405,7 +1284,7 @@ class OrchestratorFacade(
   private suspend fun runRetriedRootScript(operationName: String, script: String) {
     var failureDetail = ""
     repeat(RUNTIME_ENV_WRITE_MAX_ATTEMPTS) { attempt ->
-      val result = rootExecutor.runScript(script)
+      val result = deviceExecutor.runScript(script)
       if (result.ok) {
         return
       }
@@ -1427,17 +1306,6 @@ class OrchestratorFacade(
 
   private fun resolveRedeploySpec(component: String): RedeploySpec {
     return when (component) {
-      "dns" -> RedeploySpec(
-        requestedComponent = component,
-        runtimeConfigComponent = "dns",
-        runtimeAssetComponent = "dns",
-        releaseManifestComponent = "dns",
-        releaseInstallComponent = "dns",
-        runtimeAction = "restart_component",
-        runtimeActionComponent = "dns",
-        healthGateComponents = listOf("dns"),
-        targetComponents = setOf("dns")
-      )
       "ssh" -> RedeploySpec(
         requestedComponent = component,
         runtimeConfigComponent = "ssh",
@@ -1462,89 +1330,6 @@ class OrchestratorFacade(
         rollbackStrategy = RollbackStrategy.PREVIOUS_CURRENT_RELEASE,
         targetComponents = setOf("vpn")
       )
-      "ddns" -> RedeploySpec(
-        requestedComponent = component,
-        runtimeConfigComponent = "ddns",
-        runtimeAssetComponent = "ddns",
-        releaseManifestComponent = null,
-        releaseInstallComponent = null,
-        runtimeAction = "sync_ddns",
-        runtimeActionComponent = "ddns",
-        healthGateComponents = listOf("ddns"),
-        targetComponents = setOf("ddns")
-      )
-      "train_bot" -> RedeploySpec(
-        requestedComponent = component,
-        runtimeConfigComponent = "train_bot",
-        runtimeAssetComponent = "train_bot",
-        releaseManifestComponent = "train_bot",
-        releaseInstallComponent = "train_bot",
-        runtimeAction = "restart_component",
-        runtimeActionComponent = "train_bot",
-        stopComponent = "train_bot",
-        requiresQuiescentInstall = true,
-        quiescenceProbeScript = trainBotQuiescenceProbeScript(),
-        staleCleanupCommand = "sh /data/local/pixel-stack/bin/pixel-train-stop.sh",
-        rollbackStrategy = RollbackStrategy.PREVIOUS_CURRENT_RELEASE,
-        rollbackComponent = "train_bot",
-        retryBudget = 1,
-        healthGateComponents = listOf("train_bot"),
-        targetComponents = setOf("train_bot")
-      )
-      "satiksme_bot" -> RedeploySpec(
-        requestedComponent = component,
-        runtimeConfigComponent = "satiksme_bot",
-        runtimeAssetComponent = "satiksme_bot",
-        releaseManifestComponent = "satiksme_bot",
-        releaseInstallComponent = "satiksme_bot",
-        runtimeAction = "restart_component",
-        runtimeActionComponent = "satiksme_bot",
-        stopComponent = "satiksme_bot",
-        requiresQuiescentInstall = true,
-        quiescenceProbeScript = satiksmeBotQuiescenceProbeScript(),
-        staleCleanupCommand = "sh /data/local/pixel-stack/bin/pixel-satiksme-stop.sh",
-        rollbackStrategy = RollbackStrategy.PREVIOUS_CURRENT_RELEASE,
-        rollbackComponent = "satiksme_bot",
-        retryBudget = 1,
-        healthGateComponents = listOf("satiksme_bot"),
-        targetComponents = setOf("satiksme_bot")
-      )
-      "site_notifier" -> RedeploySpec(
-        requestedComponent = component,
-        runtimeConfigComponent = "site_notifier",
-        runtimeAssetComponent = "site_notifier",
-        releaseManifestComponent = "site_notifier",
-        releaseInstallComponent = "site_notifier",
-        runtimeAction = "restart_component",
-        runtimeActionComponent = "site_notifier",
-        stopComponent = "site_notifier",
-        requiresQuiescentInstall = true,
-        quiescenceProbeScript = siteNotifierQuiescenceProbeScript(),
-        staleCleanupCommand = "sh /data/local/pixel-stack/bin/pixel-notifier-stop.sh",
-        rollbackStrategy = RollbackStrategy.PREVIOUS_CURRENT_RELEASE,
-        rollbackComponent = "site_notifier",
-        retryBudget = 1,
-        healthGateComponents = listOf("site_notifier"),
-        targetComponents = setOf("site_notifier")
-      )
-      "subscription_bot" -> RedeploySpec(
-        requestedComponent = component,
-        runtimeConfigComponent = "subscription_bot",
-        runtimeAssetComponent = "subscription_bot",
-        releaseManifestComponent = "subscription_bot",
-        releaseInstallComponent = "subscription_bot",
-        runtimeAction = "restart_component",
-        runtimeActionComponent = "subscription_bot",
-        stopComponent = "subscription_bot",
-        requiresQuiescentInstall = true,
-        quiescenceProbeScript = subscriptionBotQuiescenceProbeScript(),
-        staleCleanupCommand = "sh /data/local/pixel-stack/bin/pixel-subscription-stop.sh",
-        rollbackStrategy = RollbackStrategy.PREVIOUS_CURRENT_RELEASE,
-        rollbackComponent = "subscription_bot",
-        retryBudget = 1,
-        healthGateComponents = listOf("subscription_bot"),
-        targetComponents = setOf("subscription_bot")
-      )
       "ticket_screen" -> RedeploySpec(
         requestedComponent = component,
         runtimeConfigComponent = "ticket_screen",
@@ -1555,17 +1340,6 @@ class OrchestratorFacade(
         runtimeActionComponent = "ticket_screen",
         healthGateComponents = listOf("ticket_screen"),
         targetComponents = setOf("ticket_screen")
-      )
-      "remote" -> RedeploySpec(
-        requestedComponent = component,
-        runtimeConfigComponent = "dns",
-        runtimeAssetComponent = "dns",
-        releaseManifestComponent = "dns",
-        releaseInstallComponent = "dns",
-        runtimeAction = "restart_component",
-        runtimeActionComponent = "dns",
-        healthGateComponents = listOf("dns", "remote"),
-        targetComponents = setOf("dns", "remote")
       )
       else -> error("Unsupported redeploy component: $component")
     }
@@ -1597,18 +1371,15 @@ class OrchestratorFacade(
     if (issues.isNotEmpty()) {
       return "Redeploy failed for ${spec.requestedComponent}: ${issues.joinToString("; ")}"
     }
-    if (spec.requestedComponent == "remote") {
-      return "Redeploy complete for remote via dns-owned release path"
-    }
     return "Redeploy complete for ${spec.requestedComponent}"
   }
-  private suspend fun requireRootAccess(operation: String): FacadeOperationResult? {
-    if (rootExecutor.isRootAvailable()) {
+  private suspend fun requireDeviceAccess(operation: String): FacadeOperationResult? {
+    if (deviceExecutor.isDeviceAccessAvailable()) {
       return null
     }
     return FacadeOperationResult(
       success = false,
-      message = "Root access unavailable for $operation. Open Magisk/KernelSU/APatch and grant persistent superuser access to this app, then retry."
+      message = "Device access unavailable for $operation. Grant persistent access to this app in your device manager, then retry."
     )
   }
 
@@ -1668,16 +1439,16 @@ class OrchestratorFacade(
       "mkdir -p ${singleQuote(StackPaths.RUN)} && " +
         "mkdir ${singleQuote(MUTATION_LOCK_PATH)} && " +
         "printf '%s\\n' ${singleQuote(owner)} > ${singleQuote("$MUTATION_LOCK_PATH/owner")}"
-    return rootExecutor.run(command).ok
+    return deviceExecutor.run(command).ok
   }
 
   private suspend fun readMutationLockOwner(): String {
-    val result = rootExecutor.run("cat ${singleQuote("$MUTATION_LOCK_PATH/owner")} 2>/dev/null || true")
+    val result = deviceExecutor.run("cat ${singleQuote("$MUTATION_LOCK_PATH/owner")} 2>/dev/null || true")
     return result.stdout.trim()
   }
 
   private suspend fun clearMutationLock(): Boolean {
-    val result = rootExecutor.run("rm -rf ${singleQuote(MUTATION_LOCK_PATH)}")
+    val result = deviceExecutor.run("rm -rf ${singleQuote(MUTATION_LOCK_PATH)}")
     if (!result.ok) {
       runCatching {
         Log.w("OrchestratorFacade", "mutation_lock_clear_failed detail=${abbreviateForError(result.stderr)}")
@@ -1731,341 +1502,6 @@ class OrchestratorFacade(
     return normalized.take(MAX_ERROR_FIELD_LENGTH) + "..."
   }
 
-  private fun siteNotifierQuiescenceProbeScript(): String {
-    return """
-      set -eu
-      self_pid="${'$'}$"
-      self_ppid="${'$'}PPID"
-      details=""
-      process_matches() {
-        pattern="${'$'}1"
-        target_base="$(basename "${'$'}pattern")"
-        printf '%s\n' "${'$'}ps_output" | awk -v pat="${'$'}pattern" -v target_base="${'$'}target_base" -v self_pid="${'$'}self_pid" -v self_ppid="${'$'}self_ppid" '
-          function starts_with(value, prefix) { return index(value, prefix) == 1 }
-          function next_is_boundary(value, prefix_len) {
-            c = substr(value, prefix_len + 1, 1)
-            return c == "" || c == " "
-          }
-          {
-            pid = $1
-            name = $2
-            if (pid == self_pid || pid == self_ppid) {
-              next
-            }
-            args = ""
-            if (NF >= 3) {
-              args = substr($0, index($0, $3))
-            }
-            if (name == target_base) {
-              found = 1
-              exit
-            }
-            if (
-              args == pat ||
-              (starts_with(args, pat) && next_is_boundary(args, length(pat))) ||
-              (starts_with(args, "sh " pat) && next_is_boundary(args, length("sh " pat))) ||
-              (starts_with(args, target_base) && next_is_boundary(args, length(target_base)))
-            ) {
-              found = 1
-              exit
-            }
-          }
-          END { exit(found ? 0 : 1) }
-        ' >/dev/null 2>&1
-      }
-      for pid_file in \
-        /data/local/pixel-stack/apps/site-notifications/run/site-notifier-service-loop.pid \
-        /data/local/pixel-stack/apps/site-notifications/run/site-notifier.pid; do
-        if [ -s "${'$'}pid_file" ]; then
-          pid="$(cat "${'$'}pid_file" 2>/dev/null || true)"
-          if [ -n "${'$'}pid" ] && kill -0 "${'$'}pid" >/dev/null 2>&1; then
-            details="${'$'}details pid_file=${'$'}pid_file:${'$'}pid;"
-          fi
-        fi
-      done
-      ps_output="$(ps -A -o PID=,NAME=,ARGS= 2>/dev/null || true)"
-      for pattern in \
-        /data/local/pixel-stack/apps/site-notifications/bin/site-notifier-service-loop \
-        /data/local/pixel-stack/apps/site-notifications/bin/site-notifier-launch \
-        /data/local/pixel-stack/apps/site-notifications/bin/site-notifier-python.current \
-        /data/local/pixel-stack/apps/site-notifications/bin/site-notifier-python3.current; do
-        if process_matches "${'$'}pattern"; then
-          details="${'$'}details process=${'$'}pattern;"
-        fi
-      done
-      if printf '%s\n' "${'$'}ps_output" | awk -v self_pid="${'$'}self_pid" -v self_ppid="${'$'}self_ppid" '
-        {
-          pid = $1
-          name = $2
-          args = ""
-          if (NF >= 3) {
-            args = substr($0, index($0, $3))
-          }
-          if (
-            pid != self_pid &&
-            pid != self_ppid &&
-            name == "site-notifier-python3.current" &&
-            index(args, "/data/local/pixel-stack/apps/site-notifications/current/app.py daemon") > 0
-          ) {
-            found = 1
-          }
-        }
-        END { exit(found ? 0 : 1) }
-      ' >/dev/null 2>&1; then
-        details="${'$'}details process=current_app_daemon;"
-      fi
-      if printf '%s\n' "${'$'}ps_output" | awk -v self_pid="${'$'}self_pid" -v self_ppid="${'$'}self_ppid" '
-        {
-          pid = $1
-          name = $2
-          args = ""
-          if (NF >= 3) {
-            args = substr($0, index($0, $3))
-          }
-          if (
-            pid != self_pid &&
-            pid != self_ppid &&
-            name == "site-notifier-python3.current" &&
-            index(args, "/data/local/pixel-stack/apps/site-notifications/releases/") > 0 &&
-            index(args, "app.py daemon") > 0
-          ) {
-            found = 1
-          }
-        }
-        END { exit(found ? 0 : 1) }
-      ' >/dev/null 2>&1; then
-        details="${'$'}details process=release_app_daemon;"
-      fi
-      if [ -n "${'$'}details" ]; then
-        printf '%s\n' "${'$'}details"
-      else
-        printf 'QUIESCENT\n'
-      fi
-    """.trimIndent()
-  }
-
-  private fun trainBotQuiescenceProbeScript(): String {
-    return """
-      set -eu
-      self_pid="${'$'}$"
-      self_ppid="${'$'}PPID"
-      details=""
-      process_matches() {
-        pattern="${'$'}1"
-        target_base="$(basename "${'$'}pattern")"
-        printf '%s\n' "${'$'}ps_output" | awk -v pat="${'$'}pattern" -v target_base="${'$'}target_base" -v self_pid="${'$'}self_pid" -v self_ppid="${'$'}self_ppid" '
-          function starts_with(value, prefix) { return index(value, prefix) == 1 }
-          function next_is_boundary(value, prefix_len) {
-            c = substr(value, prefix_len + 1, 1)
-            return c == "" || c == " "
-          }
-          {
-            pid = $1
-            name = $2
-            if (pid == self_pid || pid == self_ppid) {
-              next
-            }
-            args = ""
-            if (NF >= 3) {
-              args = substr($0, index($0, $3))
-            }
-            if (name == target_base) {
-              found = 1
-              exit
-            }
-            if (
-              args == pat ||
-              (starts_with(args, pat) && next_is_boundary(args, length(pat))) ||
-              (starts_with(args, "sh " pat) && next_is_boundary(args, length("sh " pat))) ||
-              (starts_with(args, target_base) && next_is_boundary(args, length(target_base)))
-            ) {
-              found = 1
-              exit
-            }
-          }
-          END { exit(found ? 0 : 1) }
-        ' >/dev/null 2>&1
-      }
-      for pid_file in \
-        /data/local/pixel-stack/apps/train-bot/run/train-bot-service-loop.pid \
-        /data/local/pixel-stack/apps/train-bot/run/train-bot.pid \
-        /data/local/pixel-stack/apps/train-bot/run/train-web-tunnel-service-loop.pid \
-        /data/local/pixel-stack/apps/train-bot/run/train-bot-cloudflared.pid; do
-        if [ -s "${'$'}pid_file" ]; then
-          pid="$(cat "${'$'}pid_file" 2>/dev/null || true)"
-          if [ -n "${'$'}pid" ] && kill -0 "${'$'}pid" >/dev/null 2>&1; then
-            details="${'$'}details pid_file=${'$'}pid_file:${'$'}pid;"
-          fi
-        fi
-      done
-      ps_output="$(ps -A -o PID=,NAME=,ARGS= 2>/dev/null || true)"
-      for pattern in \
-        /data/local/pixel-stack/apps/train-bot/bin/train-bot-service-loop \
-        /data/local/pixel-stack/apps/train-bot/bin/train-web-tunnel-service-loop \
-        /data/local/pixel-stack/apps/train-bot/bin/train-bot-launch \
-        /data/local/pixel-stack/apps/train-bot/bin/cloudflared \
-        /data/local/pixel-stack/apps/train-bot/bin/train-bot.current \
-        /data/local/pixel-stack/apps/train-bot/bin/train-bot; do
-        if process_matches "${'$'}pattern"; then
-          details="${'$'}details process=${'$'}pattern;"
-        fi
-      done
-      if [ -n "${'$'}details" ]; then
-        printf '%s\n' "${'$'}details"
-      else
-        printf 'QUIESCENT\n'
-      fi
-    """.trimIndent()
-  }
-
-  private fun satiksmeBotQuiescenceProbeScript(): String {
-    return """
-      set -eu
-      self_pid="${'$'}$"
-      self_ppid="${'$'}PPID"
-      details=""
-      process_matches() {
-        pattern="${'$'}1"
-        target_base="$(basename "${'$'}pattern")"
-        printf '%s\n' "${'$'}ps_output" | awk -v pat="${'$'}pattern" -v target_base="${'$'}target_base" -v self_pid="${'$'}self_pid" -v self_ppid="${'$'}self_ppid" '
-          function starts_with(value, prefix) { return index(value, prefix) == 1 }
-          function next_is_boundary(value, prefix_len) {
-            c = substr(value, prefix_len + 1, 1)
-            return c == "" || c == " "
-          }
-          {
-            pid = $1
-            name = $2
-            if (pid == self_pid || pid == self_ppid) {
-              next
-            }
-            args = ""
-            if (NF >= 3) {
-              args = substr($0, index($0, $3))
-            }
-            if (name == target_base) {
-              found = 1
-              exit
-            }
-            if (
-              args == pat ||
-              (starts_with(args, pat) && next_is_boundary(args, length(pat))) ||
-              (starts_with(args, "sh " pat) && next_is_boundary(args, length("sh " pat))) ||
-              (starts_with(args, target_base) && next_is_boundary(args, length(target_base)))
-            ) {
-              found = 1
-              exit
-            }
-          }
-          END { exit(found ? 0 : 1) }
-        ' >/dev/null 2>&1
-      }
-      for pid_file in \
-        /data/local/pixel-stack/apps/satiksme-bot/run/satiksme-bot-service-loop.pid \
-        /data/local/pixel-stack/apps/satiksme-bot/run/satiksme-bot.pid \
-        /data/local/pixel-stack/apps/satiksme-bot/run/satiksme-web-tunnel-service-loop.pid \
-        /data/local/pixel-stack/apps/satiksme-bot/run/satiksme-bot-cloudflared.pid; do
-        if [ -s "${'$'}pid_file" ]; then
-          pid="$(cat "${'$'}pid_file" 2>/dev/null || true)"
-          if [ -n "${'$'}pid" ] && kill -0 "${'$'}pid" >/dev/null 2>&1; then
-            details="${'$'}details pid_file=${'$'}pid_file:${'$'}pid;"
-          fi
-        fi
-      done
-      ps_output="$(ps -A -o PID=,NAME=,ARGS= 2>/dev/null || true)"
-      for pattern in \
-        /data/local/pixel-stack/apps/satiksme-bot/bin/satiksme-bot-service-loop \
-        /data/local/pixel-stack/apps/satiksme-bot/bin/satiksme-web-tunnel-service-loop \
-        /data/local/pixel-stack/apps/satiksme-bot/bin/satiksme-bot-launch \
-        /data/local/pixel-stack/apps/satiksme-bot/bin/cloudflared \
-        /data/local/pixel-stack/apps/satiksme-bot/bin/satiksme-bot.current \
-        /data/local/pixel-stack/apps/satiksme-bot/bin/satiksme-bot; do
-        if process_matches "${'$'}pattern"; then
-          details="${'$'}details process=${'$'}pattern;"
-        fi
-      done
-      if [ -n "${'$'}details" ]; then
-        printf '%s\n' "${'$'}details"
-      else
-        printf 'QUIESCENT\n'
-      fi
-    """.trimIndent()
-  }
-
-  private fun subscriptionBotQuiescenceProbeScript(): String {
-    return """
-      set -eu
-      self_pid="${'$'}$"
-      self_ppid="${'$'}PPID"
-      details=""
-      process_matches() {
-        pattern="${'$'}1"
-        target_base="$(basename "${'$'}pattern")"
-        printf '%s\n' "${'$'}ps_output" | awk -v pat="${'$'}pattern" -v target_base="${'$'}target_base" -v self_pid="${'$'}self_pid" -v self_ppid="${'$'}self_ppid" '
-          function starts_with(value, prefix) { return index(value, prefix) == 1 }
-          function next_is_boundary(value, prefix_len) {
-            c = substr(value, prefix_len + 1, 1)
-            return c == "" || c == " "
-          }
-          {
-            pid = $1
-            name = $2
-            if (pid == self_pid || pid == self_ppid) {
-              next
-            }
-            args = ""
-            if (NF >= 3) {
-              args = substr($0, index($0, $3))
-            }
-            if (name == target_base) {
-              found = 1
-              exit
-            }
-            if (
-              args == pat ||
-              (starts_with(args, pat) && next_is_boundary(args, length(pat))) ||
-              (starts_with(args, "sh " pat) && next_is_boundary(args, length("sh " pat))) ||
-              (starts_with(args, target_base) && next_is_boundary(args, length(target_base)))
-            ) {
-              found = 1
-              exit
-            }
-          }
-          END { exit(found ? 0 : 1) }
-        ' >/dev/null 2>&1
-      }
-      for pid_file in \
-        /data/local/pixel-stack/apps/subscription-bot/run/subscription-bot-service-loop.pid \
-        /data/local/pixel-stack/apps/subscription-bot/run/subscription-bot.pid \
-        /data/local/pixel-stack/apps/subscription-bot/run/subscription-web-tunnel-service-loop.pid \
-        /data/local/pixel-stack/apps/subscription-bot/run/subscription-bot-cloudflared.pid; do
-        if [ -s "${'$'}pid_file" ]; then
-          pid="$(cat "${'$'}pid_file" 2>/dev/null || true)"
-          if [ -n "${'$'}pid" ] && kill -0 "${'$'}pid" >/dev/null 2>&1; then
-            details="${'$'}details pid_file=${'$'}pid_file:${'$'}pid;"
-          fi
-        fi
-      done
-      ps_output="$(ps -A -o PID=,NAME=,ARGS= 2>/dev/null || true)"
-      for pattern in \
-        /data/local/pixel-stack/apps/subscription-bot/bin/subscription-bot-service-loop \
-        /data/local/pixel-stack/apps/subscription-bot/bin/subscription-bot-launch \
-        /data/local/pixel-stack/apps/subscription-bot/bin/subscription-web-tunnel-service-loop \
-        /data/local/pixel-stack/apps/subscription-bot/bin/cloudflared \
-        /data/local/pixel-stack/apps/subscription-bot/bin/subscription-bot.current \
-        /data/local/pixel-stack/apps/subscription-bot/bin/subscription-bot; do
-        if process_matches "${'$'}pattern"; then
-          details="${'$'}details process=${'$'}pattern;"
-        fi
-      done
-      if [ -n "${'$'}details" ]; then
-        printf '%s\n' "${'$'}details"
-      else
-        printf 'QUIESCENT\n'
-      fi
-    """.trimIndent()
-  }
-
   private companion object {
     const val REQUIRED_SIGNATURE_SCHEMA = "none"
     val REQUIRED_BOOTSTRAP_ARTIFACT_IDS = listOf("dropbear-bundle", "tailscale-bundle")
@@ -2080,16 +1516,12 @@ class OrchestratorFacade(
     )
     private const val CPU_FREQUENCY_COMPONENT = "cpu_frequency"
     private const val RUNTIME_CLEANUP_COMPONENT = RuntimeCleanupComponentController.COMPONENT_NAME
-    const val ROOTFS_ARTIFACT_ID = "adguardhome-rootfs"
-    const val DNS_RUNTIME_ASSET_ID = "dns-runtime-assets"
     const val BOOTSTRAP_HEALTH_WAIT_MILLIS = 90_000L
     const val BOOTSTRAP_HEALTH_RETRY_MILLIS = 3_000L
     const val HEALTHCHECK_WAIT_MILLIS = 90_000L
     const val HEALTHCHECK_RETRY_MILLIS = 3_000L
     const val FAST_TICKET_REDEPLOY_HEALTH_WAIT_MILLIS = 25_000L
     const val FAST_TICKET_REDEPLOY_HEALTH_RETRY_MILLIS = 250L
-    const val QUIESCENCE_WAIT_MILLIS = 15_000L
-    const val QUIESCENCE_RETRY_MILLIS = 1_000L
     const val RUNTIME_ENV_WRITE_MAX_ATTEMPTS = 3
     const val RUNTIME_ENV_WRITE_RETRY_MILLIS = 500L
     const val MAX_ERROR_FIELD_LENGTH = 600
@@ -2104,13 +1536,8 @@ class OrchestratorFacade(
     val releaseInstallComponent: String?,
     val runtimeAction: String,
     val runtimeActionComponent: String,
-    val stopComponent: String = runtimeActionComponent,
-    val requiresQuiescentInstall: Boolean = false,
-    val quiescenceProbeScript: String = "",
-    val staleCleanupCommand: String = "",
     val rollbackStrategy: RollbackStrategy = RollbackStrategy.NONE,
     val rollbackComponent: String = requestedComponent,
-    val retryBudget: Int = 0,
     val healthGateComponents: List<String>,
     val targetComponents: Set<String>
   ) {
@@ -2135,18 +1562,6 @@ class OrchestratorFacade(
     val regressedNeighbors: List<String>,
     val stabilityWindowSatisfied: Boolean,
     val healthSnapshot: HealthSnapshot
-  )
-
-  private data class QuiescenceProbe(
-    val quiescent: Boolean,
-    val detail: String
-  )
-
-  private data class StopAndQuiesceOutcome(
-    val success: Boolean,
-    val failureCode: String = "",
-    val detail: String = "",
-    val cleanupAttempted: Boolean = false
   )
 
   private data class RollbackOutcome(

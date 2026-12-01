@@ -4,8 +4,8 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
-	"github.com/ropepop/ops/workloads/shared-go/telegramweb"
-	"github.com/ropepop/ops/workloads/train-bot/internal/domain"
+	"github.com/exampleowner/ops/workloads/shared-go/telegramweb"
+	"github.com/exampleowner/ops/workloads/train-bot/internal/domain"
 	"net/http"
 	"net/url"
 	"time"
@@ -128,7 +128,7 @@ func (s *Server) ssoRate(w http.ResponseWriter, r *http.Request, now time.Time) 
 	return true
 }
 func (s *Server) ownSSOOrigin(w http.ResponseWriter, r *http.Request) bool {
-	if r.Header.Get("Origin") != "https://vilciens.kontrole.info" || r.Header.Get("Sec-Fetch-Site") == "same-site" || r.Header.Get("Sec-Fetch-Site") == "cross-site" {
+	if r.Header.Get("Origin") != "https://example.invalid" || r.Header.Get("Sec-Fetch-Site") == "same-site" || r.Header.Get("Sec-Fetch-Site") == "cross-site" {
 		s.writeError(w, 403, "cross-site request forbidden")
 		return false
 	}

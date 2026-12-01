@@ -5,7 +5,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/ropepop/ops/workloads/shared-go/telegramweb"
+	"github.com/exampleowner/ops/workloads/shared-go/telegramweb"
 	"satiksmebot/internal/config"
 )
 

@@ -112,47 +112,41 @@ final class TicketH264EncoderOutputAssembler implements AutoCloseable {
     if (units.pps != null) pps = units.pps;
     if (units.idr) {
       if (sps == null || pps == null) return null;
-      if (units.sps == null) units.nals.add(0, sps);
-      if (units.pps == null) {
-        int afterSps = 0;
-        for (int index = 0; index < units.nals.size(); index++) {
-          byte[] nal = units.nals.get(index);
-          if ((nal[startCodeAt(nal, 0)] & 31) == 7) afterSps = index + 1;
-        }
-        units.nals.add(afterSps, pps);
+      if (units.sps == null) {
+        units.nals.add(0, ByteBuffer.wrap(sps));
+        units.afterSps = 1;
       }
+      if (units.pps == null) units.nals.add(units.afterSps, ByteBuffer.wrap(pps));
     }
+    if (!endsWithDelimiter(units.nals)) units.nals.add(ByteBuffer.wrap(DELIMITER));
     int size = 0;
-    for (byte[] nal : units.nals) {
-      if (nal.length > MAX_ASSEMBLY_BYTES - size) {
+    for (ByteBuffer nal : units.nals) {
+      if (nal.remaining() > MAX_ASSEMBLY_BYTES - size) {
         overflowed = true;
         return null;
       }
-      size += nal.length;
+      size += nal.remaining();
     }
     byte[] payload = new byte[size];
     int offset = 0;
-    for (byte[] nal : units.nals) {
-      System.arraycopy(nal, 0, payload, offset, nal.length);
-      offset += nal.length;
-    }
-    if (!endsWithDelimiter(payload)) {
-      if (size > MAX_ASSEMBLY_BYTES - DELIMITER.length) {
-        overflowed = true;
-        return null;
-      }
-      payload = Arrays.copyOf(payload, size + DELIMITER.length);
-      System.arraycopy(DELIMITER, 0, payload, size, DELIMITER.length);
+    for (ByteBuffer nal : units.nals) {
+      int length = nal.remaining();
+      nal.get(payload, offset, length);
+      offset += length;
     }
     return new EmittedAccessUnit(payload, config, key, units.vcl, units.idr);
   }
 
-  private static boolean endsWithDelimiter(byte[] payload) {
-    if (payload.length < DELIMITER.length) return false;
-    for (int index = 0; index < DELIMITER.length; index++) {
-      if (payload[payload.length - DELIMITER.length + index] != DELIMITER[index]) return false;
+  private static boolean endsWithDelimiter(List<ByteBuffer> nals) {
+    int remaining = DELIMITER.length;
+    for (int n = nals.size() - 1; n >= 0; n--) {
+      ByteBuffer nal = nals.get(n);
+      for (int i = nal.limit() - 1; i >= nal.position(); i--) {
+        if (nal.get(i) != DELIMITER[--remaining]) return false;
+        if (remaining == 0) return true;
+      }
     }
-    return true;
+    return false;
   }
 
   private static Nals parse(byte[] data, Framing framing) {
@@ -162,36 +156,58 @@ final class TicketH264EncoderOutputAssembler implements AutoCloseable {
     while (offset < data.length) {
       int headerAt;
       int end;
-      byte[] nal;
+      ByteBuffer nal;
       if (framing == Framing.LENGTH_PREFIXED) {
         if (data.length - offset < 4) return null;
         int length = bytes.getInt(offset);
         if (length <= 0 || length > data.length - offset - 4) return null;
         headerAt = offset + 4;
         end = headerAt + length;
-        nal = Arrays.copyOfRange(data, offset, end);
-        System.arraycopy(START_CODE, 0, nal, 0, START_CODE.length);
+        byte[] normalized = Arrays.copyOfRange(data, offset, end);
+        System.arraycopy(START_CODE, 0, normalized, 0, START_CODE.length);
+        nal = ByteBuffer.wrap(normalized);
       } else {
         int prefix = startCodeAt(data, offset);
         if (prefix == 0 || offset + prefix >= data.length) return null;
         headerAt = offset + prefix;
-        end = data.length;
-        for (int at = headerAt + 1; at < data.length; at++) {
-          if (startCodeAt(data, at) > 0) { end = at; break; }
-        }
-        nal = Arrays.copyOfRange(data, offset, end);
+        end = nextAnnexBStart(data, headerAt + 1);
+        // The codec copy is owned until accept returns. Only cached parameters may outlive it.
+        nal = ByteBuffer.wrap(data, offset, end - offset);
       }
       int header = data[headerAt] & 255;
       int kind = header & 31;
       if ((header & 128) != 0 || kind == 0) return null;
-      if (kind == 7) units.sps = nal;
-      if (kind == 8) units.pps = nal;
+      if (kind == 7 || kind == 8) {
+        byte[] parameter = Arrays.copyOfRange(nal.array(), nal.position(), nal.limit());
+        if (kind == 7) {
+          units.sps = parameter;
+          units.afterSps = units.nals.size() + 1;
+        } else {
+          units.pps = parameter;
+        }
+      }
       units.vcl |= kind >= 1 && kind <= 5;
       units.idr |= kind == 5;
       units.nals.add(nal);
       offset = end;
     }
     return units.nals.isEmpty() ? null : units;
+  }
+
+  private static int nextAnnexBStart(byte[] data, int from) {
+    // A nonzero byte cannot be either zero of 00 00 01. Skip the next two possible
+    // ending positions, retaining the earliest 4-byte prefix in a run of zeros.
+    for (int i = from + 2; i < data.length;) {
+      if (data[i] == 0) {
+        i++;
+      } else {
+        if (data[i] == 1 && data[i - 1] == 0 && data[i - 2] == 0) {
+          return i - 3 >= from && data[i - 3] == 0 ? i - 3 : i - 2;
+        }
+        i += 3;
+      }
+    }
+    return data.length;
   }
 
   private static int startCodeAt(byte[] data, int at) {
@@ -201,7 +217,8 @@ final class TicketH264EncoderOutputAssembler implements AutoCloseable {
   }
 
   private static final class Nals {
-    final List<byte[]> nals = new ArrayList<>();
+    final List<ByteBuffer> nals = new ArrayList<>();
+    int afterSps;
     byte[] sps;
     byte[] pps;
     boolean vcl;

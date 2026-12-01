@@ -10,7 +10,7 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/ropepop/ops/tools/example.invalid/internal/configutil"
+	"github.com/exampleowner/ops/tools/example.invalid/internal/configutil"
 )
 
 func resolve(path string, links int) (string, error) {

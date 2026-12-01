@@ -10,12 +10,12 @@ import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
 import java.io.IOException
 import kotlinx.coroutines.runBlocking
-import lv.jolkins.pixelorchestrator.rootexec.RootExecutor
-import lv.jolkins.pixelorchestrator.rootexec.ShellEscaper
+import lv.jolkins.pixelorchestrator.deviceexec.DeviceExecutor
+import lv.jolkins.pixelorchestrator.deviceexec.ShellEscaper
 
 class ArtifactSyncer(
   private val cacheDir: Path,
-  private val rootExecutor: RootExecutor? = null
+  private val deviceExecutor: DeviceExecutor? = null
 ) {
 
   init {
@@ -99,15 +99,15 @@ class ArtifactSyncer(
     runCatching {
       Files.copy(source, target, StandardCopyOption.REPLACE_EXISTING)
     }.getOrElse { copyError ->
-      rootCopyFromSource(source = source, target = target, artifactId = artifactId, copyError = copyError)
+      deviceCopyFromSource(source = source, target = target, artifactId = artifactId, copyError = copyError)
     }
   }
 
-  private fun rootCopyFromSource(source: Path, target: Path, artifactId: String, copyError: Throwable) {
-    val executor = rootExecutor
+  private fun deviceCopyFromSource(source: Path, target: Path, artifactId: String, copyError: Throwable) {
+    val executor = deviceExecutor
       ?: error(
         "Artifact sync failed for $artifactId from $source: ${copyError.message}. " +
-          "Root executor unavailable for fallback copy."
+          "Device executor unavailable for fallback copy."
       )
 
     val sourcePath = source.toAbsolutePath().toString()
@@ -129,7 +129,7 @@ class ArtifactSyncer(
       Files.deleteIfExists(target)
       error(
         "Artifact sync failed for $artifactId from $sourcePath. " +
-          "copyError=${copyError.message}; rootFallback=${result.stderr}"
+          "copyError=${copyError.message}; deviceFallback=${result.stderr}"
       )
     }
   }

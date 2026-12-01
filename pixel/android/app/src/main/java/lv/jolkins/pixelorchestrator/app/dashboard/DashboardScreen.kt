@@ -88,7 +88,6 @@ import androidx.compose.ui.tooling.preview.Preview
 import kotlin.math.roundToInt
 import lv.jolkins.pixelorchestrator.app.cpufrequency.CpuFrequencyCluster
 import lv.jolkins.pixelorchestrator.app.cpufrequency.CpuFrequencySettingsSnapshot
-import lv.jolkins.pixelorchestrator.app.phoneautomation.PhoneAutomationDispatchInterval
 
 private enum class Confirmation {
   BOOTSTRAP,
@@ -198,54 +197,6 @@ internal fun DashboardScreen(
         }
       }
 
-      item(key = "automation") {
-        DashboardSection(
-          title = "Speedtest and CellMapper",
-          description = "Foreground automation, dispatch timing, and return behavior."
-        ) {
-          if (state.phoneUiPolicy.protectedHandoff) {
-            NoticeRow(
-              icon = Icons.Rounded.Lock,
-              title = "Protected handoff in progress",
-              detail = "Timing and companion controls stay locked until Speedtest safely returns."
-            )
-          }
-          ToggleRow(
-            title = "Speedtest automation",
-            detail = state.phoneAutomation.runtimeSummary(),
-            checked = state.phoneAutomation.enabled,
-            enabled = state.phoneUiPolicy.phoneAutomationToggleEnabled,
-            onCheckedChange = { onAction(DashboardAction.SetPhoneAutomation(it)) }
-          )
-          ToggleRow(
-            title = "Maintain CellMapper",
-            detail = "Keep recording alongside Speedtest.",
-            checked = state.phoneAutomation.maintainCellMapper,
-            enabled = state.phoneUiPolicy.cellMapperToggleEnabled,
-            onCheckedChange = { onAction(DashboardAction.SetMaintainCellMapper(it)) }
-          )
-          AnimatedSectionVisibility(
-            visible = state.phoneAutomation.enabled,
-            motionEnabled = motionEnabled
-          ) {
-            ToggleRow(
-              title = "Return to orchestrator",
-              detail = "Come back here after foreground work.",
-              checked = state.phoneAutomation.returnToOrchestratorAfterForegroundWork,
-              enabled = state.phoneUiPolicy.returnToOrchestratorToggleEnabled,
-              onCheckedChange = { onAction(DashboardAction.SetReturnToOrchestrator(it)) }
-            )
-          }
-          IntervalSlider(
-            selected = state.phoneAutomation.dispatchInterval,
-            enabled = state.phoneUiPolicy.dispatchIntervalEnabled,
-            onSelected = { onAction(DashboardAction.SetDispatchInterval(it)) }
-          )
-          DetailLine("Setup", state.phoneAutomation.setupSummary())
-          DetailLine("Live status", state.phoneAutomation.runtimeSummary())
-        }
-      }
-
       item(key = "ticket") {
         DashboardSection(
           title = "Ticket service readiness",
@@ -269,7 +220,7 @@ internal fun DashboardScreen(
             title = "Touch brightness mode",
             detail = state.phoneAutomation.touchBrightnessRuntimeSummary(),
             checked = state.phoneAutomation.touchBrightnessEnabled,
-            enabled = state.phoneUiPolicy.touchBrightnessToggleEnabled,
+            enabled = true,
             onCheckedChange = { onAction(DashboardAction.SetTouchBrightness(it)) }
           )
           ExpandableDetailRow(
@@ -383,9 +334,6 @@ internal fun DashboardScreen(
           SettingsButton("Accessibility settings") {
             onAction(DashboardAction.OpenAccessibilitySettings)
           }
-          SettingsButton("Notification access settings") {
-            onAction(DashboardAction.OpenNotificationAccessSettings)
-          }
         }
       }
 
@@ -405,12 +353,6 @@ internal fun DashboardScreen(
             actionKey = "health",
             operation = state.operation,
             onClick = { onAction(DashboardAction.RunHealthCheck) }
-          )
-          OperationButton(
-            title = "Sync DDNS now",
-            actionKey = "sync_ddns",
-            operation = state.operation,
-            onClick = { onAction(DashboardAction.SyncDdns) }
           )
           OperationFeedback(
             operation = state.operation,
@@ -701,46 +643,6 @@ private fun ToggleRow(
       enabled = enabled,
       onCheckedChange = onCheckedChange,
       modifier = Modifier.semantics { contentDescription = title }
-    )
-  }
-}
-
-@Composable
-private fun IntervalSlider(
-  selected: PhoneAutomationDispatchInterval,
-  enabled: Boolean,
-  onSelected: (PhoneAutomationDispatchInterval) -> Unit
-) {
-  val externalValue = selected.sliderIndex.toFloat()
-  var draft by remember { mutableFloatStateOf(externalValue) }
-  var dragging by remember { mutableStateOf(false) }
-  LaunchedEffect(externalValue, dragging) {
-    if (!dragging) draft = externalValue
-  }
-  Column {
-    Row(Modifier.fillMaxWidth()) {
-      Text("Dispatch timing", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-      Text(
-        PhoneAutomationDispatchInterval.fromSliderIndex(draft.roundToInt()).sliderLabel,
-        style = MaterialTheme.typography.labelLarge,
-        color = MaterialTheme.colorScheme.primary
-      )
-    }
-    Slider(
-      value = draft,
-      onValueChange = {
-        dragging = true
-        draft = it
-      },
-      onValueChangeFinished = {
-        val value = PhoneAutomationDispatchInterval.fromSliderIndex(draft.roundToInt())
-        dragging = false
-        onSelected(value)
-      },
-      valueRange = 0f..PhoneAutomationDispatchInterval.entries.lastIndex.toFloat(),
-      steps = (PhoneAutomationDispatchInterval.entries.size - 2).coerceAtLeast(0),
-      enabled = enabled,
-      modifier = Modifier.semantics { contentDescription = "Speedtest dispatch timing" }
     )
   }
 }

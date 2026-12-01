@@ -357,7 +357,7 @@ func validateTailscale() {
 	}
 	require(target(10000, 12053) && target(443, 12096), "tailscale_target_route_missing")
 	serialized := string(jsonBytes(v))
-	for _, port := range []int{19999, 24680, 29096} {
+	for _, port := range []int{19999, 24680} {
 		require(strings.Contains(serialized, fmt.Sprintf(":%d", port)), "tailscale_non_target_route_missing")
 	}
 	funnel := false

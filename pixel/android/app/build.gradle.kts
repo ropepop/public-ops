@@ -34,7 +34,7 @@ val orchestratorBuildTime = providers.environmentVariable("ORCHESTRATOR_BUILD_TI
   .get()
 
 val runtimeKeystore = providers.environmentVariable("OPS_ANDROID_KEYSTORE_FILE").orNull
-val expectedSigner = "a52b49620dbfe650b8bd23dfed9d402874670058c21169f24cd9a700945dcee9"
+val expectedSigner = "0000000000000000000000000000000000000000000000000000000000000000"
 
 android {
   namespace = "lv.jolkins.pixelorchestrator"

@@ -29,8 +29,6 @@ def fixture(root, scenario):
     control.mkdir()
     write(control / 'effects', '')
     write(control / 'ready', '1' if scenario.startswith('healthy') else '0')
-    write(control / 'debug', '1')
-    write(control / 'secure', '1')
     for name in ['start', 'stop', 'health', 'lifecycle-lock']:
         filename = f'pixel-ticket-{name}.sh'
         write(bin_dir / filename, (SOURCE / filename).read_bytes(), 0o755)
@@ -38,116 +36,39 @@ def fixture(root, scenario):
     conf = stack / 'conf/apps/ticket-screen.env'
     runtime = stack / 'apps/ticket-screen/env/ticket-screen.env'
     config = 'TICKET_SCREEN_PORT=9388\nTICKET_SCREEN_START_TIMEOUT_SECONDS=1\nTICKET_SCREEN_STOP_SERVICE_WAIT_ATTEMPTS=2\n'
-    if scenario == 'healthy-open': config += 'TICKET_SCREEN_OPEN_ORCHESTRATOR_ON_START=yes\n'
     write(conf, config)
-    if scenario != 'start-missing-config': write(runtime, config if scenario != 'healthy-changed' else config + '# previous\n', 0o600)
-    state = stack / 'apps/ticket-screen/state/ro-debuggable-before-ticket'
-    saved = '0\nnull\n'
-    if scenario in {'stop-legacy', 'stop-migrate-failure'}: saved = '0\n'
-    if scenario == 'stop-saved-one': saved = '1\n1\n'
-    if scenario == 'stop-invalid-debug': saved = 'bad\n0\n'
-    if scenario == 'stop-invalid-secure': saved = '0\nbad\n'
-    if scenario == 'stop-empty': saved = ''
-    if not scenario.startswith('stop-missing'): write(state, saved, 0o600)
-    if scenario == 'stop-missing-inactive': write(control / 'secure', '0')
-    if scenario == 'stop-missing-null': write(control / 'secure', 'null')
-    if scenario == 'stop-missing-invalid': write(control / 'debug', 'bad')
+    write(runtime, config, 0o600)
     write(adapters / 'sleep', '#!/bin/sh\nexit 0\n', 0o755)
     write(adapters / 'chcon', '#!/bin/sh\nexit 0\n', 0o755)
     write(adapters / 'am', '''#!/bin/sh
 printf 'am %s\n' "$*" >> "$CONTROL/effects"
-case "$*" in
-  *ticket_start_server*) [ "$SCENARIO" != start-am-failure ] || exit 9; [ "$SCENARIO" = start-timeout ] || printf 1 > "$CONTROL/ready";;
-  *force-stop*) printf 0 > "$CONTROL/listener";;
-esac
+case "$*" in *ticket_start_server*) printf 1 > "$CONTROL/ready";; esac
 [ "$SCENARIO" != signal ] || { printf ready > "$CONTROL/blocked"; exec /bin/sleep 30; }
 ''', 0o755)
-    write(adapters / 'getprop', '#!/bin/sh\nprintf "getprop %s\\n" "$*" >> "$CONTROL/effects"\ncat "$CONTROL/debug"\n', 0o755)
-    write(adapters / 'resetprop', '''#!/bin/sh
-printf 'resetprop %s\n' "$*" >> "$CONTROL/effects"
-[ "$SCENARIO" != stop-debug-failure ] || exit 9
-printf %s "$2" > "$CONTROL/debug"
-''', 0o755)
-    write(adapters / 'settings', '''#!/bin/sh
-printf 'settings %s\n' "$*" >> "$CONTROL/effects"
-case "$1" in
- get) cat "$CONTROL/secure";;
- put|delete)
-   [ "$SCENARIO" != stop-secure-failure ] || exit 9
-   if [ "$1" = delete ]; then printf null; else printf %s "$4"; fi > "$CONTROL/secure";;
-esac
-''', 0o755)
-    write(control / 'listener', '1' if scenario in {'stop-listener', 'stop-deep'} else '0')
-    write(adapters / 'ss', '#!/bin/sh\n[ "$(cat "$CONTROL/listener")" != 1 ] || printf "LISTEN 0 8 127.0.0.1:9388 0.0.0.0:*\\n"\n', 0o755)
-    write(adapters / 'dumpsys', '''#!/bin/sh
-[ "$SCENARIO" != stop-service-failure ] || exit 9
-[ "$SCENARIO" != stop-service ] || printf 'TicketStreamService\n'
-''', 0o755)
-    write(adapters / 'mv', '#!/bin/sh\n[ "$SCENARIO" != stop-migrate-failure ] || exit 9\nexec /bin/mv "$@"\n', 0o755)
-    write(adapters / 'rm', '#!/bin/sh\ncase "$SCENARIO:$*" in stop-delete-failure:*ro-debuggable-before-ticket) exit 9;; esac\nexec /bin/rm "$@"\n', 0o755)
+    for tool in ['ss', 'dumpsys']:
+        write(adapters / tool, '#!/bin/sh\nexit 0\n', 0o755)
     write(control / 'health-adapter', '''#!/bin/sh
 printf 'health %s\n' "$*" >> "$CONTROL/effects"
 [ "$(cat "$CONTROL/ready")" = 1 ]
 ''', 0o755)
-    write(adapters / 'curl', '''#!/bin/sh
-printf 'curl %s\n' "$*" >> "$CONTROL/effects"
-case "$SCENARIO" in health-http-fail) printf 503;; health-curl-lost) printf 200; exit 28;; *) printf 200;; esac
-''', 0o755)
     env = dict(os.environ, PIXEL_STACK_ROOT=str(stack), CONTROL=str(control), SCENARIO=scenario,
                PATH=str(adapters) + ':' + os.environ['PATH'], PIXEL_TICKET_HEALTH_BIN=str(control / 'health-adapter'))
-    if scenario.startswith('health-port-'):
-        write(conf, 'TICKET_SCREEN_PORT=' + scenario.removeprefix('health-port-') + '\n')
-        write(runtime, '')
     return stack, control, env
 
-def receipt(stack, control, result):
-    durable = {}
-    for file in sorted((stack / 'apps').rglob('*')):
-        if file.is_file():
-            durable[str(file.relative_to(stack))] = (file.read_bytes(), file.stat().st_mode & 0o777)
-    return (result.returncode, result.stdout, result.stderr, (control / 'effects').read_bytes(),
-            (control / 'debug').read_bytes(), (control / 'secure').read_bytes(), durable)
+def start_stop(root):
+    stack, control, env = fixture(root, 'healthy')
+    start = ['sh', str(stack / 'bin/pixel-ticket-start.sh')]
+    subprocess.run(start, env=env, check=True, capture_output=True, timeout=10)
+    assert 'ticket_start_server' not in (control / 'effects').read_text()
+    write(control / 'ready', '0')
+    for _ in range(2):
+        subprocess.run(start, env=env, check=True, capture_output=True, timeout=10)
+    assert (control / 'effects').read_text().count('ticket_start_server') == 1
+    subprocess.run(['sh', str(stack / 'bin/pixel-ticket-stop.sh')], env=env, check=True, capture_output=True, timeout=10)
+    effects = (control / 'effects').read_text()
+    assert 'ticket_stop_server' in effects and 'force-stop' not in effects
+    assert not (stack / 'apps/ticket-screen/run/ticket-screen-start-stop.lock').exists()
 
-def run(root, scenario, action, flags=()):
-    stack, control, env = fixture(root, scenario)
-    saved=stack/'apps/ticket-screen/state/ro-debuggable-before-ticket'
-    original=(saved.read_bytes(),saved.stat().st_mode&0o777) if saved.exists() else None
-    result = subprocess.run(['sh', str(stack / f'bin/pixel-ticket-{action}.sh'), *flags], env=env, capture_output=True, timeout=20)
-    effects=(control/'effects').read_text()
-    saved=stack/'apps/ticket-screen/state/ro-debuggable-before-ticket'
-    unsupported='bad' in flags or action=='stop' and '--force' in flags
-    if unsupported:
-        assert result.returncode==2 and not effects,(scenario,flags,result)
-    elif action=='start':
-        expected=9 if scenario=='start-am-failure' else 1 if scenario=='start-timeout' else 0
-        assert result.returncode==expected,(scenario,flags,result)
-        admission=scenario not in {'healthy','healthy-open'} or bool(flags)
-        assert ('ticket_start_server' in effects)==admission,(scenario,flags,effects)
-        assert ('am start -n' in effects)==(scenario=='healthy-open'),(scenario,effects)
-        assert (control/'debug').read_text()=='1' and (control/'secure').read_text()=='1'
-        if scenario=='start-missing-config':assert (stack/'apps/ticket-screen/env/ticket-screen.env').read_bytes()==(stack/'conf/apps/ticket-screen.env').read_bytes()
-    elif action=='health':
-        expected=int(scenario in {'health-http-fail','health-port-0','health-port-65536','health-port-bad'})
-        assert result.returncode==expected,(scenario,result)
-        assert saved.read_text()=='0\nnull\n' and (control/'debug').read_text()=='1' and (control/'secure').read_text()=='1'
-    else:
-        failed=scenario in {'stop-invalid-debug','stop-invalid-secure','stop-empty','stop-missing-invalid','stop-secure-failure','stop-debug-failure','stop-delete-failure','stop-migrate-failure','stop-listener','stop-service','stop-service-failure'}
-        assert result.returncode==int(failed),(scenario,result)
-        assert 'ticket_stop_server' in effects and ('force-stop' in effects)==(scenario=='stop-deep'),(scenario,effects)
-        if not failed:
-            assert not saved.exists(),(scenario,saved.read_bytes() if saved.exists() else None)
-            expected=('1','1') if scenario=='stop-saved-one' else ('1','0') if scenario=='stop-missing-inactive' else ('1','null') if scenario=='stop-missing-null' else ('0','0') if scenario in {'stop-legacy','stop-missing'} else ('0','null')
-            assert ((control/'debug').read_text(),(control/'secure').read_text())==expected,(scenario,effects)
-        elif not scenario.startswith('stop-missing'):
-            assert saved.exists(),(scenario,effects)
-        if scenario in {'stop-listener','stop-service','stop-service-failure','stop-invalid-debug','stop-invalid-secure','stop-empty','stop-migrate-failure'}:
-            assert (control/'debug').read_text()=='1' and (control/'secure').read_text()=='1',(scenario,effects)
-    if action in {'start','health'} or result.returncode!=0:
-        retained=(saved.read_bytes(),saved.stat().st_mode&0o777) if saved.exists() else None
-        assert retained==original,(scenario,retained,original)
-    assert not list(saved.parent.glob(saved.name+'.tmp.*')),scenario
-    assert not (stack/'apps/ticket-screen/run/ticket-screen-start-stop.lock').exists(),scenario
-    return receipt(stack, control, result)
 
 def timeout_adapter(control):
     adapter = control / 'bounded-owner-read'
@@ -166,38 +87,30 @@ def lock_case(root, case):
                TICKET_LOCK_TIMEOUT_BIN=str(timeout_adapter(control)))
     lock = stack / 'apps/ticket-screen/run/ticket-screen-start-stop.lock'
     lock.mkdir(parents=True)
-    owner = subprocess.Popen(['/bin/sleep', '30'])
-    writer = None
-    try:
-        pid = owner.pid if case not in {'dead', 'malformed', 'cr'} else 99999999
-        raw = 'bad' if case == 'malformed' else str(pid) + ('\r' if case == 'cr' else '')
-        write(lock / 'owner.pid', raw + '\n')
-        cmdline = control / f'proc/{pid}/cmdline'
-        if case not in {'missing', 'dead', 'malformed', 'cr'}:
-            content = b'pixel-ticket-start.sh\0' if case == 'live-old' else (
-                b'/data/local/pixel-stack/bin/pixel-runtime-cleanup\0pixel-ticket-start.sh\0' if case == 'live-native' else b'unrelated\0')
-            write(cmdline, content)
-        if case == 'blocked':
-            cmdline.unlink(); os.mkfifo(cmdline)
-            writer = subprocess.Popen(['sh', '-c', 'exec 3> "$1"; exec /bin/sleep 30', 'writer', str(cmdline)])
-        if case == 'timeout':
-            write(Path(env['TICKET_LOCK_TIMEOUT_BIN']), '#!/bin/sh\nexit 124\n', 0o755)
-        if case == 'contested': write(lock / 'unrelated', 'must preserve')
-        started = time.monotonic()
-        result = subprocess.run(['sh', str(stack / 'bin/pixel-ticket-start.sh'), '--force'], env=env, capture_output=True, timeout=15)
-        assert time.monotonic() - started < 9, case
-        rejected = case in {'live-old', 'live-native', 'missing', 'blocked', 'timeout', 'contested'}
-        assert result.returncode == int(rejected), (case, result)
-        if rejected:
-            if case == 'contested':
-                assert not (lock / 'owner.pid').exists() and (lock / 'unrelated').read_text() == 'must preserve'
-            else: assert (lock / 'owner.pid').read_text() == raw + '\n'
-            assert not any(line.startswith('am ') for line in (control / 'effects').read_text().splitlines())
-        else: assert not lock.exists()
-        return repr(receipt(stack, control, result)).replace(str(root), '<OWNED>').replace(str(pid), '<PID>')
-    finally:
-        owner.terminate(); owner.wait()
-        if writer: writer.terminate(); writer.wait()
+    pid = 99999999 if case == 'dead' else os.getpid()
+    write(lock / 'owner.pid', str(pid) + '\n')
+    cmdline = control / f'proc/{pid}/cmdline'
+    if case == 'blocked':
+        cmdline.parent.mkdir(parents=True)
+        os.mkfifo(cmdline)
+    elif case != 'missing':
+        command = b'/data/local/pixel-stack/bin/pixel-runtime-cleanup\0pixel-ticket-start.sh\0'
+        write(cmdline, command if case == 'live' else b'unrelated\0')
+    if case == 'contested':
+        write(lock / 'unrelated', 'must preserve')
+    result = subprocess.run(['sh', str(stack / 'bin/pixel-ticket-start.sh'), '--force'],
+                            env=env, capture_output=True, timeout=9)
+    rejected = case in {'live', 'missing', 'blocked', 'contested'}
+    assert result.returncode == int(rejected), (case, result)
+    if rejected:
+        if case == 'contested':
+            assert not (lock / 'owner.pid').exists() and (lock / 'unrelated').read_text() == 'must preserve'
+        else:
+            assert (lock / 'owner.pid').read_text() == str(pid) + '\n'
+        assert 'am ' not in (control / 'effects').read_text()
+    else:
+        assert not lock.exists()
+
 
 def signal_case(root, sig):
     stack, control, env = fixture(root, 'signal')
@@ -220,7 +133,6 @@ def signal_case(root, sig):
             env['SCENARIO'] = 'healthy'
             result = subprocess.run(command, env=env, capture_output=True, timeout=5)
             assert result.returncode == 0 and not lock.exists(), result
-        return (control / 'effects').read_bytes()
     finally:
         if proc.poll() is None: os.killpg(proc.pid, signal.SIGKILL); proc.wait()
 
@@ -251,46 +163,26 @@ def wire_case(root, status, transport):
         worker.join(6)
         assert not worker.is_alive() and result.returncode == int(status != 200), (transport, status, result)
         assert request and request[0].startswith(b'GET /api/v1/health HTTP/1.1\r\n')
-        return result.returncode, result.stdout, result.stderr
     finally: listener.close(); worker.join(6)
 
-CASES = [(s, 'start', flags) for s, flags in [
-    ('healthy', ()), ('healthy-open', ()), ('healthy-changed', ()),
-    ('healthy', ('--force',)), ('healthy', ('--deep',)), ('healthy', ('--full',)),
-    ('start-missing-config', ()), ('start-timeout', ()), ('start-am-failure', ()),
-    ('healthy', ('bad',)),
-]] + [(s, 'stop', ('--deep',) if s == 'stop-deep' else ()) for s in [
-    'stop', 'stop-legacy', 'stop-saved-one', 'stop-invalid-debug', 'stop-invalid-secure', 'stop-empty',
-    'stop-missing', 'stop-missing-inactive', 'stop-missing-null', 'stop-missing-invalid',
-    'stop-secure-failure', 'stop-debug-failure', 'stop-delete-failure', 'stop-migrate-failure',
-    'stop-listener', 'stop-deep', 'stop-service', 'stop-service-failure',
-]] + [(s, 'health', ()) for s in [
-    'health', 'health-http-fail', 'health-curl-lost', 'health-port-0', 'health-port-65536', 'health-port-bad',
-]] + [('health', 'health', ('--deep',)), ('health', 'health', ('bad',)), ('stop', 'stop', ('--force',))]
-
 def main():
-    assert NATIVE.is_file(), f'build existing pixel-runtime-cleanup binary first: {NATIVE}'
+    args = set(sys.argv[1:])
     with tempfile.TemporaryDirectory(prefix='pixel-lifecycle-proof-') as temporary:
-        base = Path(temporary)
-        for index, (scenario, action, flags) in enumerate([] if '--locks-only' in sys.argv else CASES):
-            current=base/f'{index}-current';current.mkdir()
-            run(current,scenario,action,flags)
-            print(f'PASS {action} {scenario} {list(flags)}', flush=True)
-        if '--policy-only' not in sys.argv:
-            for case in ['dead', 'malformed', 'cr', 'live-old', 'live-native', 'missing', 'blocked', 'timeout', 'unrelated', 'contested']:
-                current=base/('lock-'+case);current.mkdir()
-                lock_case(current,case)
-                print(f'PASS actual owned lock {case}', flush=True)
-            for sig in [signal.SIGHUP, signal.SIGINT, signal.SIGTERM, signal.SIGKILL]:
-                current=base/f'signal-{sig}';current.mkdir()
-                signal_case(current,sig)
-                print(f'PASS process-group signal/recovery {sig}', flush=True)
-        if '--locks-only' not in sys.argv:
+        root = Path(temporary)
+        def scenario(name):
+            directory = root / name
+            directory.mkdir()
+            return directory
+        if '--locks-only' not in args:
+            start_stop(scenario('policy'))
             for transport in ['curl', 'nc']:
                 for status in [200, 503]:
-                    current=base/f'wire-{transport}-{status}';current.mkdir()
-                    wire_case(current,status,transport)
-                    print(f'PASS actual loopback {transport} HTTP{status}', flush=True)
-    print('PASS current CLI/effect/state/lock/signal/wire contracts; no phone contacted',flush=True)
+                    wire_case(scenario(f'{transport}-{status}'), status, transport)
+        if '--policy-only' not in args:
+            for case in ['dead', 'live', 'missing', 'blocked', 'unrelated', 'contested']:
+                lock_case(scenario(case), case)
+            for sig in [signal.SIGHUP, signal.SIGINT, signal.SIGTERM, signal.SIGKILL]:
+                signal_case(scenario(str(sig)), sig)
+    print('PASS Ticket lifecycle admission, locks, signal recovery and loopback HTTP')
 
 if __name__ == '__main__': main()

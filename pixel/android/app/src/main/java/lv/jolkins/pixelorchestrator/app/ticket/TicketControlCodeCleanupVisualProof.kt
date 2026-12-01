@@ -10,12 +10,31 @@ internal class TicketControlCodeCleanupVisualProof(
   var consecutiveRawTicketSamples: Int = 0
     private set
 
-  fun observe(result: String): Boolean {
-    consecutiveRawTicketSamples = if (result == TicketControlCodeVisualClassifier.RAW_TICKET) {
-      consecutiveRawTicketSamples + 1
-    } else {
-      0
+  private var previous: TicketControlCodeVisualProbe? = null
+  private var lastProbeId = 0L
+  private var firstCaptureUs = 0L
+
+  fun observe(probe: TicketControlCodeVisualProbe?, nowMillis: Long): Boolean {
+    val before = previous
+    previous = null
+    if (probe == null || probe.probeId <= lastProbeId || probe.captureStartUs <= 0L ||
+      probe.captureGeneration <= 0L || nowMillis - probe.captureStartUs / 1_000L !in 0 until 3_000L) {
+      consecutiveRawTicketSamples = 0
+      return false
     }
+    lastProbeId = probe.probeId
+    if (probe.result != TicketControlCodeVisualClassifier.RAW_TICKET) {
+      consecutiveRawTicketSamples = 0
+      return false
+    }
+    if (before != null && before.captureGeneration == probe.captureGeneration &&
+      before.captureStartUs < probe.captureStartUs && nowMillis - firstCaptureUs / 1_000L in 0 until 3_000L) {
+      consecutiveRawTicketSamples += 1
+    } else {
+      consecutiveRawTicketSamples = 1
+      firstCaptureUs = probe.captureStartUs
+    }
+    previous = probe
     return consecutiveRawTicketSamples >= requiredRawTicketSamples
   }
 }

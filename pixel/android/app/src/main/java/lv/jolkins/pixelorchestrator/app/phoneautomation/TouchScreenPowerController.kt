@@ -7,7 +7,7 @@ import android.util.Log
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import lv.jolkins.pixelorchestrator.rootexec.RootExecutor
+import lv.jolkins.pixelorchestrator.deviceexec.DeviceExecutor
 
 internal interface TouchScreenPowerController {
   val wakeHoldActive: Boolean
@@ -28,7 +28,7 @@ internal fun touchScreenWakeHoldNeedsRefresh(
 
 internal class AndroidTouchScreenPowerController(
   context: Context,
-  private val rootExecutor: RootExecutor,
+  private val deviceExecutor: DeviceExecutor,
   private val uptimeClock: () -> Long = SystemClock::uptimeMillis
 ) : TouchScreenPowerController {
   private val appContext = context.applicationContext
@@ -56,7 +56,7 @@ internal class AndroidTouchScreenPowerController(
 
   private suspend fun requestWakeKey(reason: String): PhoneAutomationActionResult {
     val result = withContext(Dispatchers.IO) {
-      rootExecutor.run("input keyevent KEYCODE_WAKEUP", timeout = 3.seconds)
+      deviceExecutor.run("input keyevent KEYCODE_WAKEUP", timeout = 3.seconds)
     }
     return if (result.ok) {
       PhoneAutomationActionResult(true, "Screen wake requested")

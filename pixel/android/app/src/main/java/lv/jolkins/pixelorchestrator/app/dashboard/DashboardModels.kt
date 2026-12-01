@@ -5,9 +5,7 @@ import lv.jolkins.pixelorchestrator.app.cpufrequency.CpuFrequencyCluster
 import lv.jolkins.pixelorchestrator.app.cpufrequency.CpuFrequencyLiveSnapshot
 import lv.jolkins.pixelorchestrator.app.cpufrequency.CpuFrequencySettingsSnapshot
 import lv.jolkins.pixelorchestrator.app.phoneautomation.PhoneAutomationBackgroundReliability
-import lv.jolkins.pixelorchestrator.app.phoneautomation.PhoneAutomationDispatchInterval
 import lv.jolkins.pixelorchestrator.app.phoneautomation.PhoneAutomationSettingsSnapshot
-import lv.jolkins.pixelorchestrator.app.phoneautomation.phoneAutomationUiPolicy
 import lv.jolkins.pixelorchestrator.app.ticket.TicketServiceSettingsSnapshot
 import lv.jolkins.pixelorchestrator.coreconfig.HealthSnapshot
 
@@ -69,9 +67,6 @@ internal data class DashboardUiState(
   val recentActivity: List<DashboardActivityItem> = emptyList(),
   val telemetryActivity: List<DashboardActivityItem> = emptyList()
 ) {
-  val phoneUiPolicy
-    get() = phoneAutomationUiPolicy(phoneAutomation)
-
   val visibleActivity: List<DashboardActivityItem>
     get() = (recentActivity + telemetryActivity)
       .sortedByDescending(DashboardActivityItem::recordedAtMillis)
@@ -80,10 +75,6 @@ internal data class DashboardUiState(
 }
 
 internal sealed interface DashboardAction {
-  data class SetPhoneAutomation(val enabled: Boolean) : DashboardAction
-  data class SetMaintainCellMapper(val enabled: Boolean) : DashboardAction
-  data class SetReturnToOrchestrator(val enabled: Boolean) : DashboardAction
-  data class SetDispatchInterval(val interval: PhoneAutomationDispatchInterval) : DashboardAction
   data class SetTicketService(val enabled: Boolean) : DashboardAction
   data class SetTouchBrightness(val enabled: Boolean) : DashboardAction
   data class SetCpuFrequency(val enabled: Boolean) : DashboardAction
@@ -91,21 +82,18 @@ internal sealed interface DashboardAction {
   data class SetGpuCap(val frequencyKHz: Long) : DashboardAction
   data object RestoreStockFrequencies : DashboardAction
   data object OpenAccessibilitySettings : DashboardAction
-  data object OpenNotificationAccessSettings : DashboardAction
   data object OpenBatterySettings : DashboardAction
   data object OpenExactAlarmSettings : DashboardAction
   data object Bootstrap : DashboardAction
   data object StartAll : DashboardAction
   data object StopAll : DashboardAction
   data object RunHealthCheck : DashboardAction
-  data object SyncDdns : DashboardAction
   data object RunCleanup : DashboardAction
   data object ExportSupportBundle : DashboardAction
 }
 
 internal sealed interface DashboardEffect {
   data object OpenAccessibilitySettings : DashboardEffect
-  data object OpenNotificationAccessSettings : DashboardEffect
   data object OpenBatterySettings : DashboardEffect
   data object OpenExactAlarmSettings : DashboardEffect
   data class ShareSupportBundle(val uri: Uri) : DashboardEffect
@@ -174,24 +162,17 @@ private data class DashboardModuleDefinition(
 )
 
 private val MODULE_DEFINITIONS = listOf(
-  DashboardModuleDefinition("root", "Root access") { it.rootGranted },
-  DashboardModuleDefinition("dns", "DNS") { it.dnsHealthy },
-  DashboardModuleDefinition("remote", "Public remote") { it.remoteHealthy },
+  DashboardModuleDefinition("device", "Device access") { it.deviceAccessGranted },
   DashboardModuleDefinition("ssh", "SSH") { it.sshHealthy },
   DashboardModuleDefinition("vpn", "VPN") { it.vpnHealthy },
   DashboardModuleDefinition("management", "Management") { it.managementHealthy },
   DashboardModuleDefinition("management_auth", "Management sign-in") { it.managementAuthHealthy },
-  DashboardModuleDefinition("train_bot", "Train bot") { it.trainBotHealthy },
-  DashboardModuleDefinition("satiksme_bot", "Satiksme bot") { it.satiksmeBotHealthy },
-  DashboardModuleDefinition("site_notifier", "Site notifier") { it.siteNotifierHealthy },
-  DashboardModuleDefinition("subscription_bot", "Subscription bot") { it.subscriptionBotHealthy },
   DashboardModuleDefinition("cpu_frequency", "CPU and GPU limits") {
     it.moduleHealth["cpu_frequency"]?.healthy ?: false
   },
   DashboardModuleDefinition("ticket_screen", "Ticket service") {
     it.moduleHealth["ticket_screen"]?.healthy ?: false
   },
-  DashboardModuleDefinition("ddns", "DDNS") { it.ddnsHealthy },
   DashboardModuleDefinition("runtime_cleanup", "Runtime cleanup") {
     it.moduleHealth["runtime_cleanup"]?.healthy ?: false
   },

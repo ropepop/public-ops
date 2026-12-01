@@ -8,6 +8,8 @@ export const tables={
   ticketremote_train_checkin:table({"name":"ticketremote_train_checkin"},T.TicketremoteTrainCheckin),
   ticketremote_train_checkin_account:table({"name":"ticketremote_train_checkin_account"},T.TicketremoteTrainCheckinAccount),
   ticketremote_command_receipt:table({"name":"ticketremote_command_receipt","indexes":[{"accessor":"ticketExpiresAt","algorithm":"btree","columns":["ticketId","expiresAt"]}]},T.TicketremoteCommandReceipt),
+  ticketremote_activation_refresh_receipt:table({name:'ticketremote_activation_refresh_receipt',indexes:[{accessor:'ticketExpiresAt',algorithm:'btree',columns:['ticketId','expiresAt']}]},T.TicketremoteActivationRefreshReceipt),
+  ticketremote_activation_ticket_refresh:table({name:'ticketremote_activation_ticket_refresh'},T.TicketremoteActivationTicketRefresh),
   ticketremote_idle_ticket_refresh:table({"name":"ticketremote_idle_ticket_refresh"},T.TicketremoteIdleTicketRefresh),
   ticketremote_invitation:table({"name":"ticketremote_invitation"},T.TicketremoteInvitation),
   ticketremote_guest_identity:table({"name":"ticketremote_guest_identity"},T.TicketremoteGuestIdentity),
@@ -65,6 +67,7 @@ export const tables={
   ticketremote_push_subscription:table({"name":"ticketremote_push_subscription","indexes":[{"accessor":"ticketEmail","algorithm":"btree","columns":["ticketId","email"]}]},T.TicketremotePushSubscription),
   ticketremote_push_delivery:table({"name":"ticketremote_push_delivery","indexes":[{"accessor":"ticketId","algorithm":"btree","columns":["ticketId"]},{"accessor":"subscriptionId","algorithm":"btree","columns":["subscriptionId"]}]},T.TicketremotePushDelivery),
   ticketremote_phone_control_state:table({"name":"ticketremote_phone_control_state","public":true,"indexes":[{"accessor":"ticketBackend","algorithm":"btree","columns":["ticketId","backendId"]}]},T.TicketremotePhoneControlState),
+  ticketremote_phone_control_picture:table({name:'ticketremote_phone_control_picture'},T.TicketremotePhoneControlPicture),
 };
 export const db=schema(tables,{CASE_CONVERSION_POLICY:CaseConversionPolicy.None});
 // The current2.6 host has no Submodules tag; this flat module never declares one.

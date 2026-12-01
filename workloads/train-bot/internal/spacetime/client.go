@@ -17,7 +17,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/ropepop/ops/workloads/shared-go/telegramweb"
+	"github.com/exampleowner/ops/workloads/shared-go/telegramweb"
 )
 
 const (
@@ -826,20 +826,6 @@ func (s *Syncer) ServiceCountIncidentVoteEvents(ctx context.Context, stableID st
 		return 0, err
 	}
 	return raw.Count, nil
-}
-
-func (s *Syncer) ServiceResetTestRider(ctx context.Context, stableID string) error {
-	_, err := s.CallReducer(ctx, "service_reset_test_rider", []any{strings.TrimSpace(stableID)})
-	return err
-}
-
-func (s *Syncer) ServiceConsumeTestLoginTicket(ctx context.Context, nonceHash string, stableID string, expiresAt time.Time) error {
-	_, err := s.CallReducer(ctx, "service_consume_test_login_ticket", []any{
-		strings.TrimSpace(nonceHash),
-		strings.TrimSpace(stableID),
-		expiresAt.UTC().Format(time.RFC3339),
-	})
-	return err
 }
 
 func (s *Syncer) ServiceDeleteServiceDay(ctx context.Context, serviceDate string) (ServiceDeleteServiceDayResult, error) {

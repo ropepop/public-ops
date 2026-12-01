@@ -1,5 +1,5 @@
 .PHONY: test build spacetime-build spacetime-test activation-report spacetime-sidecar-bindings spacetime-sidecar-bindings-check spacetime-sidecar-build spacetime-sidecar-test web-client-install web-client-build client-hdr-real-gpu-serve clean-local
-.PHONY: statistics-test
+.PHONY: statistics-test database-test
 .PHONY: checkin-test
 .PHONY: invitation-test
 .PHONY: idle-refresh-test
@@ -20,40 +20,26 @@ native-build:
 	mkdir -p ./bin
 	GOOS= GOARCH= $(GO) build -mod=readonly -p=1 -trimpath -buildvcs=false -o ./bin/ticket-remote ./cmd/ticket-remote
 
-native-test: native-build spacetime-sidecar-build
-	$(MAKE) native-test-fixtures
-
-native-test-fixtures:
+native-test: database-test
 	$(GO) test -mod=readonly -p=1 ./...
-	env -u MAKEFLAGS -u MFLAGS -u CARGO_MAKEFLAGS python3 ./tests/auth_http_journeys.py ./bin/ticket-remote
-	env -u MAKEFLAGS -u MFLAGS -u CARGO_MAKEFLAGS python3 ./tests/monitoring_http_journeys.py ./bin/ticket-remote
-	env -u MAKEFLAGS -u MFLAGS -u CARGO_MAKEFLAGS python3 ./tests/activity_http_journeys.py ./bin/ticket-remote
-	env -u MAKEFLAGS -u MFLAGS -u CARGO_MAKEFLAGS python3 ./tests/admin_http_journeys.py ./bin/ticket-remote
+
+native-test-fixtures: native-test
+
+# These flows share one populated database and authenticated HTTP service.
+invitation-test checkin-test statistics-test: database-test
+
+database-test: native-build spacetime-sidecar-build
 	env -u MAKEFLAGS -u MFLAGS -u CARGO_MAKEFLAGS python3 ./tests/database_journey.py ./bin/ticket-remote
 
-invitation-test:
-	python3 ./spacetimedb/tests/test_invitations.py
-	cd ./web-client && node --test ./invitation.browser.test.mjs
-	$(MAKE) native-build
-	python3 ./tests/auth_http_journeys.py ./bin/ticket-remote
-
 idle-refresh-test:
-	python3 ./spacetimedb/tests/test_idle_refresh.py
-
-checkin-test:
-	python3 ./spacetimedb/tests/test_checkin.py
-	cd ./web-client && node --test ./train-checkin.browser.test.mjs
-
-statistics-test:
-	python3 ./scripts/test-action-statistics.py
-	cd ./web-client && npm run test:statistics-browser
+	env -u MAKEFLAGS -u MFLAGS -u CARGO_MAKEFLAGS python3 ./tests/database_fixture.py idle_refresh
 
 SPACETIME ?= spacetime
 MODULE_BUNDLE := $(CURDIR)/spacetimedb/dist/bundle.js
 MODULE_SOURCES := $(wildcard spacetimedb/src/*.ts) spacetimedb/package.json spacetimedb/package-lock.json spacetimedb/tsconfig.json
 
 test: spacetime-sidecar-bindings-check spacetime-test
-	$(MAKE) -j1 web-client-build native-build spacetime-sidecar-build
+	$(MAKE) web-client-build
 	$(MAKE) -j2 native-test-fixtures web-client-test
 	cd ./spacetime-sidecar && npm test
 
@@ -75,7 +61,7 @@ $(MODULE_BUNDLE): $(MODULE_SOURCES)
 
 spacetime-test:
 	cd ./spacetimedb && npm run check
-	python3 ./spacetimedb/tests/test_monitoring.py
+	env -u MAKEFLAGS -u MFLAGS -u CARGO_MAKEFLAGS python3 ./tests/database_fixture.py monitoring idle_refresh
 
 activation-report:
 	./scripts/report-activation-ledger.sh
@@ -102,4 +88,4 @@ client-hdr-real-gpu-serve:
 	cd ./web-client && npm run test:client-hdr-real-gpu:serve
 
 clean-local:
-	rm -rf ./bin ./spacetimedb/node_modules ./spacetimedb/dist ./web-client/node_modules ./web-client/src/generated ./spacetime-sidecar/dist ./spacetime-sidecar/node_modules
+	rm -rf ./bin ./spacetimedb/node_modules ./spacetimedb/dist ./web-client/node_modules ./spacetime-sidecar/dist ./spacetime-sidecar/node_modules

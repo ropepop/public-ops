@@ -7,10 +7,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/ropepop/ops/workloads/train-bot/internal/schedule"
-	"github.com/ropepop/ops/workloads/train-bot/internal/scrape"
-	"github.com/ropepop/ops/workloads/train-bot/internal/spacetime"
-	"github.com/ropepop/ops/workloads/train-bot/internal/store"
+	"github.com/exampleowner/ops/workloads/train-bot/internal/schedule"
+	"github.com/exampleowner/ops/workloads/train-bot/internal/scrape"
+	"github.com/exampleowner/ops/workloads/train-bot/internal/spacetime"
+	"github.com/exampleowner/ops/workloads/train-bot/internal/store"
 )
 
 const (

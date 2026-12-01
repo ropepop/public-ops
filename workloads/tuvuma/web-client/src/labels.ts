@@ -1,7 +1,7 @@
 import {html} from '@arrow-js/core';
 import type {TranslationKey} from './i18n';
-export const genders=['man','woman','non-binary','self-described'];
-export const orientations=['straight','gay','lesbian','bisexual','pansexual','queer','asexual','questioning','self-described'];
+import {genders,orientations} from '../../shared/profile-labels';
+export {genders,orientations};
 export type Labels={genders?:string[],orientations?:string[],lookingFor?:string[],genderText?:string,orientationText?:string};
 type Translate=(key:TranslationKey)=>string;
 export const labelKey=(value:string)=>(`label_${value}`) as TranslationKey;

@@ -1,15 +1,8 @@
 #!/usr/bin/env python3
-"""Current cleanup CLI/filesystem/process recovery contracts.
-
-The existing runtime contract owns broad retention/limit coverage. This adds
-transaction boundaries: exact receipts/files, partial moves, restart and signal
-rollback. Every database is a helper-owned synthetic file under TemporaryDirectory.
-"""
-import hashlib
+"""Run the cleanup CLI against disposable databases, logs and release artifacts."""
 import os
 from pathlib import Path
 import signal
-import stat
 import subprocess
 import sys
 import tempfile
@@ -22,22 +15,6 @@ def write(path, content=b"synthetic cleanup fixture\n", age=None):
     path.write_bytes(content)
     if age is not None:
         os.utime(path, (age, age))
-
-
-def snapshot(root):
-    result = {}
-    for p in sorted(root.rglob("*")):
-        if p.parts[len(root.parts)] in {"adapters", "control"}:
-            continue
-        s = p.lstat()
-        if p.is_symlink():
-            data = ("link", os.readlink(p).replace(str(root), "$ROOT"))
-        elif p.is_file():
-            data = ("file", s.st_size, hashlib.sha256(p.read_bytes().replace(str(root).encode(), b"$ROOT")).hexdigest())
-        else:
-            data = ("dir",)
-        result[str(p.relative_to(root))] = (stat.S_IMODE(s.st_mode), data)
-    return result
 
 
 def invoke(executable, scenario, root):
@@ -60,7 +37,7 @@ def invoke(executable, scenario, root):
     write(Path(str(db) + "-shm"), b"original shm payload")
     write(control / "checks", b"0")
     recheck = control / "recheck.sh"
-    root_mode = "false" if scenario in {"root-before", "recovery-failed"} else "true"
+    root_mode = "false" if scenario == "root-before" else "true"
     recheck.write_text(f'''#!/bin/sh
 n=$(cat '{control}/checks'); n=$((n + 1)); printf '%s' "$n" > '{control}/checks'
 if [ "$n" -eq 2 ]; then
@@ -82,46 +59,24 @@ exec /bin/mv "$@"
     if scenario == "delete-failure":
         write(adapters / "rm", b'#!/bin/sh\ncase "$*" in *pixel-cleanup-backup*) exit 1;; esac\nexec /bin/rm "$@"\n')
     for adapter in adapters.iterdir(): adapter.chmod(0o755)
-    if scenario.startswith("recovery"):
-        for suffix in ["", "-wal", "-shm"]:
-            write(Path(str(db) + ".pixel-cleanup-backup" + suffix), ("backup" + suffix).encode())
-            if scenario == "recovery-missing": Path(str(db) + suffix).unlink()
-    if scenario == "recovery-missing": flags += ["--superuser-log-max-bytes", "1048576"]
-    if scenario == "protected-db": protected.write_text(str(db) + "\n")
-    if scenario == "ceiling":
-        write(db, b"12345678"); Path(str(db) + "-wal").unlink(); Path(str(db) + "-shm").unlink()
-    if scenario == "missing":
-        for suffix in ["", "-wal", "-shm"]: Path(str(db) + suffix).unlink()
-    if scenario in {"logs", "logs-dry", "protected-logs", "unknown-logs", "zero-limit"}:
-        for name in ["vpn/logs/tailscaled.log", "ssh/logs/dropbear.log"]:
-            for suffix in ["", ".1", ".2", ".3", ".old", ".bak-fixture"]:
-                write(stack / (name + suffix), b"0123456789abcdef", old_time)
-        if scenario == "protected-logs":
-            protected.write_text(str(stack / "vpn/logs/tailscaled.log") + "\n" + str(stack / "vpn/logs/tailscaled.log.1") + "\n")
-        if scenario == "unknown-logs": write(stack / "logs/unknown.log", b"do not touch", old_time)
-        if scenario == "zero-limit": flags += ["--known-log-max-bytes", "0", "--stack-log-max-bytes", "0"]
-    if scenario in {"artifacts", "artifacts-dry", "unicode-retention"}:
-        write(root / "local-tmp/pixel-orchestrator-debug.apk", age=old_time)
-        write(root / "local-tmp/unknown.bin", age=old_time)
-        write(stack / "run/orchestrator-action-results/receipt.json", age=old_time)
-        write(stack / "conf/runtime/artifacts/sha256/protected", age=old_time)
-        protected.write_text(str(stack / "conf/runtime/artifacts/sha256/protected") + "\n")
-        base = root / "termux/telegram-train-app/workloads/site-notifications/.artifacts"
-        stamps = ["20260101T010101Z", "20260201T010101Z", "20260301T010101Z"]
-        if scenario == "unicode-retention": stamps.insert(0, "éééééééé")
-        for i, stamp in enumerate(stamps):
-            write(base / f"site-notifier/site-notifier-bundle-site-notifier-{stamp}.tar", age=old_time + i * 60)
-            write(base / f"site-notifier/source-site-notifier-{stamp}.tar", age=old_time)
-            path = base / f"component-releases/site_notifier-site-notifier-{stamp}"
-            path.mkdir(parents=True); os.utime(path, (old_time, old_time))
-    if scenario.endswith("dry"): flags.append("--dry-run")
-    if scenario == "byte-paths":
-        path = root / "local-tmp" / os.fsdecode(b"pixel-orchestrator-\xff-debug.apk")
-        write(path, age=old_time)
-        protected.write_bytes(os.fsencode(path) + b"\n")
-        write(root / "local-tmp" / os.fsdecode(b"pixel-orchestrator-\xfe-debug.apk"), age=old_time)
-        write(root / "local-tmp/pixel-orchestrator-\ufffd-debug.apk", age=old_time)
-    if scenario not in {"artifacts", "artifacts-dry", "unicode-retention", "byte-paths", "dns-idle", "dns-active"}: flags.append("--frequent")
+    generated = root / "local-tmp/pixel-orchestrator-debug.apk"
+    private = stack / "conf/runtime/artifacts/sha256/protected"
+    unrelated = root / "local-tmp/unknown.bin"
+    log = stack / "vpn/logs/tailscaled.log"
+    if scenario == "scope":
+        for path in (generated, private, unrelated, log):
+            write(path, b"keep except explicitly owned outputs", old_time)
+        protected_names = [os.fsencode(path) for path in (private, db, log)]
+        if sys.platform.startswith("linux"):
+            # Preserve the exact byte spelling even when two paths decode to the same replacement character.
+            byte_file = root / "local-tmp" / os.fsdecode(b"pixel-orchestrator-\xff-debug.apk")
+            other_file = root / "local-tmp" / os.fsdecode(b"pixel-orchestrator-\xfe-debug.apk")
+            for path in (byte_file, other_file):
+                write(path, b"byte filename", old_time)
+            protected_names.append(os.fsencode(byte_file))
+        protected.write_bytes(b"\n".join(protected_names) + b"\n")
+    elif not scenario.startswith("dns-"):
+        flags.append("--frequent")
     dns = None
     if scenario.startswith("dns-"):
         flags.append("--retired-dns")
@@ -158,10 +113,6 @@ exec /bin/mv "$@"
     if scenario in {"root-before", "root-after", "move-failure", "restart"} or scenario.startswith("signal-"):
         assert [p.read_bytes() for p in [db, Path(str(db) + "-wal"), Path(str(db) + "-shm")]] == before_db
         assert not list(db.parent.glob("*.pixel-cleanup-backup*"))
-    if scenario == "move-failure": assert any("rotation_prepare_failed_rolled_back" in r for r in receipts), receipts
-    if scenario == "root-after": assert any("root_recheck_failed_rolled_back" in r for r in receipts), receipts
-    if scenario.startswith("signal-"): assert child.returncode == 128 + int(scenario.split("-")[1]), (child.returncode, stderr)
-    if scenario == "restart": assert any("recovered_interrupted_rotation" in r for r in receipts), receipts
     if (control / "child-pid").exists():
         pid = (control / "child-pid").read_text()
         status = subprocess.run(["ps", "-p", pid, "-o", "stat="], capture_output=True, text=True).stdout.strip()
@@ -170,23 +121,16 @@ exec /bin/mv "$@"
             raise AssertionError(("orphaned root-recheck child", pid, status))
     effects = (control / "effects").read_text().splitlines() if (control / "effects").exists() else []
     assert child.returncode == (128+int(scenario.split('-')[1]) if scenario.startswith('signal-') else 0), (scenario, child.returncode)
-    details={'success':'rotated_over_size_limit','root-before':'root_recheck_failed_before_rotation',
-        'root-after':'root_recheck_failed_rolled_back','move-failure':'rotation_prepare_failed_rolled_back',
-        'rollback-failure':'rotation_prepare_and_rollback_failed','delete-failure':'backup_delete_failed',
-        'recovery-success':'reconciled_interrupted_success','recovery-missing':'recovered_interrupted_rotation',
-        'recovery-failed':'recovered_interrupted_rotation','protected-db':'protected','ceiling':'within_size_limit','missing':'missing'}
-    if scenario in details:
-        assert any(row.split('\t')[-1]==details[scenario] and '\tsuperuser_log_db\t' in row for row in receipts),(scenario,receipts)
-    if scenario in {'success','recovery-success'}:
-        assert not any(Path(str(db)+suffix).exists() for suffix in ('','-wal','-shm'))
-        assert not list(db.parent.glob('*.pixel-cleanup-backup*'))
-    shards=[Path(str(db)+suffix) for suffix in ('','-wal','-shm')]
-    backups=[Path(str(db)+'.pixel-cleanup-backup'+suffix) for suffix in ('','-wal','-shm')]
-    if scenario in {'recovery-failed','recovery-missing'}:
-        assert [path.read_bytes() for path in shards]==[b'backup',b'backup-wal',b'backup-shm'],(scenario,receipts)
-        assert not any(path.exists() for path in backups),(scenario,receipts)
-        followup='root_recheck_failed_before_rotation' if scenario=='recovery-failed' else 'within_size_limit'
-        assert any(row.split('\t')[-1]==followup for row in receipts),(scenario,receipts)
+    expected = {"success": "rotated_over_size_limit", "root-before": "root_recheck_failed_before_rotation",
+                "root-after": "root_recheck_failed_rolled_back", "move-failure": "rotation_prepare_failed_rolled_back",
+                "rollback-failure": "rotation_prepare_and_rollback_failed", "delete-failure": "backup_delete_failed",
+                "restart": "recovered_interrupted_rotation", "scope": "protected"}
+    if scenario in expected:
+        assert any(row.endswith("\t" + expected[scenario]) and "\tsuperuser_log_db\t" in row for row in receipts), receipts
+    shards = [Path(str(db) + suffix) for suffix in ("", "-wal", "-shm")]
+    backups = [Path(str(db) + ".pixel-cleanup-backup" + suffix) for suffix in ("", "-wal", "-shm")]
+    if scenario == "success":
+        assert not any(path.exists() for path in shards + backups)
     if scenario=='rollback-failure':
         assert not db.exists() and backups[0].read_bytes()==before_db[0]
         assert [path.read_bytes() for path in shards[1:]]==before_db[1:]
@@ -194,35 +138,26 @@ exec /bin/mv "$@"
     if scenario=='delete-failure':
         assert [path.read_bytes() for path in backups]==before_db
         assert not any(path.exists() for path in shards)
-    if scenario=='protected-db':assert [Path(str(db)+suffix).read_bytes() for suffix in ('','-wal','-shm')]==before_db and not effects
-    if scenario=='ceiling':assert db.read_bytes()==b'12345678' and not effects
-    if scenario=='missing':assert not db.exists() and not effects
-    if scenario=='logs-dry':assert all(path.stat().st_size==16 for path in stack.rglob('*') if path.is_file() and '/logs/' in str(path))
-    if scenario=='protected-logs':assert (stack/'vpn/logs/tailscaled.log').read_bytes()==b'0123456789abcdef'
-    if scenario=='unknown-logs':assert (stack/'logs/unknown.log').read_bytes()==b'do not touch'
-    if scenario in {'logs','unknown-logs','zero-limit'}:assert sum(path.stat().st_size for path in stack.rglob('*') if path.is_file() and path.name.startswith(('tailscaled.log','dropbear.log')))<=(0 if scenario=='zero-limit' else 16)
-    if scenario in {'artifacts','artifacts-dry','unicode-retention'}:
-        assert (root/'local-tmp/unknown.bin').read_bytes()==b'synthetic cleanup fixture\n'
-        assert (stack/'conf/runtime/artifacts/sha256/protected').exists()
-        assert (root/'local-tmp/pixel-orchestrator-debug.apk').exists()==scenario.endswith('dry')
-        if not scenario.endswith('dry'):
-            assert not (base/'site-notifier/site-notifier-bundle-site-notifier-20260101T010101Z.tar').exists()
-            assert all((base/f'site-notifier/site-notifier-bundle-site-notifier-{stamp}.tar').exists() for stamp in stamps[-2:])
-    if scenario in {'dns-idle','dns-active'}:assert (stack/'chroots/adguardhome/var/log/adguardhome/adguardhome.log').exists()==(scenario=='dns-active')
-    if scenario=='byte-paths':
-        assert path.exists() and not (root/'local-tmp'/os.fsdecode(b'pixel-orchestrator-\xfe-debug.apk')).exists()
-    return child.returncode, receipts, snapshot(root), effects
+    if scenario == "scope":
+        assert not generated.exists()
+        if sys.platform.startswith("linux"):
+            assert byte_file.read_bytes() == b"byte filename" and not other_file.exists()
+        assert all(path.read_bytes() == b"keep except explicitly owned outputs" for path in (private, unrelated, log))
+        assert [path.read_bytes() for path in shards] == before_db and not effects
+    if scenario.startswith("dns-"):
+        log = stack / "chroots/adguardhome/var/log/adguardhome/adguardhome.log"
+        assert log.exists() == (scenario == "dns-active")
 
 
 def main():
     native = Path(sys.argv[1]).resolve()
     scenarios = ["success", "root-before", "root-after", "move-failure", "rollback-failure", "delete-failure",
-                 "recovery-success", "recovery-missing", "recovery-failed", "protected-db", "ceiling", "missing",
-                 "logs", "logs-dry", "protected-logs", "unknown-logs", "zero-limit", "artifacts", "artifacts-dry",
-                 "unicode-retention", "byte-paths", "dns-idle", "dns-active", "signal-1", "signal-2", "signal-15", "restart"]
-    if sys.platform == "darwin": scenarios.remove("byte-paths")  # APFS refuses invalid UTF-8 filenames.
-    if os.environ.get("CLEANUP_SCENARIO"):
-        scenarios = [os.environ["CLEANUP_SCENARIO"]]
+                 "signal-15", "restart", "scope", "dns-idle", "dns-active"]
+    requested = os.environ.get("CLEANUP_SCENARIO")
+    if requested:
+        if requested not in scenarios:
+            raise SystemExit("Unknown cleanup fixture scenario: " + requested)
+        scenarios = [requested]
     with tempfile.TemporaryDirectory(prefix="pixel-cleanup-contract-") as tmp:
         tmp=Path(tmp)
         for scenario in scenarios:

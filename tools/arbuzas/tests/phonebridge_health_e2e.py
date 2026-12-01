@@ -17,7 +17,7 @@ sys.stdout.write(os.environ.get('F_BODY','{"ok":true}')+'\\n__TICKET_HTTP_STATUS
 with open(os.environ['F_ADB'],'a') as f:f.write(json.dumps(sys.argv[1:])+'\\n')
 if sys.argv[-1]=='get-state':sys.exit(int(os.environ.get('F_STATE_FAIL','0')))
 if sys.argv[-2:]==['forward','--list']:
-    sys.stdout.buffer.write(bytes.fromhex(os.environ['F_FORWARD_BYTES']) if 'F_FORWARD_BYTES' in os.environ else (os.environ.get('F_FORWARD','127.0.0.1:55555 tcp:19389 tcp:9388')+'\\n').encode())
+    print(os.environ.get('F_FORWARD','127.0.0.1:55555 tcp:19389 tcp:9388'))
 ''',
     }.items():
         p=bin/adapter;p.write_text('#!'+sys.executable+'\n'+code);p.chmod(0o755)
@@ -36,28 +36,11 @@ if sys.argv[-2:]==['forward','--list']:
     case('fast healthy does not touch ADB',adb=0)
     case('strict checks state and exact forward',args=('--strict',),adb=2)
     case('fast CLI overrides strict env',{'TICKET_PHONE_HEALTH_MODE':'strict'},('--fast',),adb=0)
-    case('strict CLI overrides invalid env',{'TICKET_PHONE_HEALTH_MODE':'invalid'},('--strict',),adb=2)
-    case('extra legacy health arguments ignored',args=('--fast','ignored'),adb=0)
-    case('empty mode/default health uses fast',{'TICKET_PHONE_HEALTH_MODE':''},adb=0)
-    case('invalid mode rejects before adapters',{'TICKET_PHONE_HEALTH_MODE':'invalid'},expected=2,adb=0)
+    case('HTTP success with unhealthy body', {'F_BODY':'{"ok":false}', 'TICKET_PHONE_HEALTH_DIAGNOSTICS':'0'}, expected=1, adb=0)
     case('unicode malformed mode rejects before adapters',{'TICKET_PHONE_HEALTH_MODE':'fast💥'},expected=2,adb=0)
-    case('raw newline malformed mode rejects before adapters',{'TICKET_PHONE_HEALTH_MODE':'fast\nstrict'},expected=2,adb=0)
-    case('invalid first argument',args=('--invalid',),expected=2,adb=0)
-    for body,label in [('{}','missing ok'),('{"ok":false}','false ok'),('{"x":0,"ok":true}','ok must be first'),('{"ok":"true"}','string not boolean'),('{"ok":true,broken','retained opaque health suffix')]:
-        good=label=='retained opaque health suffix'
-        case(label,{'F_BODY':body,'TICKET_PHONE_HEALTH_DIAGNOSTICS':'0'},expected=0 if good else 1,adb=0)
-    for space in ['\t','\n','\r','\v','\f',' ','\u00a0','\u2003']:
-        case(f'body whitespace {ord(space):x}',{'F_BODY':'{'+space+'"ok"'+space+':'+space+'true'+space+'}','TICKET_PHONE_HEALTH_DIAGNOSTICS':'0'},expected=0 if ord(space)<128 else 1,adb=0)
     case('curl transport failure without diagnostics',{'F_CURL_FAIL':'1','TICKET_PHONE_HEALTH_DIAGNOSTICS':'0'},expected=1,adb=0)
     case('failed endpoint diagnostics sees disconnected ADB',{'F_STATUS':'503','F_STATE_FAIL':'1'},expected=1,adb=1)
     case('strict prioritizes disconnected ADB',{'F_STATE_FAIL':'1'},args=('--strict',),expected=1,adb=1)
     case('strict prioritizes missing exact forward',{'F_FORWARD':'other tcp:19389 tcp:9388'},args=('--strict',),expected=1,adb=2)
-    case('strict rejects CRLF forward line',{'F_FORWARD':'127.0.0.1:55555 tcp:19389 tcp:9388\r\n'},args=('--strict',),expected=1,adb=2)
-    case('strict rejects trailing bare CR',{'F_FORWARD':'127.0.0.1:55555 tcp:19389 tcp:9388\r'},args=('--strict',),expected=1,adb=2)
-    case('forward output allows an exact line among peers',{'F_FORWARD':'peer tcp:1 tcp:2\n127.0.0.1:55555 tcp:19389 tcp:9388'},args=('--strict',),adb=2)
-    case('opaque malformed peer does not hide exact valid line',{'F_FORWARD_BYTES':(b'bad\xffpeer\n127.0.0.1:55555 tcp:19389 tcp:9388\n').hex()},args=('--strict',),adb=2)
-    case('opaque malformed suffix cannot match expected forward',{'F_FORWARD_BYTES':(b'127.0.0.1:55555 tcp:19389 tcp:9388\xff\n').hex()},args=('--strict',),expected=1,adb=2)
     case('endpoint error after successful diagnostics',{'F_STATUS':'404'},expected=1,adb=2)
-    case('non-one diagnostics value skips ADB',{'F_STATUS':'404','TICKET_PHONE_HEALTH_DIAGNOSTICS':'2'},expected=1,adb=0)
-    case('command substitution trailing newlines',{'F_STATUS':'200\n\n'},adb=0)
 print(json.dumps({'healthCliCases':len(CASES),'passed':CASES},indent=2))

@@ -4,6 +4,7 @@ import { build } from "esbuild";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 for (const [source, output] of [
+  ["early-media-source.js", "static/early-media.js"],
   ["welcome-source.js", "pwa/welcome.js"],
   ["page-activity-source.js", "static/page-activity.js"],
   ["ticket-notifications-sw.js", "pwa/ticket-notifications-sw.js"],

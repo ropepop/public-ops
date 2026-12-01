@@ -46,8 +46,8 @@ linux:
 	./scripts/build.sh linux "$(CURDIR)/bin/linux-amd64"
 endif
 
-runtime-owner-test: build
-	python3 ./tests/http_compat.py --program "$(CURDIR)/bin/satiksme-server"
+runtime-owner-test: build spacetime-build
+	python3 ./tests/runtime_database.py
 
 # Retain the original SDK enrollment helper until fresh-account proof.
 session-native: build

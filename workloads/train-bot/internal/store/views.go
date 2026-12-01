@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/ropepop/ops/workloads/train-bot/internal/spacetime"
+	"github.com/exampleowner/ops/workloads/train-bot/internal/spacetime"
 )
 
 // ReadSpacetimeView uses the backing state's aggregate read. The bool identifies

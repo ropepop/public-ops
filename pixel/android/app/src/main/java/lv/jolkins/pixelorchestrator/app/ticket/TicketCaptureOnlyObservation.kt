@@ -21,6 +21,8 @@ internal class TicketCaptureOnlyObservation(
 
   fun failureDetail(): String = "count=$attempts private_samples=$samples elapsed_ms=$elapsedMillis timeout_ms=$budgetMillis"
 
+  fun acceptedDetail(): String = "private_samples=$samples elapsed_ms=$elapsedMillis"
+
   suspend fun stable(timeoutMillis: Long): TicketVisualActionObservation? {
     attempts = 0
     samples = 0
@@ -59,7 +61,74 @@ internal class TicketCaptureOnlyObservation(
             return@withTimeoutOrNull it
           }
           failure = if (pair.second.state == TicketVisualPhoneState.UNKNOWN) "screen_unknown" else "capture_disagreed"
-          delay(100L)
+          delay(TicketCaptureCadenceScheduler.TRANSITION_RECHECK_MILLIS)
+        }
+        failure = "authority_changed"
+        null
+      }
+      if (waitingForCapture && failure != "screen_unknown") failure = when (samples) {
+        0 -> "capture_timeout"
+        else -> "capture_disagreed"
+      }
+      return result
+    } finally {
+      elapsedMillis = (nowMillis() - started).coerceAtLeast(0L)
+    }
+  }
+
+  /**
+   * Renewal pair observation. One fresh consensus is held across the native two-picture
+   * batches of this call; both validated samples of every batch are offered in order,
+   * and acceptance requires the agreeing captures to start at least minimumSpanUs
+   * apart and strictly after the requested boundary cutoff. Watermarks stay
+   * monotonic across calls within this observer instance (one episode, one salt).
+   */
+  suspend fun stablePair(timeoutMillis: Long, minimumCaptureStartUs: Long, minimumSpanUs: Long,
+    acceptStable: (TicketVisualActionObservation) -> Boolean = { true }):
+    Pair<TicketVisualActionObservation, TicketVisualActionObservation>? {
+    attempts = 0
+    samples = 0
+    elapsedMillis = 0L
+    budgetMillis = timeoutMillis
+    failure = "capture_timeout"
+    val started = nowMillis()
+    val consensus = TicketVisualObservationConsensus()
+    var waitingForCapture = false
+    try {
+      val result = withTimeoutOrNull(timeoutMillis) {
+        while (allowed()) {
+          attempts++
+          waitingForCapture = true
+          val pair = capture().also { waitingForCapture = false }
+            ?: run { failure = "capture_missing"; return@withTimeoutOrNull null }
+          samples += 2
+          for (sample in listOf(pair.first, pair.second)) {
+            failure = when {
+              !allowed() -> "authority_changed"
+              sample.captureGeneration != generation -> "source_changed"
+              sample.probeId <= lastProbe || sample.captureStartUs <= lastCaptureUs -> "capture_replayed"
+              sample.captureStartUs <= minimumCaptureStartUs -> "capture_before_boundary"
+              else -> ""
+            }
+            if (failure.isNotBlank()) return@withTimeoutOrNull null
+            lastProbe = sample.probeId
+            lastCaptureUs = sample.captureStartUs
+            if (!ticketVisualObservationIsFreshForDispatch(sample, nowMillis(), 3_000L)) {
+              failure = "capture_stale"
+              return@withTimeoutOrNull null
+            }
+            consensus.offer(sample, allowUnknown = true, acceptStable = acceptStable,
+              minimumPairSpanMillis = minimumSpanUs / 1_000L)?.let { accepted ->
+              if (accepted.state == TicketVisualPhoneState.UNKNOWN) {
+                failure = "screen_unknown"
+                return@withTimeoutOrNull null
+              }
+              val first = consensus.acceptedPair(accepted)?.first
+              failure = ""
+              return@withTimeoutOrNull first?.let { it to accepted }
+            }
+          }
+          delay(maxOf(100L, consensus.nextCaptureDelayMillis(nowMillis())))
         }
         failure = "authority_changed"
         null

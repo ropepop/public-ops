@@ -68,35 +68,41 @@ internal class TicketGeneratedWithCloseProof(
   }
 
   private var lastProbeId = 0L
-  private var candidateBounds: TicketControlCodeVisualBounds? = null
-  private var candidateSignature = ""
-  private var candidateEpoch = ""
+  private var previous: TicketControlCodeVisualProbe? = null
+  private var firstCaptureUs = 0L
   private var consecutiveSamples = 0
+  var acceptedPairStartUs: Long? = null
+    private set
 
-  fun observe(probe: TicketControlCodeVisualProbe?): Boolean {
-    if (probe == null || probe.probeId <= lastProbeId) return false
-    lastProbeId = probe.probeId
-    val bounds = probe.closeBounds
-    val signature = probe.visualSignature
-    val epoch = probe.visualSignatureEpoch
-    if (probe.result != TicketControlCodeVisualClassifier.GENERATED || bounds == null ||
-      !signature.matches(Regex("[0-9a-f]{24}")) ||
-      !epoch.matches(Regex("[0-9a-f]{12}"))
-    ) {
-      candidateBounds = null
-      candidateSignature = ""
-      candidateEpoch = ""
+  fun observe(probe: TicketControlCodeVisualProbe?, nowMillis: Long = probe?.atMillis ?: 0L): Boolean {
+    val before = previous
+    previous = null
+    acceptedPairStartUs = null
+    if (probe == null || probe.probeId <= lastProbeId || probe.captureStartUs <= 0L ||
+      probe.captureGeneration <= 0L || nowMillis - probe.captureStartUs / 1_000L !in 0 until 3_000L) {
       consecutiveSamples = 0
       return false
     }
-    if (candidateBounds == bounds && candidateSignature == signature && candidateEpoch == epoch) {
+    lastProbeId = probe.probeId
+    if (probe.result != TicketControlCodeVisualClassifier.GENERATED || probe.closeBounds == null ||
+      !probe.visualSignature.matches(Regex("[0-9a-f]{24}")) ||
+      !probe.visualSignatureEpoch.matches(Regex("[0-9a-f]{12}"))) {
+      consecutiveSamples = 0
+      return false
+    }
+    if (before != null && before.captureGeneration == probe.captureGeneration &&
+      before.captureStartUs < probe.captureStartUs && before.closeBounds == probe.closeBounds &&
+      before.visualSignature == probe.visualSignature && before.visualSignatureEpoch == probe.visualSignatureEpoch &&
+      nowMillis - firstCaptureUs / 1_000L in 0 until 3_000L) {
       consecutiveSamples += 1
     } else {
-      candidateBounds = bounds
-      candidateSignature = signature
-      candidateEpoch = epoch
       consecutiveSamples = 1
+      firstCaptureUs = probe.captureStartUs
     }
-    return consecutiveSamples >= requiredSamples
+    previous = probe
+    if (consecutiveSamples < requiredSamples || requiredSamples > 1 &&
+      probe.captureStartUs - firstCaptureUs < TicketCaptureCadenceScheduler.CONTROL_RESULT_INTERVAL_MILLIS * 1_000L) return false
+    acceptedPairStartUs = firstCaptureUs
+    return true
   }
 }

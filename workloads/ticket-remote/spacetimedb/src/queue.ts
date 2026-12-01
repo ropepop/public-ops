@@ -1,19 +1,49 @@
 import {SenderError} from 'spacetimedb/server';
+import {actionCommandId,pendingAction,finishActionWithoutCommand} from './action_records';
+import {insertReauthAttempt,reauthCommandId,reauthIntent,type ReauthMode} from './reauth_state';
+import {settleInvitationAction} from './invitation_state';
+import type {TicketremoteTicketActionV3QueuedIntent} from './types';
+import {insertPublicRequest,updatePublicRequest} from './control_code_state';
+import {cleanTicket,cleanBackend,phoneId,actionId,publicId,jsonObject,parseMillis,safeJsonString,addMillis} from './primitives';
 import type {Context} from './schema';
-import {isMember,isOwner,isGuestActor} from './auth';
-import {coldTicketBlocked} from './cold_restart';
-import {mutationLaneConflict} from './admission';
-import {actionCommandId,pendingAction,finishActionWithoutCommand,requestAction} from './action_state';
-import {insertReauthAttempt,reauthCommandId,reauthAttemptId,reauthIntent,queuedReauthFields,reauthMode,finishReauthAttempt,admitReauth,type ReauthMode} from './reauth';
-import {insertPublicRequest,updatePublicRequest,deleteControlRequest,admitControlRequest} from './control_code';
-import {settleInvitationAction} from './invitations';
-import {cleanTicket,cleanBackend,phoneId,actionId,publicId,jsonObject,trim,parseMillis,parseJson,safeJsonString,safeToken,boundedText,addMillis} from './primitives';
 
 type PhoneIntent={kind:'vivi_reauth',revision:string,mode:ReauthMode}|{kind:'ticket_action_v3',target:string,source:string,reason:string,attempt:string,expectedContext:string,schedule:string}|{kind:'control_code',session:string,digits:string,expectedContext:string};
-const queuedCommandId=(ticket:string,backend:string,request:string,kind:string)=>kind==='vivi_reauth'?reauthCommandId(ticket,backend,request):kind==='control_code'?`${request}:generate_control_code`:actionCommandId(ticket,backend,request);
+export const queuedCommandId=(ticket:string,backend:string,request:string,kind:string)=>kind==='vivi_reauth'?reauthCommandId(ticket,backend,request):kind==='control_code'?`${request}:generate_control_code`:actionCommandId(ticket,backend,request);
+export function expireUnissuedGuestIntent(ctx: Context, intent: TicketremoteTicketActionV3QueuedIntent, clock: string) {
+  const {id, ticketId, backendId, actionId: request, kind, requestedEmail} = intent;
+  if (!requestedEmail.startsWith('guest:') || parseMillis(intent.expiresAt) > parseMillis(clock)) return false;
+
+  const commands = ctx.db.ticketremote_stream_command;
+  const marker = commands.id.find(queuedCommandId(ticketId, backendId, request, kind));
+  const actionKey = actionId(ticketId, backendId, request);
+  const reservation = ctx.db.ticketremote_invitation_action.id.find(actionKey);
+  if (marker?.status !== 'queued' || marker.revision !== request || marker.ticketId !== ticketId ||
+      marker.backendId !== backendId || marker.expiresAt !== intent.expiresAt) return false;
+  if (reservation?.status !== 'reserved' || reservation.invitationId !== requestedEmail.slice('guest:'.length)) return false;
+
+  if (kind === 'ticket_action_v3' && marker.commandType === 'ticket_action_v3') {
+    const action = ctx.db.ticketremote_ticket_action_v3.id.find(actionKey);
+    if (action?.status !== 'queued' || action.target !== intent.target) return false;
+    finishActionWithoutCommand(ctx, action, 'command_expired', clock);
+  } else if (kind === 'control_code' && marker.commandType === 'generate_control_code') {
+    const code = ctx.db.ticketremote_control_code_request.id.find(request);
+    if (code?.status !== 'queued' || code.ticketId !== ticketId || code.ownerPublicId !== publicId(requestedEmail) ||
+        ctx.db.ticketremote_control_code_owner.id.find(request)) return false;
+    settleInvitationAction(ctx, ticketId, request, false, true);
+    updatePublicRequest(ctx, request, {status: 'failed', reason: 'command_expired', expiresAt: addMillis(clock, 120000n)}, clock);
+  } else {
+    return false;
+  }
+  commands.id.delete(marker.id);
+  ctx.db.ticketremote_ticket_action_v3_queued_intent.id.delete(id);
+  return true;
+}
 export function queueIntent(ctx:Context,ticket:string,backend:string,request:string,email:string,clock:string,intent:PhoneIntent){
   const id=phoneId(ticket,backend),table=ctx.db.ticketremote_ticket_action_v3_queued_intent,existing=table.id.find(id);
-  if(existing&&parseMillis(existing.expiresAt)>parseMillis(clock))throw new SenderError('ticket_action_queue_full');table.id.delete(id);
+  if(existing){
+    if(parseMillis(existing.expiresAt)>parseMillis(clock))throw new SenderError('ticket_action_queue_full');
+    if(!expireUnissuedGuestIntent(ctx,existing,clock))table.id.delete(id);
+  }
   const row={id,ticketId:cleanTicket(ticket),backendId:cleanBackend(backend),actionId:request,requestedEmail:email,createdAt:clock,kind:'',target:'',source:'',reason:'',attemptId:'',expectedInteractionRevision:'',scheduleId:'',privatePayloadJson:'{}',expiresAt:''};
   let commandType:string,revision:string,reason:string,payload:string,ttl:bigint;
   if(intent.kind==='vivi_reauth'){
@@ -30,32 +60,4 @@ export function queueIntent(ctx:Context,ticket:string,backend:string,request:str
   }
   row.expiresAt=addMillis(clock,ttl);
   ctx.db.ticketremote_stream_command.insert({id:queuedCommandId(ticket,backend,request,row.kind),ticketId:row.ticketId,backendId:row.backendId,commandType,status:'queued',revision,reason,payloadJson:safeJsonString(payload,4096),createdAt:clock,updatedAt:clock,expiresAt:row.expiresAt});table.insert(row);
-}
-function finishQueuedCode(ctx:Context,ticket:string,request:string,email:string,reason:string,clock:string){
-  settleInvitationAction(ctx,ticket,request,false,true);insertPublicRequest(ctx,ticket,request,publicId(email),clock);
-  updatePublicRequest(ctx,request,{status:'failed',reason:safeToken(boundedText(reason,120),'request_rejected'),captureRequired:false,cleanupPending:false,expiresAt:addMillis(clock,120000n)},clock);
-}
-export function promoteQueue(ctx:Context,ticket:string,backend:string,clock:string){
-  if(coldTicketBlocked(ctx,ticket))return;const id=phoneId(ticket,backend),table=ctx.db.ticketremote_ticket_action_v3_queued_intent,intent=table.id.find(id);if(!intent)return;
-  if(mutationLaneConflict(ctx,ticket,backend,clock,intent.kind==='control_code'?intent.actionId:''))return;
-  table.id.delete(id);ctx.db.ticketremote_stream_command.id.delete(queuedCommandId(ticket,backend,intent.actionId,intent.kind));
-  if(intent.kind==='vivi_reauth'){
-    const attemptId=reauthAttemptId(ticket,backend,intent.actionId),attempt=ctx.db.ticketremote_vivi_reauth_attempt.id.find(attemptId);if(!attempt)return;
-    const fields=queuedReauthFields(intent.privatePayloadJson),credentials=ctx.db.ticketremote_vivi_credentials.id.find(phoneId(ticket,backend));
-    const rejection=parseMillis(intent.expiresAt)<=parseMillis(clock)?'command_expired':!fields?'credential_revision_stale':reauthMode(intent.actionId)!==fields.mode?'internal_failure':!isOwner(ctx,ticket,intent.requestedEmail)?'owner_role_required':credentials?.revision!==fields.revision?'credential_revision_stale':undefined;
-    if(rejection){try{finishReauthAttempt(ctx,attempt,'failed','complete',rejection,'spacetimedb','0','0',clock);}catch(error){if(!(error instanceof SenderError))throw error;}return;}
-    ctx.db.ticketremote_vivi_reauth_attempt.id.delete(attemptId);
-    try{admitReauth(ctx,ticket,backend,intent.actionId,fields!.revision,fields!.mode,intent.requestedEmail,clock);}catch(error){if(!(error instanceof SenderError))throw error;}return;
-  }
-  const rejection=parseMillis(intent.expiresAt)<=parseMillis(clock)?'command_expired':!isMember(ctx,ticket,intent.requestedEmail)&&!isGuestActor(ctx,ticket,intent.requestedEmail)?'membership_required':undefined;
-  if(intent.kind==='control_code'){
-    deleteControlRequest(ctx,intent.actionId);if(rejection){finishQueuedCode(ctx,ticket,intent.actionId,intent.requestedEmail,rejection,clock);return;}
-    let payload:unknown;try{payload=parseJson(intent.privatePayloadJson);}catch{payload={};}
-    const fields=payload&&typeof payload==='object'&&!Array.isArray(payload)?payload as Record<string,unknown>:{},text=(key:string)=>typeof fields[key]==='string'?fields[key] as string:'';
-    try{admitControlRequest(ctx,ticket,backend,text('sessionId'),text('digits'),text('expectedFastRevision'),intent.requestedEmail,intent.actionId,clock);}
-    catch(error){if(!(error instanceof SenderError))throw error;finishQueuedCode(ctx,ticket,intent.actionId,intent.requestedEmail,error.message,clock);}return;
-  }
-  ctx.db.ticketremote_ticket_action_v3.id.delete(actionId(ticket,backend,intent.actionId));let rejected=rejection;
-  if(!rejected)try{requestAction(ctx,3,ticket,backend,intent.actionId,intent.target,intent.source,intent.reason,intent.attemptId,intent.expectedInteractionRevision,intent.scheduleId,intent.requestedEmail,clock);}catch(error){if(!(error instanceof SenderError))throw error;rejected='ticket_action_rejected';}
-  if(rejected)finishActionWithoutCommand(ctx,pendingAction(ctx,ticket,backend,intent.actionId,intent.target,rejected,clock),rejected,clock);
 }

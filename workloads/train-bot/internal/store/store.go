@@ -5,7 +5,7 @@ import (
 	"errors"
 	"time"
 
-	"github.com/ropepop/ops/workloads/train-bot/internal/domain"
+	"github.com/exampleowner/ops/workloads/train-bot/internal/domain"
 )
 
 var ErrCleanupUnsupported = errors.New("cleanup unsupported")
@@ -109,8 +109,6 @@ type Store interface {
 	SetAlertStyle(ctx context.Context, userID int64, style domain.AlertStyle) error
 	ToggleAlertStyle(ctx context.Context, userID int64) (domain.AlertStyle, error)
 	SetLanguage(ctx context.Context, userID int64, lang domain.Language) error
-	ResetTestUser(ctx context.Context, userID int64) error
-	ConsumeTestLoginTicket(ctx context.Context, nonceHash string, userID int64, expiresAt time.Time) (bool, error)
 
 	CheckInUser(ctx context.Context, userID int64, trainID string, checkedInAt, autoCheckoutAt time.Time) error
 	CheckInUserAtStation(ctx context.Context, userID int64, trainID string, boardingStationID *string, checkedInAt, autoCheckoutAt time.Time) error

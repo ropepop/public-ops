@@ -15,7 +15,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/ropepop/ops/tools/example.invalid/internal/configutil"
+	"github.com/exampleowner/ops/tools/example.invalid/internal/configutil"
 )
 
 const start = "<!-- arbuzas-native-mobile:start -->"

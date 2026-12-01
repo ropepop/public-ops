@@ -26,9 +26,9 @@ func (p *probe) common() {
 		require(!strings.Contains(b, marker), "root shell contains unexpected public script")
 	}
 	p.assets(b)
-	stale := []string{"a08517707053599dc09d4d2acf472823e8004ff9974ba9cb1c05c22adc5cefeb", "34d419df4452e674611f7b6e1e0edad66a4b80b15411604f8ef4defa54505809", "0fc720290bcf0817a48baf95a8b555b15c730399b5e0439fac0b2f00c352ccd0"}
+	stale := []string{"0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000"}
 	if p.workload == "satiksme" {
-		stale = []string{"69ddc87459d415b408883c0c3bb7ff7b3f2e22908ac22d49eb63afdde4610130", "f3a074c862bb6b3615a67b892e4de1d2c8cec5875bba505c082afb8ed19160ad", "ab16173027320d77bea9d20493eb2184ba371c1cee5e52110a580802589ac1e2"}
+		stale = []string{"0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000"}
 	}
 	for i, asset := range []string{"app.js", "app.css"} {
 		hash := p.hash(asset)
@@ -214,7 +214,7 @@ func trainReadiness(p *probe) bool {
 			passed := err == nil && result.status < 400
 			if check.path == "/app" {
 				_, blocked := result.headers["x-frame-options"]
-				passed = passed && !blocked && strings.Contains(h(result, "content-security-policy"), "frame-ancestors https://web.telegram.org")
+				passed = passed && !blocked && strings.Contains(h(result, "content-security-policy"), "frame-ancestors https://example.invalid")
 			}
 			if passed {
 				break

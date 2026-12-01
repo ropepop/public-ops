@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/ropepop/ops/workloads/train-bot/internal/domain"
+	"github.com/exampleowner/ops/workloads/train-bot/internal/domain"
 
 	_ "modernc.org/sqlite"
 )

@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/ropepop/ops/workloads/ticket-remote/internal/phone"
+	"github.com/exampleowner/ops/workloads/ticket-remote/internal/phone"
 )
 
 const frameHeader = 93
@@ -18,6 +18,7 @@ const frameMaxAgeUS = int64(3_000_000)
 const protocolMax = uint64(9_007_199_254_740_991)
 
 type Frame struct {
+	data                                      []byte
 	keyframe                                  bool
 	epoch, sequence, attempt, codecGeneration uint64
 	stages                                    [5]uint64
@@ -29,7 +30,12 @@ func parseFrame(raw []byte) *Frame {
 		return nil
 	}
 	field := func(i int) uint64 { return binary.BigEndian.Uint64(raw[5+i*8 : 13+i*8]) }
-	return &Frame{raw[4]&1 == 1, field(0), field(1), field(2), field(3), [5]uint64{field(4), field(5), field(6), field(7), field(8)}, field(9), field(10)}
+	return &Frame{
+		data: raw, keyframe: raw[4]&1 == 1, epoch: field(0), sequence: field(1),
+		attempt: field(2), codecGeneration: field(3),
+		stages:      [5]uint64{field(4), field(5), field(6), field(7), field(8)},
+		calibration: field(9), uncertainty: field(10),
+	}
 }
 func (f *Frame) validStages() bool {
 	if f.attempt == 0 || f.codecGeneration == 0 || f.stages[0] == 0 {
@@ -62,7 +68,9 @@ type Hub struct {
 	lastUptimeMS, clockOffset, clockAt                                         int64
 	clockBounded                                                               bool
 	clockGeneration, uncertainty                                               uint64
-	lastFrame                                                                  []byte
+	lastFrame                                                                  *Frame
+	lastSliderMark                                                             sliderFrameMark
+	sliderFrameVersion                                                         int64
 	receivedAt, frameAt, sourceAt                                              int64
 	lastEpoch, sequence                                                        uint64
 	observedAgeMS                                                              int64
@@ -78,7 +86,7 @@ type Hub struct {
 }
 
 func canonicalConfig(epoch uint64, uptime int64) map[string]any {
-	return map[string]any{"type": "config", "codec": "avc1.42C028", "transport": "hardware-h264-annexb", "captureMode": "root_hardware_h264", "captureSource": "root_display_capture", "captureMethod": "app_process_mediacodec_surface_secure_screen_capture", "rootCapture": true,
+	return map[string]any{"type": "config", "codec": "avc1.42C028", "transport": "hardware-h264-annexb", "captureMode": "display_hardware_h264", "captureSource": "display_surface_capture", "captureMethod": "app_process_mediacodec_surface_display_capture", "displayCapture": true,
 		"width": int64(994), "height": int64(2046), "sourceWidth": int64(1080), "sourceHeight": int64(2424), "sourceLeftCrop": int64(4), "sourceTopCrop": int64(200), "sourceRightCrop": int64(3), "sourceBottomCrop": int64(3), "sourceVisibleWidth": int64(1073), "sourceVisibleHeight": int64(2221), "bitrate": int64(8_000_000),
 		"qualityProfile": "hardware_h264_crisp_all_intra_1fps", "colorCorrection": "red_blue_swap_high_brightness_sdr_gpu_paint_r1.08_g1.05_b1.03", "colorStandard": "bt709_limited_sdr", "frameDependencyMode": "all_intra", "fps": int64(1), "sourceFps": int64(1), "keyframeIntervalFrames": int64(1), "frameEnvelope": "tsf3", "streamEpoch": epoch, "phoneUptimeMillis": uptime}
 }
@@ -230,6 +238,7 @@ func (h *Hub) setConfig(raw []byte, now int64) bool {
 }
 func (h *Hub) clearFrame() {
 	h.lastFrame = nil
+	h.lastSliderMark = sliderFrameMark{}
 	h.receivedAt = 0
 	h.frameAt = 0
 	h.sourceAt = 0
@@ -276,7 +285,10 @@ func (h *Hub) calibrate(t0, t1, t2, t3 int64) bool {
 func (h *Hub) calibrated(now int64) bool {
 	return h.clockBounded && h.clockAt > 0 && now >= h.clockAt && now-h.clockAt <= 5_000_000
 }
-func (h *Hub) forward(raw []byte, now int64) []byte {
+
+// The private socket gives this hub ownership of each message. Once admitted,
+// its calibrated header and encoded picture are immutable for every viewer.
+func (h *Hub) forward(raw []byte, now int64) *Frame {
 	if len(raw) == 0 {
 		return nil
 	}
@@ -291,7 +303,7 @@ func (h *Hub) forward(raw []byte, now int64) []byte {
 	}
 	return out
 }
-func (h *Hub) admit(raw []byte, now int64) ([]byte, string) {
+func (h *Hub) admit(raw []byte, now int64) (*Frame, string) {
 	f := parseFrame(raw)
 	if f == nil {
 		return nil, "invalid"
@@ -338,10 +350,12 @@ func (h *Hub) admit(raw []byte, now int64) ([]byte, string) {
 	if ageMS > 3000 {
 		return nil, "forward_age"
 	}
-	out := append([]byte(nil), raw...)
-	for i, v := range append(stages[:], h.clockGeneration, h.uncertainty) {
-		binary.BigEndian.PutUint64(out[37+8*i:45+8*i], v)
+	f.stages, f.calibration, f.uncertainty = stages, h.clockGeneration, h.uncertainty
+	for i, v := range stages {
+		binary.BigEndian.PutUint64(raw[37+8*i:], v)
 	}
+	binary.BigEndian.PutUint64(raw[77:85], f.calibration)
+	binary.BigEndian.PutUint64(raw[85:93], f.uncertainty)
 	h.forwarded++
 	h.receivedAt = now
 	h.sourceAt = int64(stages[0])
@@ -352,8 +366,8 @@ func (h *Hub) admit(raw []byte, now int64) ([]byte, string) {
 	h.admittedSequence = f.sequence
 	h.observedAgeMS = ageMS
 	h.frameUncertainty = h.uncertainty
-	h.lastFrame = append([]byte(nil), out...)
-	return out, ""
+	h.lastFrame = f
+	return f, ""
 }
 func (h *Hub) visualAgeMS(now int64) (int64, bool) {
 	if h.receivedAt == 0 {
@@ -361,16 +375,15 @@ func (h *Hub) visualAgeMS(now int64) (int64, bool) {
 	}
 	return h.observedAgeMS + max(0, (now-h.receivedAt)/1000), true
 }
-func (h *Hub) warmStart(now int64) ([]byte, []byte) {
+func (h *Hub) warmStart(now int64) ([]byte, *Frame, sliderFrameMark) {
 	if h.epoch == 0 || len(h.configRaw) == 0 {
-		return nil, nil
+		return nil, nil, sliderFrameMark{}
 	}
 	age, ok := h.visualAgeMS(now)
-	var frame []byte
-	if h.lastEpoch == h.epoch && len(h.lastFrame) > 0 && h.receivedAt > 0 && now-h.receivedAt <= frameMaxAgeUS && ok && age <= 3000 {
-		frame = append([]byte(nil), h.lastFrame...)
+	if h.lastEpoch == h.epoch && h.lastFrame != nil && h.receivedAt > 0 && now-h.receivedAt <= frameMaxAgeUS && ok && age <= 3000 {
+		return append([]byte(nil), h.configRaw...), h.lastFrame, h.lastSliderMark
 	}
-	return append([]byte(nil), h.configRaw...), frame
+	return append([]byte(nil), h.configRaw...), nil, sliderFrameMark{}
 }
 func (h *Hub) reusable(health phone.Health) bool {
 	return health.Desired && health.Connected && health.StreamState == "streaming" && h.epoch != 0 && h.lastEpoch == h.epoch && len(h.configRaw) > 0
@@ -432,12 +445,12 @@ func (h *Hub) snapshot(now int64, health phone.Health) map[string]any {
 	for k, item := range map[string]any{"path": "https_websocket_h264", "warmStartFrameMaxAgeMillis": 3000, "phoneClockCalibrationMaxAgeMillis": 5000, "phoneClockBounded": h.clockBounded, "phoneClockProbeRejections": h.rejectedClocks, "lastPhoneUptimeMillis": h.lastUptimeMS, "videoConnections": h.videoConnections, "phoneReconnects": h.phoneReconnects, "lastRelayEvent": map[string]any{"event": "", "at": ""}, "recentRelayEvents": nil} {
 		v[k] = item
 	}
-	for _, key := range []string{"codec", "transport", "captureMode", "width", "height", "rootCapture"} {
+	for _, key := range []string{"codec", "transport", "captureMode", "width", "height", "displayCapture"} {
 		if value, ok := h.config[key]; ok {
 			v[key] = value
 		} else if key == "width" || key == "height" {
 			v[key] = 0
-		} else if key == "rootCapture" {
+		} else if key == "displayCapture" {
 			v[key] = false
 		} else {
 			v[key] = ""

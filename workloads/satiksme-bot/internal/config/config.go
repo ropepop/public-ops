@@ -62,7 +62,6 @@ type Config struct {
 	SatiksmeChatAnalyzerChatID                string
 	SatiksmeChatAnalyzerPollInterval          time.Duration
 	SatiksmeChatAnalyzerCollectionPageSize    int
-	SatiksmeChatAnalyzerBatchLimit            int
 	SatiksmeChatAnalyzerMaxMessageAge         time.Duration
 	SatiksmeChatAnalyzerMinConfidence         float64
 	SatiksmeChatAnalyzerDryRun                bool
@@ -76,12 +75,9 @@ type Config struct {
 	SatiksmeChatAnalyzerGoogleAPIKey          string
 	SatiksmeChatAnalyzerGoogleModelAuto       bool
 	SatiksmeChatAnalyzerGoogleModelsURL       string
-	SatiksmeChatAnalyzerGoogleModelPolicy     string
 	SatiksmeChatAnalyzerModelTimeout          time.Duration
 	SatiksmeChatAnalyzerModelNativeOllama     bool
 	SatiksmeChatAnalyzerModelCallDelay        time.Duration
-	SatiksmeChatAnalyzerRetryBaseDelay        time.Duration
-	SatiksmeChatAnalyzerRetryMaxDelay         time.Duration
 	ReportDumpChat                            string
 	ReportsChannelURL                         string
 	CatalogMirrorDir                          string
@@ -256,10 +252,6 @@ func loadCommon() (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
-	chatAnalyzerBatchLimit, err := envOrIntStrict("SATIKSME_CHAT_ANALYZER_BATCH_LIMIT", 5)
-	if err != nil {
-		return Config{}, err
-	}
 	chatAnalyzerMaxMessageAge, err := envOrDurationStrict("SATIKSME_CHAT_ANALYZER_MAX_MESSAGE_AGE", 24*time.Hour)
 	if err != nil {
 		return Config{}, err
@@ -283,56 +275,14 @@ func loadCommon() (Config, error) {
 	if chatAnalyzerProcessEnd == chatAnalyzerProcessStart {
 		return Config{}, fmt.Errorf("SATIKSME_CHAT_ANALYZER_PROCESS_END must differ from SATIKSME_CHAT_ANALYZER_PROCESS_START")
 	}
+	// Legacy PROCESS_INTERVAL now controls only failed-message retry delay.
 	chatAnalyzerProcessInterval, err := envOrDurationStrict("SATIKSME_CHAT_ANALYZER_PROCESS_INTERVAL", 5*time.Minute)
 	if err != nil {
 		return Config{}, err
 	}
-	chatAnalyzerModelProvider := strings.ToLower(strings.TrimSpace(envOr("SATIKSME_CHAT_ANALYZER_MODEL_PROVIDER", "google")))
-	if chatAnalyzerModelProvider == "" {
-		chatAnalyzerModelProvider = "google"
-	}
-	defaultModelBaseURL := "https://generativelanguage.googleapis.com/v1beta/openai"
-	defaultModelName := "auto"
-	defaultGoogleAuto := true
-	if chatAnalyzerModelProvider == "openrouter" {
-		defaultModelBaseURL = "https://openrouter.ai/api/v1"
-		defaultModelName = "openrouter/free"
-		defaultGoogleAuto = false
-	}
-	chatAnalyzerGoogleModelAuto, err := envOrBoolStrict("SATIKSME_CHAT_ANALYZER_GOOGLE_MODEL_AUTO", defaultGoogleAuto)
+	modelSettings, err := LoadModelOnly()
 	if err != nil {
 		return Config{}, err
-	}
-	chatAnalyzerModelTimeout, err := envOrDurationStrict("SATIKSME_CHAT_ANALYZER_MODEL_TIMEOUT", 180*time.Second)
-	if err != nil {
-		return Config{}, err
-	}
-	chatAnalyzerModelNativeOllama, err := envOrBoolStrict("SATIKSME_CHAT_ANALYZER_MODEL_NATIVE_OLLAMA", false)
-	if err != nil {
-		return Config{}, err
-	}
-	chatAnalyzerModelCallDelay, err := envOrDurationStrict("SATIKSME_CHAT_ANALYZER_MODEL_CALL_DELAY", 5*time.Second)
-	if err != nil {
-		return Config{}, err
-	}
-	chatAnalyzerRetryBaseDelay, err := envOrDurationStrict("SATIKSME_CHAT_ANALYZER_RETRY_BASE_DELAY", time.Minute)
-	if err != nil {
-		return Config{}, err
-	}
-	chatAnalyzerRetryMaxDelay, err := envOrDurationStrict("SATIKSME_CHAT_ANALYZER_RETRY_MAX_DELAY", 30*time.Minute)
-	if err != nil {
-		return Config{}, err
-	}
-	chatAnalyzerGoogleAPIKey, err := envOrSecretFile("SATIKSME_CHAT_ANALYZER_GOOGLE_API_KEY", "SATIKSME_CHAT_ANALYZER_GOOGLE_API_KEY_FILE", "")
-	if err != nil {
-		return Config{}, err
-	}
-	chatAnalyzerModelAPIKey, err := envOrSecretFile("SATIKSME_CHAT_ANALYZER_MODEL_API_KEY", "SATIKSME_CHAT_ANALYZER_MODEL_API_KEY_FILE", "")
-	if err != nil {
-		return Config{}, err
-	}
-	if chatAnalyzerModelProvider == "google" && chatAnalyzerModelAPIKey == "" {
-		chatAnalyzerModelAPIKey = chatAnalyzerGoogleAPIKey
 	}
 	refreshHours, err := envOrIntStrict("SATIKSME_CATALOG_REFRESH_HOURS", 24)
 	if err != nil {
@@ -399,35 +349,31 @@ func loadCommon() (Config, error) {
 		SatiksmeChatAnalyzerChatID:                strings.TrimSpace(envOr("SATIKSME_CHAT_ANALYZER_CHAT_ID", "")),
 		SatiksmeChatAnalyzerPollInterval:          chatAnalyzerPollInterval,
 		SatiksmeChatAnalyzerCollectionPageSize:    chatAnalyzerCollectionPageSize,
-		SatiksmeChatAnalyzerBatchLimit:            chatAnalyzerBatchLimit,
 		SatiksmeChatAnalyzerMaxMessageAge:         chatAnalyzerMaxMessageAge,
 		SatiksmeChatAnalyzerMinConfidence:         chatAnalyzerMinConfidence,
 		SatiksmeChatAnalyzerDryRun:                chatAnalyzerDryRun,
 		SatiksmeChatAnalyzerProcessStartMinute:    chatAnalyzerProcessStart,
 		SatiksmeChatAnalyzerProcessEndMinute:      chatAnalyzerProcessEnd,
 		SatiksmeChatAnalyzerProcessInterval:       chatAnalyzerProcessInterval,
-		SatiksmeChatAnalyzerModelProvider:         chatAnalyzerModelProvider,
-		SatiksmeChatAnalyzerModelBaseURL:          strings.TrimRight(strings.TrimSpace(envOr("SATIKSME_CHAT_ANALYZER_MODEL_BASE_URL", defaultModelBaseURL)), "/"),
-		SatiksmeChatAnalyzerModelName:             strings.TrimSpace(envOr("SATIKSME_CHAT_ANALYZER_MODEL_NAME", defaultModelName)),
-		SatiksmeChatAnalyzerModelAPIKey:           chatAnalyzerModelAPIKey,
-		SatiksmeChatAnalyzerGoogleAPIKey:          chatAnalyzerGoogleAPIKey,
-		SatiksmeChatAnalyzerGoogleModelAuto:       chatAnalyzerGoogleModelAuto,
-		SatiksmeChatAnalyzerGoogleModelsURL:       strings.TrimRight(strings.TrimSpace(envOr("SATIKSME_CHAT_ANALYZER_GOOGLE_MODELS_URL", "https://generativelanguage.googleapis.com/v1beta/models")), "/"),
-		SatiksmeChatAnalyzerGoogleModelPolicy:     strings.TrimSpace(envOr("SATIKSME_CHAT_ANALYZER_GOOGLE_MODEL_POLICY", "gemma_parameter")),
-		SatiksmeChatAnalyzerModelTimeout:          chatAnalyzerModelTimeout,
-		SatiksmeChatAnalyzerModelNativeOllama:     chatAnalyzerModelNativeOllama,
-		SatiksmeChatAnalyzerModelCallDelay:        chatAnalyzerModelCallDelay,
-		SatiksmeChatAnalyzerRetryBaseDelay:        chatAnalyzerRetryBaseDelay,
-		SatiksmeChatAnalyzerRetryMaxDelay:         chatAnalyzerRetryMaxDelay,
-		ReportDumpChat:                            strings.TrimSpace(envOr("REPORT_DUMP_CHAT", "@satiksme_bot_reports")),
+		SatiksmeChatAnalyzerModelProvider:         modelSettings.SatiksmeChatAnalyzerModelProvider,
+		SatiksmeChatAnalyzerModelBaseURL:          modelSettings.SatiksmeChatAnalyzerModelBaseURL,
+		SatiksmeChatAnalyzerModelName:             modelSettings.SatiksmeChatAnalyzerModelName,
+		SatiksmeChatAnalyzerModelAPIKey:           modelSettings.SatiksmeChatAnalyzerModelAPIKey,
+		SatiksmeChatAnalyzerGoogleAPIKey:          modelSettings.SatiksmeChatAnalyzerGoogleAPIKey,
+		SatiksmeChatAnalyzerGoogleModelAuto:       modelSettings.SatiksmeChatAnalyzerGoogleModelAuto,
+		SatiksmeChatAnalyzerGoogleModelsURL:       modelSettings.SatiksmeChatAnalyzerGoogleModelsURL,
+		SatiksmeChatAnalyzerModelTimeout:          modelSettings.SatiksmeChatAnalyzerModelTimeout,
+		SatiksmeChatAnalyzerModelNativeOllama:     modelSettings.SatiksmeChatAnalyzerModelNativeOllama,
+		SatiksmeChatAnalyzerModelCallDelay:        modelSettings.SatiksmeChatAnalyzerModelCallDelay,
+		ReportDumpChat:                            strings.TrimSpace(envOr("REPORT_DUMP_CHAT", "@example_channel")),
 		ReportsChannelURL:                         strings.TrimSpace(envOr("REPORTS_CHANNEL_URL", "")),
 		CatalogMirrorDir:                          envOr("SATIKSME_CATALOG_MIRROR_DIR", "./data/catalog/source"),
 		CatalogOutputPath:                         envOr("SATIKSME_CATALOG_OUTPUT_PATH", "./data/catalog/generated/catalog.json"),
 		CatalogRefreshHours:                       refreshHours,
 		CleanupIntervalMinutes:                    cleanupIntervalMinutes,
-		LiveVehiclesSourceURL:                     strings.TrimSpace(envOr("SATIKSME_LIVE_VEHICLES_SOURCE_URL", "https://www.saraksti.lv/gpsdata.ashx?gps")),
-		SourceStopsURL:                            envOr("SATIKSME_SOURCE_STOPS_URL", "https://www.saraksti.lv/riga/stops.txt"),
-		SourceRoutesURL:                           envOr("SATIKSME_SOURCE_ROUTES_URL", "https://www.saraksti.lv/riga/routes.txt"),
+		LiveVehiclesSourceURL:                     strings.TrimSpace(envOr("SATIKSME_LIVE_VEHICLES_SOURCE_URL", "https://example.invalid/gpsdata.ashx?gps")),
+		SourceStopsURL:                            envOr("SATIKSME_SOURCE_STOPS_URL", "https://example.invalid/riga/stops.txt"),
+		SourceRoutesURL:                           envOr("SATIKSME_SOURCE_ROUTES_URL", "https://example.invalid/riga/routes.txt"),
 		SourceGTFSURL:                             envOr("SATIKSME_SOURCE_GTFS_URL", "https://data.gov.lv/dati/dataset/00000000-0000-4000-8000-000000000000/resource/00000000-0000-4000-8000-000000000000/download/marsrutusaraksti08_2026.zip"),
 	}
 
@@ -473,9 +419,6 @@ func loadCommon() (Config, error) {
 	if cfg.SatiksmeChatAnalyzerCollectionPageSize <= 0 {
 		cfg.SatiksmeChatAnalyzerCollectionPageSize = 25
 	}
-	if cfg.SatiksmeChatAnalyzerBatchLimit <= 0 {
-		cfg.SatiksmeChatAnalyzerBatchLimit = 5
-	}
 	if cfg.SatiksmeChatAnalyzerMinConfidence <= 0 || cfg.SatiksmeChatAnalyzerMinConfidence > 1 {
 		return Config{}, fmt.Errorf("SATIKSME_CHAT_ANALYZER_MIN_CONFIDENCE must be between 0 and 1")
 	}
@@ -490,39 +433,6 @@ func loadCommon() (Config, error) {
 	}
 	if cfg.SatiksmeChatAnalyzerProcessInterval < 5*time.Minute {
 		return Config{}, fmt.Errorf("SATIKSME_CHAT_ANALYZER_PROCESS_INTERVAL must be at least 5m")
-	}
-	switch cfg.SatiksmeChatAnalyzerModelProvider {
-	case "google", "openrouter", "openai", "ollama":
-	default:
-		return Config{}, fmt.Errorf("SATIKSME_CHAT_ANALYZER_MODEL_PROVIDER must be one of google, openrouter, openai, ollama")
-	}
-	if cfg.SatiksmeChatAnalyzerModelProvider != "google" {
-		cfg.SatiksmeChatAnalyzerGoogleModelAuto = false
-	} else {
-		modelBaseLower := strings.ToLower(cfg.SatiksmeChatAnalyzerModelBaseURL)
-		if strings.Contains(modelBaseLower, "openrouter.ai") || strings.Contains(modelBaseLower, "ollama") || strings.Contains(modelBaseLower, "satiksme_qwen") {
-			cfg.SatiksmeChatAnalyzerModelBaseURL = defaultModelBaseURL
-		}
-		modelNameLower := strings.ToLower(cfg.SatiksmeChatAnalyzerModelName)
-		if strings.Contains(modelNameLower, "openrouter") || strings.Contains(modelNameLower, "qwen") {
-			cfg.SatiksmeChatAnalyzerModelName = "auto"
-			cfg.SatiksmeChatAnalyzerGoogleModelAuto = true
-		}
-	}
-	if cfg.SatiksmeChatAnalyzerModelTimeout <= 0 {
-		return Config{}, fmt.Errorf("SATIKSME_CHAT_ANALYZER_MODEL_TIMEOUT must be positive")
-	}
-	if cfg.SatiksmeChatAnalyzerModelCallDelay < 0 {
-		return Config{}, fmt.Errorf("SATIKSME_CHAT_ANALYZER_MODEL_CALL_DELAY must not be negative")
-	}
-	if cfg.SatiksmeChatAnalyzerRetryBaseDelay <= 0 {
-		return Config{}, fmt.Errorf("SATIKSME_CHAT_ANALYZER_RETRY_BASE_DELAY must be positive")
-	}
-	if cfg.SatiksmeChatAnalyzerRetryMaxDelay <= 0 {
-		return Config{}, fmt.Errorf("SATIKSME_CHAT_ANALYZER_RETRY_MAX_DELAY must be positive")
-	}
-	if cfg.SatiksmeChatAnalyzerRetryMaxDelay < cfg.SatiksmeChatAnalyzerRetryBaseDelay {
-		cfg.SatiksmeChatAnalyzerRetryMaxDelay = cfg.SatiksmeChatAnalyzerRetryBaseDelay
 	}
 	if cfg.SatiksmeChatAnalyzerEnabled {
 		if cfg.SatiksmeChatAnalyzerAPIID <= 0 {
@@ -553,7 +463,7 @@ func loadCommon() (Config, error) {
 		}
 	}
 	if cfg.ReportsChannelURL == "" && strings.HasPrefix(cfg.ReportDumpChat, "@") {
-		cfg.ReportsChannelURL = "https://t.me/" + strings.TrimPrefix(cfg.ReportDumpChat, "@")
+		cfg.ReportsChannelURL = "https://example.invalid/" + strings.TrimPrefix(cfg.ReportDumpChat, "@")
 	}
 	cfg.CatalogMirrorDir = filepath.Clean(cfg.CatalogMirrorDir)
 	cfg.CatalogOutputPath = filepath.Clean(cfg.CatalogOutputPath)

@@ -9,7 +9,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/ropepop/ops/workloads/ticket-remote/internal/phone"
+	"github.com/exampleowner/ops/workloads/ticket-remote/internal/phone"
 )
 
 type lease struct {
@@ -53,13 +53,12 @@ type Runtime struct {
 	opening                                       *opening
 	desired                                       *desired
 	reportReason                                  string
-	startInflight                                 bool
-	lastStart                                     time.Time
 	capture                                       capture
 	lastVerdict                                   string
 	lastDropTotal                                 uint64
 	handoffConnection, handoffEpoch               uint64
 	candidate                                     *Candidate
+	sliderFrame                                   sliderFrame
 	life                                          sync.RWMutex
 	desiredWake, reportWake                       chan struct{}
 	ctx                                           context.Context
@@ -169,12 +168,14 @@ func (r *Runtime) pageWarm() map[string]any {
 	}
 	return map[string]any{"retainedSessions": count, "expiresAt": expires}
 }
-func (r *Runtime) startOpening(session, run string) string {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	id := "stream:" + time.Now().UTC().Format("20060102T150405.000000000Z") + ":" + randomID()
-	r.opening = &opening{id, traceID("session", session), boundedRun(run), time.Now(), false}
-	return id
+func newOpening(session, run string) *opening {
+	now := time.Now()
+	return &opening{
+		id:      "stream:" + now.UTC().Format("20060102T150405.000000000Z") + ":" + randomID(),
+		session: traceID("session", session),
+		run:     boundedRun(run),
+		at:      now,
+	}
 }
 func (r *Runtime) joinOpening(session, run string) string {
 	r.mu.Lock()
@@ -287,22 +288,20 @@ func (r *Runtime) retainLocked(key, session string, hold time.Duration, kind, ow
 		r.addLocked(session)
 	}
 }
-func (r *Runtime) retainPage(session string, opened time.Time) {
+func (r *Runtime) openPage(session, run string, opened time.Time) {
 	r.life.RLock()
-	defer r.life.RUnlock()
 	r.mu.Lock()
-	defer r.mu.Unlock()
+	r.opening = newOpening(session, run)
 	until := opened.Add(30 * time.Minute)
-	if strings.TrimSpace(session) == "" || !until.After(time.Now()) || r.closed || r.blocked {
-		return
+	if hold := time.Until(until); hold > 0 && session != "" && !r.closed && !r.blocked {
+		key := "page_open_warm:" + session
+		if existing := r.leases[key]; existing == nil || existing.until.Before(until) {
+			r.retainLocked(key, session, hold, "page_open_warm", "")
+		}
 	}
-	key := "page_open_warm:" + session
-	if existing := r.leases[key]; existing != nil && !existing.until.Before(until) {
-		return
-	}
-	if hold := time.Until(until); hold > 0 {
-		r.retainLocked(key, session, hold, "page_open_warm", "")
-	}
+	r.mu.Unlock()
+	r.life.RUnlock()
+	r.requestCapture()
 }
 func (r *Runtime) releaseOpening(session, owner string, complete bool) {
 	r.life.RLock()
@@ -321,76 +320,21 @@ func (r *Runtime) releaseOpening(session, owner string, complete bool) {
 		r.removeLocked(l.session)
 	}
 }
-func (r *Runtime) prewarm(session, reason string, trace *string) {
+func (r *Runtime) prewarm(session string) {
 	session = strings.TrimSpace(session)
 	if session == "" {
 		session = randomID()
 	}
-	owner := ""
 	r.mu.Lock()
-	if trace != nil {
-		if *trace != "" && (!r.opening.active() || r.opening.id != *trace) {
-			if r.opening.active() && r.opening.session == traceID("session", session) {
-				r.mu.Unlock()
-				return
-			}
-		} else {
-			owner = *trace
-		}
-	} else if r.opening.active() && (r.opening.session == "" || r.opening.session == traceID("session", session)) {
-		owner = r.opening.id
-	} else {
-		owner = "stream:" + time.Now().UTC().Format("20060102T150405.000000000Z") + ":" + randomID()
-		r.opening = &opening{owner, traceID("session", session), "", time.Now(), false}
+	if !r.opening.active() || r.opening.session != traceID("session", session) {
+		r.opening = newOpening(session, "")
 	}
+	owner := r.opening.id
 	r.mu.Unlock()
 	r.retainOpening(session, 30*time.Second, "prewarm", owner)
-	r.ensureStarted(reason)
+	r.requestCapture()
 }
 func revision() string { return strconv.FormatInt(time.Now().UnixNano(), 10) + "-" + randomID() }
-func (r *Runtime) ensureStarted(reason string) {
-	health := r.app.relay.Snapshot()
-	if health.Viewers == 0 {
-		return
-	}
-	r.app.hubMu.Lock()
-	reusable := r.app.hub.reusable(health)
-	r.app.hubMu.Unlock()
-	if reusable {
-		r.requestCapture()
-		return
-	}
-	r.mu.Lock()
-	if r.blocked || r.closed || r.startInflight || !r.lastStart.IsZero() && time.Since(r.lastStart) < 2*time.Second {
-		r.mu.Unlock()
-		return
-	}
-	r.startInflight = true
-	r.lastStart = time.Now()
-	r.mu.Unlock()
-	reason = clean(reason, "stream_command")
-	r.task(func() {
-		r.life.RLock()
-		defer r.life.RUnlock()
-		r.mu.Lock()
-		admitted := !r.blocked && !r.closed
-		r.mu.Unlock()
-		if admitted && r.demand() {
-			b := r.app.activeBackend()
-			rev := revision()
-			id := clean(r.app.cfg.TicketID, "ticket") + ":" + clean(b.ID, "pixel") + ":" + rev + ":start"
-			ctx, cancel := context.WithTimeout(r.ctx, 2*time.Second)
-			_, err := r.app.store.Reducer(ctx, "append-stream-command", map[string]any{"ticketId": r.app.cfg.TicketID, "backendId": b.ID, "commandId": id, "commandType": "start", "revision": rev, "reason": reason, "payloadJson": "{\"source\":\"ticket_remote\"}", "ttlMillis": 120000, "nowArg": time.Now().UTC()})
-			cancel()
-			if err != nil {
-				r.app.logError("stream_command_publish_failed", "start", err.Error(), map[string]any{"reason": reason})
-			}
-		}
-		r.mu.Lock()
-		r.startInflight = false
-		r.mu.Unlock()
-	})
-}
 func signal(wake chan struct{}) {
 	select {
 	case wake <- struct{}{}:

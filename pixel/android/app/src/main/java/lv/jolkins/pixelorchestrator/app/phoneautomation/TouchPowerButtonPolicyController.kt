@@ -5,7 +5,7 @@ import android.content.SharedPreferences
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import lv.jolkins.pixelorchestrator.rootexec.RootExecutor
+import lv.jolkins.pixelorchestrator.deviceexec.DeviceExecutor
 
 /** Owns only Android's short power press; long press, emergency and volume policy are untouched. */
 internal interface TouchPowerButtonPolicyController {
@@ -22,11 +22,11 @@ internal interface TouchPowerButtonPolicyCheckpoint {
 }
 
 internal class AndroidTouchPowerButtonPolicyController internal constructor(
-  private val rootExecutor: RootExecutor,
+  private val deviceExecutor: DeviceExecutor,
   private val checkpoint: TouchPowerButtonPolicyCheckpoint
 ) : TouchPowerButtonPolicyController {
-  constructor(context: Context, rootExecutor: RootExecutor) : this(
-    rootExecutor,
+  constructor(context: Context, deviceExecutor: DeviceExecutor) : this(
+    deviceExecutor,
     SharedPreferencesTouchPowerButtonPolicyCheckpoint(
       context.applicationContext.getSharedPreferences("touch_power_button_policy", Context.MODE_PRIVATE)
     )
@@ -40,7 +40,7 @@ internal class AndroidTouchPowerButtonPolicyController internal constructor(
       // Synchronous durable write must precede mutation, including when the original was absent.
       if (!checkpoint.save(original) || checkpoint.load() != original) return@withLock false
     }
-    val result = rootExecutor.runScript(
+    val result = deviceExecutor.runScript(
       """
         settings put global power_button_short_press 0 || exit 1
         attempt=0
@@ -63,14 +63,14 @@ internal class AndroidTouchPowerButtonPolicyController internal constructor(
     val command = original.value?.let {
       "settings put global power_button_short_press '${it.replace("'", "'\\''")}'"
     } ?: "settings delete global power_button_short_press"
-    if (!rootExecutor.runScript(command, timeout = 3.seconds).ok) return@withLock false
+    if (!deviceExecutor.runScript(command, timeout = 3.seconds).ok) return@withLock false
     if (readSetting() != original) return@withLock false
     checkpoint.clear() && checkpoint.load() == null
   }
 
   private suspend fun readSetting(): TouchPowerButtonOriginalSetting? {
     // Preserve absence independently of the textual value, unlike `settings get`'s null sentinel.
-    val result = rootExecutor.runScript(
+    val result = deviceExecutor.runScript(
       "settings_snapshot=${'$'}(settings list global) || exit 1\nprintf '%s\\n' \"${'$'}settings_snapshot\" | sed -n '/^power_button_short_press=/p'",
       timeout = 3.seconds
     )

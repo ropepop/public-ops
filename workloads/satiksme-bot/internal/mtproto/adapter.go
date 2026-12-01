@@ -12,6 +12,7 @@ import (
 
 	"github.com/gotd/td/telegram"
 	"github.com/gotd/td/tg"
+	"github.com/gotd/td/tgerr"
 )
 
 type adapterCommand struct {
@@ -23,6 +24,8 @@ type adapterCommand struct {
 	Peer        adapterPeer `json:"peer"`
 	MinID       int         `json:"minId"`
 	Limit       int         `json:"limit"`
+	OffsetID    int         `json:"offsetId"`
+	MessageIDs  []int       `json:"messageIds"`
 	SessionData []byte      `json:"sessionData"`
 	Value       string      `json:"value"`
 	InputError  string      `json:"inputError"`
@@ -131,19 +134,29 @@ func RunMTProtoAdapter(ctx context.Context, input io.Reader, output io.Writer) e
 				if command.Operation == "finish" {
 					return nil
 				}
-				if command.Operation != "history" {
+				var rows any
+				switch command.Operation {
+				case "history":
+					messages, err := FetchMessages(ctx, client.API(), peer, command.MinID, command.Limit)
+					if err != nil {
+						return err
+					}
+					items := make([]adapterMessage, 0, len(messages))
+					for _, msg := range messages {
+						if msg != nil {
+							items = append(items, rawMessage(msg))
+						}
+					}
+					rows = items
+				case "export-history":
+					rows, err = fetchExportHistory(ctx, client.API(), peer, command.OffsetID, command.Limit)
+				case "export-parents":
+					rows, err = fetchExportParents(ctx, client.API(), peer, command.MessageIDs)
+				default:
 					return fmt.Errorf("unexpected adapter operation")
 				}
-				messages, err := FetchMessages(ctx, client.API(), peer, command.MinID, command.Limit)
 				if err != nil {
 					return err
-				}
-				rows := make([]adapterMessage, 0, len(messages))
-				for _, msg := range messages {
-					if msg == nil {
-						continue
-					}
-					rows = append(rows, rawMessage(msg))
 				}
 				if err := write(map[string]any{"messages": rows}); err != nil {
 					return err
@@ -157,7 +170,12 @@ func RunMTProtoAdapter(ctx context.Context, input io.Reader, output io.Writer) e
 			// Only bounded codes cross the process boundary; remote errors may
 			// contain source descriptors or sensitive request material.
 			code := ErrorCode(err)
-			if err := write(map[string]string{"error": "telegram collection failed", "code": code}); err != nil {
+			failure := map[string]any{"error": "telegram collection failed", "code": code}
+			if wait, ok := tgerr.AsFloodWait(err); ok {
+				failure["code"] = "telegram_flood_wait"
+				failure["retryAfterSeconds"] = max(int64(wait.Seconds()), 0)
+			}
+			if err := write(failure); err != nil {
 				return err
 			}
 		} else if err := write(map[string]bool{"finished": true}); err != nil {

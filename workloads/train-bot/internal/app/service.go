@@ -8,13 +8,13 @@ import (
 	"strings"
 	"time"
 
-	"github.com/ropepop/ops/workloads/train-bot/internal/domain"
-	"github.com/ropepop/ops/workloads/train-bot/internal/reports"
-	"github.com/ropepop/ops/workloads/train-bot/internal/ride"
-	"github.com/ropepop/ops/workloads/train-bot/internal/routecatalog"
-	"github.com/ropepop/ops/workloads/train-bot/internal/schedule"
-	"github.com/ropepop/ops/workloads/train-bot/internal/stationsearch"
-	"github.com/ropepop/ops/workloads/train-bot/internal/store"
+	"github.com/exampleowner/ops/workloads/train-bot/internal/domain"
+	"github.com/exampleowner/ops/workloads/train-bot/internal/reports"
+	"github.com/exampleowner/ops/workloads/train-bot/internal/ride"
+	"github.com/exampleowner/ops/workloads/train-bot/internal/routecatalog"
+	"github.com/exampleowner/ops/workloads/train-bot/internal/schedule"
+	"github.com/exampleowner/ops/workloads/train-bot/internal/stationsearch"
+	"github.com/exampleowner/ops/workloads/train-bot/internal/store"
 )
 
 type Service struct {
@@ -218,20 +218,6 @@ func (s *Service) SetAlertsEnabled(ctx context.Context, userID int64, enabled bo
 
 func (s *Service) SetLanguage(ctx context.Context, userID int64, lang domain.Language) error {
 	return s.store.SetLanguage(ctx, userID, lang)
-}
-
-func (s *Service) ResetTestUser(ctx context.Context, userID int64) error {
-	if s == nil || s.store == nil {
-		return nil
-	}
-	return s.store.ResetTestUser(ctx, userID)
-}
-
-func (s *Service) ConsumeTestLoginTicket(ctx context.Context, nonceHash string, userID int64, expiresAt time.Time) (bool, error) {
-	if s == nil || s.store == nil {
-		return true, nil
-	}
-	return s.store.ConsumeTestLoginTicket(ctx, nonceHash, userID, expiresAt)
 }
 
 func (s *Service) SetAlertStyle(ctx context.Context, userID int64, style domain.AlertStyle) error {

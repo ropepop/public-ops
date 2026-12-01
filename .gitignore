@@ -30,7 +30,6 @@ dist/
 .artifacts/
 .host-mirror-pull.*/
 dogfood-output/
-orchestrator/.artifacts/
 output/
 workloads/*/.artifacts/
 workloads/*/bin/
@@ -38,9 +37,6 @@ workloads/*/dogfood-output/
 workloads/*/output/
 workloads/*/tmp/
 workloads/*/bot
-orchestrator/android-orchestrator/.kotlin/
-orchestrator/android-orchestrator/runtime-tests/debug-helper.*.sh
-"$TMP"
 infra/example.invalid/docker/env/example.invalid.env
 
 # Stable local browser session exports and sensitive browser captures
@@ -63,7 +59,6 @@ security-audits/
 /ops/reports/*.log
 /*.png
 
-# Keep evidence tracked by default under ops/evidence.
 # The active private host mirror remains tracked by explicit user decision, but
 # ad hoc history copies and newly split analyzer credentials must never be added.
 infra/example.invalid/host-mirror/etc/example.invalid/env/*.bak*

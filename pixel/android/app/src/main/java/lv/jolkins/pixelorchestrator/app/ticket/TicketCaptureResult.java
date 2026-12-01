@@ -52,10 +52,10 @@ final class TicketCaptureResult<T> implements AutoCloseable {
 
   T await(long timeout, TimeUnit unit) throws InterruptedException, ExecutionException, TimeoutException {
     try {
-      if (!ready.await(timeout, unit)) throw new TimeoutException("secure_screen_capture_timed_out");
+      if (!ready.await(timeout, unit)) throw new TimeoutException("display_capture_timed_out");
       synchronized (this) {
         if (closed) throw new IllegalStateException("capture result already consumed or abandoned");
-        if (failure != null) throw new ExecutionException("secure_screen_capture_failed", failure);
+        if (failure != null) throw new ExecutionException("display_capture_failed", failure);
         T result = value;
         value = null;
         closed = true;

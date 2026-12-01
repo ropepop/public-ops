@@ -593,7 +593,7 @@ func platformCharts(infoURL, chartsURL, containers string) {
 	require(len(containerNames) > 0, "no running example.invalid containers were available for Netdata validation")
 	services := []string{}
 	for _, name := range []string{"containerd", "docker", "netdata", "ssh", "tailscaled"} {
-		services = append(services, "systemdunits_kitty-gration-core.unit_"+name+"_service_state")
+		services = append(services, "systemdunits_example-host-core.unit_"+name+"_service_state")
 	}
 	deadline := time.Now().Add(90 * time.Second)
 	var retained any

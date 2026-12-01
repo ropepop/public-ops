@@ -133,6 +133,10 @@ export function checkMonitoringDue(ctx:Context,ticket:string,clock:bigint){
     reconcileDeliveries(ctx,row,clock);
   }
   for(const delivery of ctx.db.ticketremote_push_delivery.ticketId.filter(ticket)){
+    if(delivery.status==='sending'&&delivery.attempts>=MAX_ATTEMPTS&&delivery.claimUntilMs<=clock){
+      // The sender exhausted its budget without confirming delivery.
+      ctx.db.ticketremote_push_delivery.id.update({...delivery,status:'failed',claimId:'',claimUntilMs:0n});
+    }
     if(delivery.expiresAtMs>clock)continue;
     const current=ctx.db.ticketremote_monitoring_health.id.find(phoneId(ticket,'pixel'));
     if(current?.enabled&&current.incidentId===delivery.incidentId)continue;

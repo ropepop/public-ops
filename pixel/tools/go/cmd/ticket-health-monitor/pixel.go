@@ -8,6 +8,10 @@ import (
 
 func selectPixelHealth(h any) object {
 	r := get(h, "recovery")
+	goalObservation := "unknown"
+	if get(h, "ticketState", "lastReason") == "ticket_goal_observation_paused" {
+		goalObservation = "paused"
+	}
 	failure := func(field string) any {
 		value := get(r, field)
 		if value == nil || value == "" {
@@ -21,7 +25,8 @@ func selectPixelHealth(h any) object {
 		"hardware_h264":            object{"active": boolValue(get(h, "hardwareH264", "active")), "available": boolValue(get(h, "hardwareH264", "available")), "visibility": enumValue(get(h, "hardwareH264", "lastVisibilityCheckResult"), visibility, "other", true)},
 		"stream_pipeline":          object{"video_clients": optionalInt(get(h, "streamPipeline", "videoClients"), 0, 1000000000000), "encoder_running": boolValue(get(h, "hardwareH264", "active")), "last_frame_sent_ago_millis": optionalInt(get(h, "streamPipeline", "lastFrameSentAgoMillis"), -1, 1000000000000)},
 		"ticket_state":             enumValue(get(h, "ticketState", "state"), ticketStates, "other", true), "vivi_state": enumValue(get(h, "viviState", "state"), viviStates, "OTHER_VIVI", false),
-		"recovery": object{"desired_stage": enumValue(get(r, "desiredRecoveryStage"), recoveryStages, "other", true), "desired_result": enumValue(get(r, "lastDesiredRecoveryResult"), recoveryResults, "other", true), "desired_failure": failure("lastDesiredRecoveryFailureReason"), "stream_stage": enumValue(get(r, "streamStage"), recoveryStages, "other", true), "stream_result": enumValue(get(r, "lastStreamRecoveryResult"), recoveryResults, "other", true), "stream_failure": failure("lastStreamRecoveryFailureReason")},
+		"ticket_goal_observation": goalObservation,
+		"recovery":                object{"desired_stage": enumValue(get(r, "desiredRecoveryStage"), recoveryStages, "other", true), "desired_result": enumValue(get(r, "lastDesiredRecoveryResult"), recoveryResults, "other", true), "desired_failure": failure("lastDesiredRecoveryFailureReason"), "stream_stage": enumValue(get(r, "streamStage"), recoveryStages, "other", true), "stream_result": enumValue(get(r, "lastStreamRecoveryResult"), recoveryResults, "other", true), "stream_failure": failure("lastStreamRecoveryFailureReason")},
 	}
 }
 func pixelContract(h any) bool {

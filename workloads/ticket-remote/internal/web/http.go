@@ -101,9 +101,9 @@ func (a *App) dispatch(req *requestContext, raw, path string) *Response {
 		}
 		_, _ = req.bytes(1024)
 		if a.stream != nil {
-			a.stream.prewarm(m.sessionID, "stream_prewarm", nil)
+			a.stream.prewarm(m.sessionID)
 		}
-		return response(202, map[string]any{"ok": true, "prewarmMs": 30000, "streamMode": "root_hardware_h264"})
+		return response(202, map[string]any{"ok": true, "prewarmMs": 30000, "streamMode": "display_hardware_h264"})
 	case "/api/v1/internal/service-events":
 		return a.serviceEvent(req)
 	case "/api/v1/activity":
@@ -114,10 +114,8 @@ func (a *App) dispatch(req *requestContext, raw, path string) *Response {
 		return a.adminPage(req)
 	default:
 		if strings.HasPrefix(path, "/static/") {
-			if !a.guestAssetAllowed(req) {
-				if _, out := a.requireMember(req); out != nil {
-					return out
-				}
+			if _, out := a.member(req, memberOptions{requireFresh: true, writeSession: true, snapshotProjection: "membership"}); out != nil && !a.guestAssetAllowed(req) {
+				return out
 			}
 			return staticAsset(req, raw)
 		}

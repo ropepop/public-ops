@@ -152,7 +152,7 @@ func inventoryClasses(path string) map[inventoryKey]inventoryEntry {
 		access, ok := defaultValue(v, "expectedAccess", "").(string)
 		require(ok && (access == "" || access == "private" || access == "public"), "classification expected access is invalid")
 		if kind == "test_log_exception" {
-			require(database == "operational-logging-prod" && table == "multimusic_test_event" && access == "private", "test log exception is limited to private operational-logging-prod.multimusic_test_event")
+			require(database == "example-service-05" && table == "multimusic_test_event" && access == "private", "test log exception is limited to private example-service-05.multimusic_test_event")
 		}
 		key := inventoryKey{database, table}
 		_, exists := out[key]

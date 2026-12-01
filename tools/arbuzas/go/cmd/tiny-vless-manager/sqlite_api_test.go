@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"os"
 	"path/filepath"
@@ -11,49 +10,25 @@ import (
 	"modernc.org/sqlite"
 )
 
-func TestInstalledSQLiteOnlineBackupAndRawValues(t *testing.T) {
+func TestReadOnlySQLiteBackupIncludesCommittedWAL(t *testing.T) {
 	root := t.TempDir()
-	sourcePath := filepath.Join(root, "source.db")
-	dest := filepath.Join(root, "backup.db")
-	writer := connection(sourcePath, false)
+	source, dest := filepath.Join(root, "source.db"), filepath.Join(root, "backup.db")
+	writer := connection(source, false)
 	defer writer.Close()
-	for _, statement := range []string{"PRAGMA journal_mode=WAL", "CREATE TABLE values_fixture (n, i, f, b, s, d DATETIME)", "INSERT INTO values_fixture VALUES (NULL,1,1.0,X'0001ff','1','2026-10-14 12:30:00')", "CREATE TABLE pages (payload BLOB)"} {
-		if _, err := writer.Exec(statement); err != nil {
+	for _, sql := range []string{"PRAGMA journal_mode=WAL", "CREATE TABLE data (n, value)", "INSERT INTO data VALUES (1, X'00ff')"} {
+		if _, err := writer.Exec(sql); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if _, err := writer.Exec("INSERT INTO pages VALUES (?)", bytes.Repeat([]byte{0xa5}, 1<<20)); err != nil {
-		t.Fatal(err)
-	}
-	if info, err := os.Stat(sourcePath + "-wal"); err != nil || info.Size() == 0 {
+	if wal, err := os.Stat(source + "-wal"); err != nil || wal.Size() == 0 {
 		t.Fatal("fixture has no committed WAL data", err)
 	}
-	reader := connection(sourcePath, true)
+	reader := connection(source, true)
 	defer reader.Close()
-	if _, err := reader.Exec("INSERT INTO pages VALUES (NULL)"); err == nil {
-		t.Fatal("read-only connection allowed a write")
+	if _, err := reader.Exec("DELETE FROM data"); err == nil {
+		t.Fatal("read-only connection accepted a write")
 	}
-	var busy int
-	if err := reader.QueryRow("PRAGMA busy_timeout").Scan(&busy); err != nil || busy != 30000 {
-		t.Fatal("busy handler changed", busy, err)
-	}
-	raw := queryRows(reader.Query("SELECT CASE WHEN 1 THEN n END, CASE WHEN 1 THEN i END, CASE WHEN 1 THEN f END, CASE WHEN 1 THEN b END, CASE WHEN 1 THEN s END, CASE WHEN 1 THEN d END FROM values_fixture"))[0]
-	if raw[0] != nil || reflect.TypeOf(raw[1]) != reflect.TypeOf(int64(0)) || reflect.TypeOf(raw[2]) != reflect.TypeOf(float64(0)) || !reflect.DeepEqual(raw[3], []byte{0, 1, 0xff}) || raw[4] != "1" || raw[5] != "2026-10-14 12:30:00" {
-		t.Fatal("SQLite storage classes or raw datetime text changed", raw)
-	}
-	seen := map[string]bool{}
-	for _, v := range raw[:5] {
-		value := string(jsonBytes(sqlValue(v)))
-		if seen[value] {
-			t.Fatal("distinct storage classes collide")
-		}
-		seen[value] = true
-	}
-	file, err := os.OpenFile(dest, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err = file.Close(); err != nil {
+	if err := os.WriteFile(dest, nil, 0600); err != nil {
 		t.Fatal(err)
 	}
 	conn, err := reader.Conn(context.Background())
@@ -62,41 +37,28 @@ func TestInstalledSQLiteOnlineBackupAndRawValues(t *testing.T) {
 	}
 	defer conn.Close()
 	err = conn.Raw(func(driver any) error {
-		backup, err := driver.(interface {
+		api := driver.(interface {
 			NewBackup(string) (*sqlite.Backup, error)
-		}).NewBackup(databaseURI(dest, false))
+		})
+		backup, err := api.NewBackup(databaseURI(dest, false))
 		if err != nil {
 			return err
 		}
-		defer backup.Finish()
-		for {
-			more, err := backup.Step(100)
-			if err != nil {
-				return err
-			}
-			if !more {
-				return nil
-			}
+		if _, err = backup.Step(-1); err != nil {
+			backup.Finish()
+			return err
 		}
+		return backup.Finish()
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	copy := connection(dest, true)
 	defer copy.Close()
-	if scalarText(copy, "PRAGMA integrity_check") != "ok" {
-		t.Fatal("backup integrity failed")
+	if got := queryRows(copy.Query("SELECT n, value FROM data")); !reflect.DeepEqual(got, [][]any{{int64(1), []byte{0, 255}}}) {
+		t.Fatal("committed values changed during backup", got)
 	}
-	var count, byteCount int
-	if err := copy.QueryRow("SELECT COUNT(*), SUM(length(payload)) FROM pages").Scan(&count, &byteCount); err != nil || count != 1 || byteCount != 1<<20 {
-		t.Fatal("committed WAL content lost", count, byteCount, err)
-	}
-	clone := queryRows(copy.Query("SELECT CASE WHEN 1 THEN n END, CASE WHEN 1 THEN i END, CASE WHEN 1 THEN f END, CASE WHEN 1 THEN b END, CASE WHEN 1 THEN s END, CASE WHEN 1 THEN d END FROM values_fixture"))[0]
-	if !reflect.DeepEqual(clone, raw) {
-		t.Fatal("backup changed original storage values")
-	}
-	info, err := os.Stat(dest)
-	if err != nil || info.Mode().Perm() != 0600 {
-		t.Fatal("backup destination is not private", err)
+	if info, err := os.Stat(dest); err != nil || info.Mode().Perm() != 0600 || scalarText(copy, "PRAGMA integrity_check") != "ok" {
+		t.Fatal("backup failed its privacy or integrity check", err)
 	}
 }

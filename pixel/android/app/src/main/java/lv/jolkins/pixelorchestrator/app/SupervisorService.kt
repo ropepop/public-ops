@@ -2,19 +2,15 @@ package lv.jolkins.pixelorchestrator.app
 
 import android.app.NotificationManager
 import android.app.Service
-import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
-import android.database.ContentObserver
-import android.net.Uri
 import android.os.Build
 import android.os.IBinder
-import android.os.Handler
-import android.os.Looper
 import android.os.SystemClock
-import android.provider.Settings
 import android.util.Log
+import java.io.FileDescriptor
+import java.io.PrintWriter
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.CoroutineScope
@@ -24,14 +20,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.callbackFlow
-import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -41,36 +30,12 @@ import lv.jolkins.pixelorchestrator.app.cpufrequency.CpuFrequencyPreferencesStor
 import lv.jolkins.pixelorchestrator.app.cpufrequency.CpuFrequencyRuntime
 import lv.jolkins.pixelorchestrator.app.cpufrequency.CpuFrequencyRuntimeState
 import lv.jolkins.pixelorchestrator.app.cpufrequency.CpuFrequencySettingsSnapshot
-import lv.jolkins.pixelorchestrator.health.HealthScope
-import lv.jolkins.pixelorchestrator.app.phoneautomation.AndroidPhoneAutomationRuntime
 import lv.jolkins.pixelorchestrator.app.phoneautomation.NotifyingPhoneAutomationSettingsStore
-import lv.jolkins.pixelorchestrator.app.phoneautomation.PhoneAutomationAccessibilityService
-import lv.jolkins.pixelorchestrator.app.phoneautomation.PhoneAutomationNotificationListenerService
-import lv.jolkins.pixelorchestrator.app.phoneautomation.PhoneAutomationPendingRecoveryAction
-import lv.jolkins.pixelorchestrator.app.phoneautomation.PhoneAutomationPendingRecoveryPhase
 import lv.jolkins.pixelorchestrator.app.phoneautomation.PhoneAutomationPreferencesStore
-import lv.jolkins.pixelorchestrator.app.phoneautomation.PhoneAutomationHandoffInterruptionDecision
-import lv.jolkins.pixelorchestrator.app.phoneautomation.PhoneAutomationPrerequisiteIssue
-import lv.jolkins.pixelorchestrator.app.phoneautomation.PhoneAutomationPrerequisiteSnapshot
-import lv.jolkins.pixelorchestrator.app.phoneautomation.PhoneAutomationRecoveryRequest
-import lv.jolkins.pixelorchestrator.app.phoneautomation.PhoneAutomationCoordinator
-import lv.jolkins.pixelorchestrator.app.phoneautomation.PhoneAutomationRuntimeState
-import lv.jolkins.pixelorchestrator.app.phoneautomation.PhoneAutomationServiceBridge
-import lv.jolkins.pixelorchestrator.app.phoneautomation.PhoneAutomationServicePermissions
 import lv.jolkins.pixelorchestrator.app.phoneautomation.PhoneAutomationSettingsSnapshot
 import lv.jolkins.pixelorchestrator.app.phoneautomation.PhoneAutomationSettingsStore
-import lv.jolkins.pixelorchestrator.app.phoneautomation.PhoneAutomationSupervisorController
 import lv.jolkins.pixelorchestrator.app.phoneautomation.PhonePortraitLock
-import lv.jolkins.pixelorchestrator.app.phoneautomation.PhoneAutomationWakeReason
-import lv.jolkins.pixelorchestrator.app.phoneautomation.PhoneAutomationWakeScheduleAction
-import lv.jolkins.pixelorchestrator.app.phoneautomation.PhoneAutomationWakeScheduler
-import lv.jolkins.pixelorchestrator.app.phoneautomation.AndroidPhoneAutomationWakeAlarmClient
 import lv.jolkins.pixelorchestrator.app.phoneautomation.TouchBrightnessRuntime
-import lv.jolkins.pixelorchestrator.app.phoneautomation.TouchBrightnessRuntimeState
-import lv.jolkins.pixelorchestrator.app.phoneautomation.hasQueuedPendingRecovery
-import lv.jolkins.pixelorchestrator.app.phoneautomation.issueFor
-import lv.jolkins.pixelorchestrator.app.phoneautomation.isProtectedSpeedtestHandoffInProgress
-import lv.jolkins.pixelorchestrator.app.phoneautomation.shouldDeferPhoneAutomationPrerequisiteRecovery
 import lv.jolkins.pixelorchestrator.app.ticket.TicketScreenConfig
 import lv.jolkins.pixelorchestrator.app.ticket.TicketServicePreferencesStore
 import lv.jolkins.pixelorchestrator.app.ticket.TicketServiceRuntimeState
@@ -85,8 +50,7 @@ import lv.jolkins.pixelorchestrator.app.telemetry.OrchestratorTelemetryPriority
 import lv.jolkins.pixelorchestrator.app.telemetry.OrchestratorTelemetryResult
 import lv.jolkins.pixelorchestrator.app.telemetry.OrchestratorTelemetryRuntime
 import lv.jolkins.pixelorchestrator.app.telemetry.OrchestratorTelemetryStatus
-import lv.jolkins.pixelorchestrator.rootexec.SuRootExecutor
-import kotlin.time.Duration
+import lv.jolkins.pixelorchestrator.deviceexec.DeviceShellExecutor
 
 internal enum class TicketServiceEnableRequestDecision {
   NOT_REQUESTED,
@@ -97,21 +61,16 @@ internal enum class TicketServiceEnableRequestDecision {
 class SupervisorService : Service() {
   private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
   private lateinit var phoneAutomationStore: PhoneAutomationSettingsStore
-  private lateinit var phoneAutomationRuntime: AndroidPhoneAutomationRuntime
   private lateinit var touchBrightnessRuntime: TouchBrightnessRuntime
   private lateinit var cpuFrequencyStore: CpuFrequencyPreferencesStore
   private lateinit var cpuFrequencyRuntime: CpuFrequencyRuntime
   private lateinit var ticketServiceStore: TicketServiceSettingsStore
-  private lateinit var phoneAutomationSupervisorController: PhoneAutomationSupervisorController
-  private lateinit var phoneAutomationWakeScheduler: PhoneAutomationWakeScheduler
-  private lateinit var prerequisiteMonitor: PhoneAutomationPrerequisiteMonitor
-  private var prerequisiteMonitorJob: Job? = null
   private var ticketServiceMonitorJob: Job? = null
   private var portraitLockMaintenanceJob: Job? = null
+  @Volatile private var lastPortraitCheck: PhonePortraitLock.EnsureResult? = null
   private var frequentMaintenanceJob: Job? = null
   private val ticketServiceEnsureMutex = Mutex()
-  private val ticketReadinessRootExecutor = SuRootExecutor()
-  private var deferredTouchBrightnessResumeRequested: Boolean = false
+  private val ticketReadinessDeviceExecutor = DeviceShellExecutor()
   private var runtimeMaintenanceStarted = false
   private var activePreviewCommands = 0
   private var newestPreviewStartId = 0
@@ -119,32 +78,22 @@ class SupervisorService : Service() {
   override fun onCreate() {
     super.onCreate()
     try {
-      phoneAutomationWakeScheduler = PhoneAutomationWakeScheduler(
-        alarmClient = AndroidPhoneAutomationWakeAlarmClient(this)
-      )
       val rawPhoneAutomationStore = PhoneAutomationPreferencesStore(this)
       phoneAutomationStore = NotifyingPhoneAutomationSettingsStore(rawPhoneAutomationStore) { snapshot ->
         handlePhoneAutomationSnapshotChanged(snapshot)
       }
-      phoneAutomationRuntime = AndroidPhoneAutomationRuntime(
-        context = this,
-        scope = serviceScope,
-        settingsStore = phoneAutomationStore,
-        rootExecutor = SuRootExecutor(),
-        onSnapshotChanged = ::updateForegroundNotification
-      )
       touchBrightnessRuntime = TouchBrightnessRuntime(
         context = this,
         scope = serviceScope,
         settingsStore = phoneAutomationStore,
-        rootExecutor = SuRootExecutor(),
+        deviceExecutor = DeviceShellExecutor(),
         onSnapshotChanged = ::updateForegroundNotification
       )
       cpuFrequencyStore = CpuFrequencyPreferencesStore(this)
       ticketServiceStore = TicketServicePreferencesStore(this)
       cpuFrequencyRuntime = CpuFrequencyRuntime(
         settingsStore = cpuFrequencyStore,
-        rootExecutor = SuRootExecutor(),
+        deviceExecutor = DeviceShellExecutor(),
         scope = serviceScope,
         onChanged = {
           updateForegroundNotification(
@@ -153,13 +102,6 @@ class SupervisorService : Service() {
           )
         }
       )
-      phoneAutomationSupervisorController = PhoneAutomationSupervisorController(
-        settingsStore = phoneAutomationStore,
-        runtimeController = phoneAutomationRuntime,
-        touchBrightnessRuntimeController = touchBrightnessRuntime,
-        logger = { message -> Log.i("PhoneAutomationSupervisor", message) }
-      )
-      prerequisiteMonitor = PhoneAutomationPrerequisiteMonitor(this)
       NotificationHelper.ensureChannel(this)
       promoteToForeground()
     } catch (cancelled: CancellationException) {
@@ -171,6 +113,11 @@ class SupervisorService : Service() {
 
   override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
     val action = intent?.action
+    if (!isSupportedAction(action)) {
+      Log.w(TAG, "unsupported_supervisor_action")
+      if (!runtimeMaintenanceStarted) stopSelfResult(startId)
+      return if (runtimeMaintenanceStarted) START_STICKY else START_NOT_STICKY
+    }
     val commandAction = OrchestratorShellCommand.normalizeAction(intent?.getStringExtra(OrchestratorShellCommand.EXTRA_ACTION))
     val component = intent?.getStringExtra(EXTRA_COMPONENT).orEmpty()
     val bootEventToken = intent?.getStringExtra(EXTRA_BOOT_EVENT_TOKEN).orEmpty()
@@ -179,12 +126,20 @@ class SupervisorService : Service() {
     val cleanupPreview = action == ACTION_CLEANUP && dryRun
     if (!cleanupPreview && !runtimeMaintenanceStarted) {
       runtimeMaintenanceStarted = true
+      PhoneAutomationPreferencesStore(this).retireLegacyAutomation()
+      val retiredWake = android.app.PendingIntent.getForegroundService(
+        this, 4004,
+        Intent(this, SupervisorService::class.java).setAction("lv.jolkins.pixelorchestrator.action.PHONE_AUTOMATION_WAKE"),
+        android.app.PendingIntent.FLAG_NO_CREATE or android.app.PendingIntent.FLAG_IMMUTABLE
+      )
+      retiredWake?.let {
+        getSystemService(android.app.AlarmManager::class.java)?.cancel(it)
+        it.cancel()
+      }
       startPortraitLockMaintenance()
       val cleanupSchedule = WeeklyCleanupScheduler(this).scheduleNext(reason = "service_create")
       startGeneralTelemetry(cleanupSchedule)
       startFrequentMaintenance(AppGraph.facade(this))
-      reschedulePhoneAutomationWake(reason = "service_create", force = true)
-      startPhoneAutomationPrerequisiteMonitor()
     }
     val fastTicketRedeploy =
       intent?.getBooleanExtra(EXTRA_FAST_TICKET_REDEPLOY, false) == true &&
@@ -207,24 +162,13 @@ class SupervisorService : Service() {
       )
     }
     val cleanupTrigger = intent?.getStringExtra(EXTRA_CLEANUP_TRIGGER).orEmpty()
-    val wakeReason = intent?.getStringExtra(EXTRA_PHONE_AUTOMATION_WAKE_REASON).orEmpty()
-    val wakeDeadlineAtMillis = intent?.getLongExtra(EXTRA_PHONE_AUTOMATION_WAKE_DEADLINE_AT_MILLIS, 0L) ?: 0L
-    val wakeToken = intent?.getStringExtra(EXTRA_PHONE_AUTOMATION_WAKE_TOKEN).orEmpty()
     val facade = AppGraph.facade(this)
     val resultAction = commandAction.ifBlank { OrchestratorShellCommand.fromSupervisorAction(action).orEmpty() }
     val actionStartedAtMillis = SystemClock.elapsedRealtime()
     val telemetryComponent = telemetryComponent(action, component)
-    val ignorePhoneAutomationWake = action == ACTION_PHONE_AUTOMATION_WAKE &&
-      shouldIgnorePhoneAutomationWake(
-        wakeReason = wakeReason,
-        wakeDeadlineAtMillis = wakeDeadlineAtMillis,
-        wakeToken = wakeToken
-      )
     if (
       ticketServiceEnableDecision != TicketServiceEnableRequestDecision.REJECT &&
-      !cleanupPreview &&
-      action != ACTION_INTERRUPT_PHONE_AUTOMATION_HANDOFF &&
-      !ignorePhoneAutomationWake
+      !cleanupPreview
     ) {
       syncPhoneAutomation(trigger = action ?: "resume_supervision")
       syncCpuFrequency(trigger = action ?: "resume_supervision")
@@ -266,7 +210,7 @@ class SupervisorService : Service() {
         ACTION_BOOTSTRAP -> facade.bootstrapStack()
         ACTION_START_ALL -> facade.startAll()
         ACTION_STOP_ALL -> facade.stopAll()
-        ACTION_HEALTH -> facade.runHealthCheck(HealthScope.FULL)
+        ACTION_HEALTH -> facade.runHealthCheck()
         ACTION_START_COMPONENT -> facade.startComponent(component)
         ACTION_STOP_COMPONENT -> facade.stopComponent(component)
         ACTION_RESTART_COMPONENT -> facade.restartComponent(component)
@@ -304,7 +248,6 @@ class SupervisorService : Service() {
           }
         }
         ACTION_HEALTH_COMPONENT -> facade.healthComponent(component)
-        ACTION_SYNC_DDNS -> facade.syncDdnsNow()
         ACTION_EXPORT_BUNDLE -> facade.exportSupportBundle(includeSecrets = false)
         ACTION_TICKET_START_SERVER -> {
           requestTicketStreamService(
@@ -320,48 +263,11 @@ class SupervisorService : Service() {
             failurePrefix = "Ticket remote server stop failed"
           )
         }
-        ACTION_REFRESH_PHONE_AUTOMATION -> FacadeOperationResult(true, "Phone automation refreshed")
+        ACTION_REFRESH_TOUCH_BRIGHTNESS -> FacadeOperationResult(true, "Touch brightness refreshed")
         ACTION_REFRESH_CPU_FREQUENCY -> FacadeOperationResult(true, "CPU and GPU cap control refreshed")
         ACTION_REFRESH_TICKET_SERVICE -> {
           syncTicketService(trigger = action, facade = facade)
           FacadeOperationResult(true, "Ticket service reliability refreshed")
-        }
-        ACTION_PHONE_AUTOMATION_WAKE -> FacadeOperationResult(
-          true,
-          if (ignorePhoneAutomationWake) {
-            "Phone automation wake ignored as stale"
-          } else if (wakeReason.isBlank()) {
-            "Phone automation wake handled"
-          } else {
-            "Phone automation wake handled ($wakeReason@$wakeDeadlineAtMillis)"
-          }
-        )
-        ACTION_INTERRUPT_PHONE_AUTOMATION_HANDOFF -> {
-          val decision = phoneAutomationSupervisorController.interruptProtectedHandoff(
-            detail = "Speedtest restart was interrupted because the app was opened"
-          )
-          val snapshot = phoneAutomationStore.load()
-          updateForegroundNotification(snapshot)
-          Log.i(
-            TAG,
-            "phone_automation_handoff_interrupt decision=$decision enabled=${snapshot.enabled} runtime=${snapshot.runtimeState.wireName}"
-          )
-          FacadeOperationResult(
-            true,
-            when (decision) {
-              PhoneAutomationHandoffInterruptionDecision.INTERRUPTED -> {
-                "Phone automation handoff interrupted"
-              }
-
-              PhoneAutomationHandoffInterruptionDecision.IGNORED_NOT_IN_FLIGHT -> {
-                "No protected phone automation handoff was active"
-              }
-
-              PhoneAutomationHandoffInterruptionDecision.IGNORED_NOT_ENABLED -> {
-                "Phone automation is disabled"
-              }
-            }
-          )
         }
         ACTION_CLEANUP -> facade.runCleanup(
           trigger = CleanupTrigger.fromWire(cleanupTrigger),
@@ -385,7 +291,7 @@ class SupervisorService : Service() {
       result.healthSnapshot?.let { health ->
         Log.i(
           TAG,
-          "health root=${health.rootGranted} dns=${health.dnsHealthy} ssh=${health.sshHealthy} vpn=${health.vpnHealthy} management=${health.managementHealthy} managementAuth=${health.managementAuthHealthy} train=${health.trainBotHealthy} satiksme=${health.satiksmeBotHealthy} notifier=${health.siteNotifierHealthy} remote=${health.remoteHealthy} ddns=${health.ddnsHealthy} loop=${health.supervisorLoopHealthy} deploy=${health.deployHealthy} supervisor=${health.supervisorHealthy}"
+          "health device_access=${health.deviceAccessGranted} dns=${health.dnsHealthy} ssh=${health.sshHealthy} vpn=${health.vpnHealthy} management=${health.managementHealthy} managementAuth=${health.managementAuthHealthy} train=${health.trainBotHealthy} satiksme=${health.satiksmeBotHealthy} notifier=${health.siteNotifierHealthy} remote=${health.remoteHealthy} ddns=${health.ddnsHealthy} loop=${health.supervisorLoopHealthy} deploy=${health.deployHealthy} supervisor=${health.supervisorHealthy}"
         )
       }
       if (pixelRunId.isNotBlank() && resultAction.isNotBlank()) {
@@ -419,7 +325,6 @@ class SupervisorService : Service() {
       super.onDestroy()
       return
     }
-    prerequisiteMonitorJob?.cancel()
     ticketServiceMonitorJob?.cancel()
     portraitLockMaintenanceJob?.cancel()
     frequentMaintenanceJob?.cancel()
@@ -436,10 +341,6 @@ class SupervisorService : Service() {
     }
     if (this::touchBrightnessRuntime.isInitialized) {
       touchBrightnessRuntime.stop(reason = "service_destroyed")
-    }
-    preservePhoneAutomationForServiceLoss(reason = "service_destroyed")
-    if (this::phoneAutomationStore.isInitialized) {
-      reschedulePhoneAutomationWake(reason = "service_destroyed", force = true)
     }
     serviceScope.cancel()
     super.onDestroy()
@@ -501,8 +402,10 @@ class SupervisorService : Service() {
     portraitLockMaintenanceJob?.cancel()
     portraitLockMaintenanceJob = serviceScope.launch(Dispatchers.IO) {
       while (isActive) {
-        val executor = SuRootExecutor()
-        if (!PhonePortraitLock.ensureVerified(executor)) {
+        val executor = DeviceShellExecutor()
+        val result = PhonePortraitLock.ensureVerifiedResult(this@SupervisorService, executor)
+        lastPortraitCheck = result
+        if (!result.verified) {
           Log.w(TAG, "phone portrait lock was not verified")
         }
         delay(PORTRAIT_LOCK_MAINTENANCE_INTERVAL_MILLIS)
@@ -510,10 +413,14 @@ class SupervisorService : Service() {
     }
   }
 
+  override fun dump(fd: FileDescriptor, writer: PrintWriter, args: Array<out String>) {
+    super.dump(fd, writer, args)
+    lastPortraitCheck?.let { writer.println("portrait_check=${it.outcome} duration_ms=${it.durationMillis}") }
+  }
+
   private fun telemetryEventType(action: String?): OrchestratorTelemetryEventType? {
     return when (action) {
-      null,
-      ACTION_PHONE_AUTOMATION_WAKE -> null
+      null -> null
       ACTION_START_COMPONENT,
       ACTION_STOP_COMPONENT,
       ACTION_RESTART_COMPONENT,
@@ -529,14 +436,12 @@ class SupervisorService : Service() {
     return when {
       action == ACTION_CLEANUP -> OrchestratorTelemetryComponent.CLEANUP
       action == ACTION_EXPORT_BUNDLE -> OrchestratorTelemetryComponent.DIAGNOSTICS
-      action == ACTION_REFRESH_PHONE_AUTOMATION || action == ACTION_PHONE_AUTOMATION_WAKE ||
-        action == ACTION_INTERRUPT_PHONE_AUTOMATION_HANDOFF ->
+      action == ACTION_REFRESH_TOUCH_BRIGHTNESS ->
         OrchestratorTelemetryComponent.AUTOMATION
       action == ACTION_REFRESH_CPU_FREQUENCY -> OrchestratorTelemetryComponent.CPU
       action == ACTION_REFRESH_TICKET_SERVICE || action == ACTION_TICKET_START_SERVER ||
         action == ACTION_TICKET_STOP_SERVER || component == TICKET_SERVICE_COMPONENT ->
         OrchestratorTelemetryComponent.TICKET_READINESS
-      action == ACTION_SYNC_DDNS -> OrchestratorTelemetryComponent.MANAGEMENT
       action == ACTION_HEALTH -> OrchestratorTelemetryComponent.STACK
       component == "ssh" -> OrchestratorTelemetryComponent.SSH
       component == "vpn" -> OrchestratorTelemetryComponent.VPN
@@ -557,12 +462,12 @@ class SupervisorService : Service() {
 
   private fun startGeneralTelemetry(cleanupSchedule: CleanupScheduleResult) {
     serviceScope.launch {
-      val rootExecutor = SuRootExecutor()
+      val deviceExecutor = DeviceShellExecutor()
       var sessionRecorded = false
       var scheduleRecorded = false
       while (isActive) {
         val configured = OrchestratorTelemetryRuntime.initialize(
-          rootExecutor = rootExecutor,
+          deviceExecutor = deviceExecutor,
           buildId = OrchestratorReleaseProvenance.current(AndroidAssetProvider(assets)).releaseId
         )
         if (configured && !sessionRecorded) {
@@ -687,7 +592,7 @@ class SupervisorService : Service() {
       "ticket_capture_file" -> OrchestratorTelemetryCleanupCategory.TICKET_HIERARCHY_XML
       "action_result" -> OrchestratorTelemetryCleanupCategory.DEPLOYMENT_ACTION_RESULTS
       "support_bundle" -> OrchestratorTelemetryCleanupCategory.SUPPORT_BUNDLES
-      "superuser_log_db" -> OrchestratorTelemetryCleanupCategory.ROOT_COMMAND_HISTORY
+      "superuser_log_db" -> OrchestratorTelemetryCleanupCategory.DEVICE_COMMAND_HISTORY
       "runtime_log", "runtime_log_rotation", "legacy_log" ->
         OrchestratorTelemetryCleanupCategory.STACK_LOGS
       "retired_dns_log" -> OrchestratorTelemetryCleanupCategory.DNS_HISTORY
@@ -716,16 +621,12 @@ class SupervisorService : Service() {
     const val ACTION_RESTART_COMPONENT = "lv.jolkins.pixelorchestrator.action.RESTART_COMPONENT"
     const val ACTION_REDEPLOY_COMPONENT = "lv.jolkins.pixelorchestrator.action.REDEPLOY_COMPONENT"
     const val ACTION_HEALTH_COMPONENT = "lv.jolkins.pixelorchestrator.action.HEALTH_COMPONENT"
-    const val ACTION_SYNC_DDNS = "lv.jolkins.pixelorchestrator.action.SYNC_DDNS"
     const val ACTION_EXPORT_BUNDLE = "lv.jolkins.pixelorchestrator.action.EXPORT_BUNDLE"
     const val ACTION_TICKET_START_SERVER = "lv.jolkins.pixelorchestrator.action.TICKET_START_SERVER"
     const val ACTION_TICKET_STOP_SERVER = "lv.jolkins.pixelorchestrator.action.TICKET_STOP_SERVER"
-    const val ACTION_REFRESH_PHONE_AUTOMATION = "lv.jolkins.pixelorchestrator.action.REFRESH_PHONE_AUTOMATION"
+    const val ACTION_REFRESH_TOUCH_BRIGHTNESS = "lv.jolkins.pixelorchestrator.action.REFRESH_TOUCH_BRIGHTNESS"
     const val ACTION_REFRESH_CPU_FREQUENCY = "lv.jolkins.pixelorchestrator.action.REFRESH_CPU_FREQUENCY"
     const val ACTION_REFRESH_TICKET_SERVICE = "lv.jolkins.pixelorchestrator.action.REFRESH_TICKET_SERVICE"
-    const val ACTION_PHONE_AUTOMATION_WAKE = "lv.jolkins.pixelorchestrator.action.PHONE_AUTOMATION_WAKE"
-    const val ACTION_INTERRUPT_PHONE_AUTOMATION_HANDOFF =
-      "lv.jolkins.pixelorchestrator.action.INTERRUPT_PHONE_AUTOMATION_HANDOFF"
     const val ACTION_CLEANUP = "lv.jolkins.pixelorchestrator.action.CLEANUP"
     const val EXTRA_COMPONENT = OrchestratorShellCommand.EXTRA_COMPONENT
     const val EXTRA_BOOT_EVENT_TOKEN = "orchestrator_boot_event_token"
@@ -734,12 +635,7 @@ class SupervisorService : Service() {
     const val EXTRA_FAST_TICKET_REDEPLOY = OrchestratorShellCommand.EXTRA_FAST_TICKET_REDEPLOY
     const val EXTRA_ENABLE_TICKET_SERVICE = OrchestratorShellCommand.EXTRA_ENABLE_TICKET_SERVICE
     const val EXTRA_CLEANUP_TRIGGER = "orchestrator_cleanup_trigger"
-    const val EXTRA_PHONE_AUTOMATION_WAKE_REASON = "phone_automation_wake_reason"
-    const val EXTRA_PHONE_AUTOMATION_WAKE_DEADLINE_AT_MILLIS = "phone_automation_wake_deadline_at_millis"
-    const val EXTRA_PHONE_AUTOMATION_WAKE_TOKEN = "phone_automation_wake_token"
     private const val FOREGROUND_NOTIFICATION_ID = 4001
-    private const val CONNECTION_DROP_DEBOUNCE_MILLIS = 2_000L
-    private const val DEFERRED_TOUCH_BRIGHTNESS_RESUME_TRIGGER = "deferred_touch_brightness_resume"
     private const val PORTRAIT_LOCK_MAINTENANCE_INTERVAL_MILLIS = 10_000L
     private const val FREQUENT_MAINTENANCE_INTERVAL_MILLIS = 60L * 60L * 1_000L
     // Give foreground deployment a head start; slow permission repair can outlast this grace,
@@ -754,6 +650,11 @@ class SupervisorService : Service() {
     private const val TICKET_SERVICE_STABLE_RECHECK_MILLIS = 2 * 60 * 1_000L
     private const val TELEMETRY_DRAIN_INTERVAL_MILLIS = 60_000L
     private const val MAX_TELEMETRY_DURATION_MILLIS = 7L * 24L * 60L * 60L * 1_000L
+
+    internal fun isSupportedAction(action: String?): Boolean =
+      action == null || OrchestratorShellCommand.fromSupervisorAction(action) != null ||
+        action in setOf(ACTION_BOOT_START, ACTION_BOOT_RECOVER, ACTION_REFRESH_TOUCH_BRIGHTNESS,
+          ACTION_REFRESH_CPU_FREQUENCY, ACTION_REFRESH_TICKET_SERVICE)
 
     internal fun resolveBootRecoveryMode(shouldHandleFullStart: Boolean): BootRecoveryMode {
       return if (shouldHandleFullStart) {
@@ -837,15 +738,6 @@ class SupervisorService : Service() {
         ContextCompat.startForegroundService(context, intent)
       }.getOrElse { error ->
         Log.e(TAG, "foreground_service_start_failed action=$action", error)
-        if (action != ACTION_PHONE_AUTOMATION_WAKE) {
-          runCatching {
-            PhoneAutomationWakeScheduler.rescheduleFromStore(
-              context = context,
-              reason = "foreground_service_start_failed:$action",
-              force = true
-            )
-          }
-        }
         runCatching {
           WeeklyCleanupScheduler(context).scheduleNext(reason = "foreground_service_start_failed:$action")
         }
@@ -900,43 +792,12 @@ class SupervisorService : Service() {
   }
 
   private fun syncPhoneAutomation(trigger: String) {
-    val suppressAutomationRestart = trigger == ACTION_REFRESH_PHONE_AUTOMATION &&
-      phoneAutomationStore.load().isProtectedSpeedtestHandoffInProgress()
-    val decision = phoneAutomationSupervisorController.syncFromSettings(
-      trigger = trigger,
-      suppressAutomationRestart = suppressAutomationRestart
-    )
-    val snapshot = phoneAutomationStore.load()
-    Log.i(
-      TAG,
-      "phone_automation_sync trigger=$trigger decision=$decision enabled=${snapshot.enabled} setup=${snapshot.setupState.wireName} runtime=${snapshot.runtimeState.wireName} touch_enabled=${snapshot.touchBrightnessEnabled} touch_runtime=${snapshot.touchBrightnessState.wireName}"
-    )
-    reschedulePhoneAutomationWake(snapshot = snapshot, reason = "sync:$trigger", force = false)
-    updateForegroundNotification(snapshot)
-  }
-
-  private fun shouldIgnorePhoneAutomationWake(
-    wakeReason: String,
-    wakeDeadlineAtMillis: Long,
-    wakeToken: String
-  ): Boolean {
-    if (
-      wakeReason != PhoneAutomationWakeReason.PENDING_RECOVERY.wireName ||
-      !this::phoneAutomationStore.isInitialized
-    ) {
-      return false
+    if (phoneAutomationStore.load().touchBrightnessEnabled) {
+      touchBrightnessRuntime.start()
+    } else {
+      touchBrightnessRuntime.stop(reason = "disabled:$trigger")
     }
-    val snapshot = phoneAutomationStore.load()
-    val stale = !snapshot.hasQueuedPendingRecovery() ||
-      snapshot.pendingRecoveryNotBeforeAtMillis != wakeDeadlineAtMillis ||
-      snapshot.pendingRecoveryToken != wakeToken
-    if (stale) {
-      Log.i(
-        TAG,
-        "phone_automation_wake_ignored reason=$wakeReason deadline=$wakeDeadlineAtMillis token=$wakeToken current_phase=${snapshot.pendingRecoveryPhase.wireName} current_deadline=${snapshot.pendingRecoveryNotBeforeAtMillis} current_token=${snapshot.pendingRecoveryToken}"
-      )
-    }
-    return stale
+    updateForegroundNotification()
   }
 
   private fun syncCpuFrequency(trigger: String) {
@@ -1084,72 +945,6 @@ class SupervisorService : Service() {
     }
   }
 
-  private fun startPhoneAutomationPrerequisiteMonitor() {
-    prerequisiteMonitorJob?.cancel()
-    prerequisiteMonitorJob = serviceScope.launch {
-      prerequisiteMonitor.snapshots().collectLatest { prerequisiteSnapshot ->
-        handlePhoneAutomationPrerequisiteSnapshot(prerequisiteSnapshot)
-      }
-    }
-  }
-
-  private suspend fun handlePhoneAutomationPrerequisiteSnapshot(
-    prerequisiteSnapshot: PhoneAutomationPrerequisiteSnapshot
-  ) {
-    val settingsSnapshot = phoneAutomationStore.load()
-    val issue = prerequisiteSnapshot.issueFor(settingsSnapshot) ?: return
-    if (shouldDeferPrerequisiteRecovery(settingsSnapshot, issue)) {
-      Log.i(
-        TAG,
-        "phone_automation_prerequisite_recovery_deferred reason=${issue.reasonKey} detail=${issue.detail} runtime=${settingsSnapshot.runtimeState.wireName} touch_runtime=${settingsSnapshot.touchBrightnessState.wireName}"
-      )
-      return
-    }
-
-    val confirmedIssue = if (issue.connectionOnly) {
-      delay(CONNECTION_DROP_DEBOUNCE_MILLIS)
-      val latestSettings = phoneAutomationStore.load()
-      val latestIssue = prerequisiteMonitor.readSnapshot().issueFor(latestSettings) ?: return
-      if (shouldDeferPrerequisiteRecovery(latestSettings, latestIssue)) {
-        Log.i(
-          TAG,
-          "phone_automation_prerequisite_recovery_deferred reason=${latestIssue.reasonKey} detail=${latestIssue.detail} runtime=${latestSettings.runtimeState.wireName} touch_runtime=${latestSettings.touchBrightnessState.wireName}"
-        )
-        return
-      }
-      latestIssue
-    } else {
-      issue
-    }
-
-    triggerPrerequisiteRecovery(confirmedIssue)
-  }
-
-  private fun shouldDeferPrerequisiteRecovery(
-    settingsSnapshot: PhoneAutomationSettingsSnapshot,
-    issue: PhoneAutomationPrerequisiteIssue
-  ): Boolean {
-    return shouldDeferPhoneAutomationPrerequisiteRecovery(
-      settingsSnapshot = settingsSnapshot,
-      issue = issue
-    )
-  }
-
-  private fun triggerPrerequisiteRecovery(issue: PhoneAutomationPrerequisiteIssue) {
-    val decision = phoneAutomationSupervisorController.recoverFromPrerequisiteDrift(
-      PhoneAutomationRecoveryRequest(
-        reasonKey = issue.reasonKey,
-        detail = issue.detail,
-        recoverAutomation = issue.recoverAutomation,
-        recoverTouchBrightness = issue.recoverTouchBrightness
-      )
-    )
-    Log.i(
-      TAG,
-      "phone_automation_prerequisite_recovery decision=$decision reason=${issue.reasonKey} detail=${issue.detail} automation=${issue.recoverAutomation} touch=${issue.recoverTouchBrightness}"
-    )
-  }
-
   private fun updateForegroundNotification(
     snapshot: PhoneAutomationSettingsSnapshot = phoneAutomationStore.load(),
     cpuFrequencySnapshot: CpuFrequencySettingsSnapshot = cpuFrequencyStore.load(),
@@ -1190,70 +985,12 @@ class SupervisorService : Service() {
   }
 
   private fun handlePhoneAutomationSnapshotChanged(snapshot: PhoneAutomationSettingsSnapshot) {
-    reschedulePhoneAutomationWake(snapshot = snapshot, reason = "store_change")
     updateForegroundNotification(snapshot)
-    if (
-      phoneAutomationSupervisorController.shouldResumeDeferredTouchBrightness(snapshot) &&
-      !deferredTouchBrightnessResumeRequested
-    ) {
-      deferredTouchBrightnessResumeRequested = true
-      Log.i(
-        TAG,
-        "touch_brightness_recovery_resume_requested runtime=${snapshot.runtimeState.wireName} touch_runtime=${snapshot.touchBrightnessState.wireName}"
-      )
-      serviceScope.launch {
-        try {
-          syncPhoneAutomation(trigger = DEFERRED_TOUCH_BRIGHTNESS_RESUME_TRIGGER)
-        } finally {
-          deferredTouchBrightnessResumeRequested = false
-        }
-      }
-    }
-  }
-
-  private fun reschedulePhoneAutomationWake(
-    snapshot: PhoneAutomationSettingsSnapshot = phoneAutomationStore.load(),
-    reason: String,
-    force: Boolean = false
-  ) {
-    if (!this::phoneAutomationWakeScheduler.isInitialized) {
-      return
-    }
-    val result = phoneAutomationWakeScheduler.reschedule(
-      snapshot = snapshot,
-      reason = reason,
-      force = force
-    )
-    when (result.action) {
-      PhoneAutomationWakeScheduleAction.SCHEDULED -> {
-        val plan = result.plan
-        Log.i(
-          TAG,
-          "phone_automation_wake_scheduled reason=$reason wake_reason=${plan?.reason?.wireName} deadline=${plan?.deadlineAtMillis}"
-        )
-      }
-
-      PhoneAutomationWakeScheduleAction.CANCELED -> {
-        Log.i(TAG, "phone_automation_wake_canceled reason=$reason detail=${result.detail}")
-      }
-
-      PhoneAutomationWakeScheduleAction.NOT_SCHEDULED -> {
-        Log.w(TAG, "phone_automation_wake_not_scheduled reason=$reason detail=${result.detail}")
-      }
-
-      PhoneAutomationWakeScheduleAction.UNCHANGED -> Unit
-    }
   }
 
   private fun handleForegroundTimeout(startId: Int, fgsType: Int) {
     if (!runtimeMaintenanceStarted) { stopSelfResult(startId); return }
     Log.e(TAG, "foreground_service_timeout startId=$startId fgsType=$fgsType")
-    runCatching {
-      preservePhoneAutomationForServiceLoss(reason = "foreground_service_timeout")
-    }
-    runCatching {
-      reschedulePhoneAutomationWake(reason = "foreground_service_timeout", force = true)
-    }
     runCatching {
       WeeklyCleanupScheduler(this).scheduleNext(reason = "foreground_service_timeout")
     }
@@ -1267,20 +1004,6 @@ class SupervisorService : Service() {
     if (!runtimeMaintenanceStarted) { Log.e(TAG, "preview_service_startup_failed", error); stopSelf(); return }
     Log.e(TAG, "supervisor_service_startup_failed stage=$stage", error)
     runCatching {
-      val snapshot = preservePhoneAutomationForServiceLoss(reason = "startup_failure:$stage")
-        ?: if (this::phoneAutomationStore.isInitialized) {
-          phoneAutomationStore.load()
-        } else {
-          PhoneAutomationPreferencesStore(this).load()
-        }
-      if (!this::phoneAutomationWakeScheduler.isInitialized) {
-        phoneAutomationWakeScheduler = PhoneAutomationWakeScheduler(
-          alarmClient = AndroidPhoneAutomationWakeAlarmClient(this)
-        )
-      }
-      reschedulePhoneAutomationWake(snapshot = snapshot, reason = "startup_failure:$stage", force = true)
-    }
-    runCatching {
       WeeklyCleanupScheduler(this).scheduleNext(reason = "startup_failure:$stage")
     }
     runCatching {
@@ -1289,141 +1012,9 @@ class SupervisorService : Service() {
     stopSelf()
   }
 
-  private fun preservePhoneAutomationForServiceLoss(reason: String): PhoneAutomationSettingsSnapshot? {
-    val store = when {
-      this::phoneAutomationStore.isInitialized -> phoneAutomationStore
-      else -> PhoneAutomationPreferencesStore(this)
-    }
-    if (this::phoneAutomationRuntime.isInitialized) {
-      phoneAutomationRuntime.cancelForServiceLoss(reason)
-      return store.load()
-    }
-
-    val snapshot = store.load()
-    if (!snapshot.enabled) {
-      return snapshot
-    }
-    val pendingAction = when {
-      snapshot.pendingRecoveryAction != PhoneAutomationPendingRecoveryAction.NONE -> {
-        snapshot.pendingRecoveryAction
-      }
-
-      snapshot.runtimeState == PhoneAutomationRuntimeState.STARTING -> {
-        PhoneAutomationPendingRecoveryAction.START
-      }
-
-      snapshot.runtimeState == PhoneAutomationRuntimeState.RESTARTING_SPEEDTEST -> {
-        PhoneAutomationPendingRecoveryAction.RESTART
-      }
-
-      else -> {
-        PhoneAutomationPendingRecoveryAction.NONE
-      }
-    }
-    return if (pendingAction == PhoneAutomationPendingRecoveryAction.NONE) {
-      snapshot
-    } else {
-      store.updatePendingRecovery(
-        action = pendingAction,
-        reason = "service_loss_recovery",
-        phase = PhoneAutomationPendingRecoveryPhase.QUEUED_RETRY,
-        notBeforeAtMillis = System.currentTimeMillis() + PhoneAutomationCoordinator.PENDING_RECOVERY_DELAY_MILLIS,
-        token = "${System.currentTimeMillis()}_${pendingAction.wireName}"
-      )
-    }
-  }
 }
 
 internal enum class BootRecoveryMode {
   START_ALL,
   RESUME_SUPERVISION
-}
-
-internal class PhoneAutomationPrerequisiteMonitor(
-  context: Context,
-  private val bridge: PhoneAutomationServiceBridge = PhoneAutomationServiceBridge
-) {
-  private val appContext = context.applicationContext
-  private val accessibilityComponent = ComponentName(
-    appContext,
-    PhoneAutomationAccessibilityService::class.java
-  )
-  private val notificationComponent = ComponentName(
-    appContext,
-    PhoneAutomationNotificationListenerService::class.java
-  )
-
-  fun readSnapshot(): PhoneAutomationPrerequisiteSnapshot {
-    return PhoneAutomationPrerequisiteSnapshot(
-      accessibilityGloballyEnabled = isAccessibilityGloballyEnabled(),
-      accessibilityServiceEnabled = PhoneAutomationServicePermissions.containsEnabledService(
-        currentValue = Settings.Secure.getString(
-          appContext.contentResolver,
-          Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
-        ),
-        componentName = accessibilityComponent
-      ),
-      notificationListenerEnabled = PhoneAutomationServicePermissions.containsEnabledService(
-        currentValue = Settings.Secure.getString(
-          appContext.contentResolver,
-          ENABLED_NOTIFICATION_LISTENERS_SETTING
-        ),
-        componentName = notificationComponent
-      ),
-      accessibilityConnected = bridge.isAccessibilityServiceConnected(),
-      notificationConnected = bridge.isNotificationListenerConnected()
-    )
-  }
-
-  fun snapshots(): Flow<PhoneAutomationPrerequisiteSnapshot> {
-    return combine(
-      settingsChanges().onStart { emit(Unit) },
-      bridge.accessibilityAvailability,
-      bridge.notificationListenerAvailability
-    ) { _, _, _ ->
-      readSnapshot()
-    }.distinctUntilChanged()
-  }
-
-  private fun settingsChanges(): Flow<Unit> = callbackFlow {
-    val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
-      override fun onChange(selfChange: Boolean) {
-        trySend(Unit)
-      }
-
-      override fun onChange(selfChange: Boolean, uri: Uri?) {
-        trySend(Unit)
-      }
-    }
-
-    watchedUris().forEach { uri ->
-      appContext.contentResolver.registerContentObserver(uri, false, observer)
-    }
-    trySend(Unit)
-
-    awaitClose {
-      appContext.contentResolver.unregisterContentObserver(observer)
-    }
-  }
-
-  private fun watchedUris(): List<Uri> {
-    return listOf(
-      Settings.Secure.getUriFor(Settings.Secure.ACCESSIBILITY_ENABLED),
-      Settings.Secure.getUriFor(Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES),
-      Settings.Secure.getUriFor(ENABLED_NOTIFICATION_LISTENERS_SETTING)
-    )
-  }
-
-  private fun isAccessibilityGloballyEnabled(): Boolean {
-    return runCatching {
-      Settings.Secure.getInt(
-        appContext.contentResolver,
-        Settings.Secure.ACCESSIBILITY_ENABLED
-      ) == 1
-    }.getOrDefault(false)
-  }
-
-  companion object {
-    private const val ENABLED_NOTIFICATION_LISTENERS_SETTING = "enabled_notification_listeners"
-  }
 }

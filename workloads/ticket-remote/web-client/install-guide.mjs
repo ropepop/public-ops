@@ -205,10 +205,10 @@ const COPY = {
 
 // Viewports crop unchanged source screenshots; original labels are not recreated.
 const SHOTS = {
-  share: ['safari-steps.jpg', 2500, 2462, '1665 1390 675 200', 'MacRumors', 'https://www.macrumors.com/how-to/save-safari-bookmark-web-app-iphone-home-screen/'],
-  safariAdd: ['safari-add.jpg', 2500, 2462, '120 1160 990 195', 'MacRumors', 'https://www.macrumors.com/how-to/save-safari-bookmark-web-app-iphone-home-screen/'],
-  apple: ['apple.png', 1920, 1080, '744 149 432 339', 'Apple / WebKit', 'https://webkit.org/blog/17333/webkit-features-in-safari-26-0/'],
-  firefox: ['firefox.png', 1080, 173, '740 0 340 173', 'Mozilla', 'https://support.mozilla.org/en-US/kb/use-web-apps-firefox-android'],
+  share: ['safari-steps.jpg', 2500, 2462, '1665 1390 675 200', 'MacRumors', 'https://example.invalid/how-to/save-safari-bookmark-web-app-iphone-home-screen/'],
+  safariAdd: ['safari-add.jpg', 2500, 2462, '120 1160 990 195', 'MacRumors', 'https://example.invalid/how-to/save-safari-bookmark-web-app-iphone-home-screen/'],
+  apple: ['apple.png', 1920, 1080, '744 149 432 339', 'Apple / WebKit', 'https://example.invalid/blog/17333/webkit-features-in-safari-26-0/'],
+  firefox: ['firefox.png', 1080, 173, '740 0 340 173', 'Mozilla', 'https://example.invalid/en-US/kb/use-web-apps-firefox-android'],
   chromeChoice: ['chrome-choice.png', 738, 1600, '0 1094 738 420', 'Google', 'https://developer.chrome.com/blog/how_chrome_helps_users_install_the_apps_they_value'],
   chromeConfirm: ['chrome-confirm.png', 738, 1600, '18 645 702 371', 'Google', 'https://developer.chrome.com/blog/how_chrome_helps_users_install_the_apps_they_value']
 };
@@ -308,8 +308,8 @@ export function mountInstallGuide(mount, { initialPlatform = '', opener: externa
         <section class="install-option" aria-labelledby="installPlayTitle">
           <h3 id="installPlayTitle">${() => copy().playTitle}</h3><p>${() => copy().playBenefit}</p>
           <div class="install-store-links">
-            <a class="install-download" href="https://play.google.com/store/apps/details?id=com.cylonid.nativealpha" target="_blank" rel="noopener noreferrer">${() => copy().playFree} ↗</a>
-            <a class="install-download" href="https://play.google.com/store/apps/details?id=com.cylonid.nativealpha.pro" target="_blank" rel="noopener noreferrer">${() => copy().playPlus} ↗</a>
+            <a class="install-download" href="https://example.invalid/store/apps/details?id=com.cylonid.nativealpha" target="_blank" rel="noopener noreferrer">${() => copy().playFree} ↗</a>
+            <a class="install-download" href="https://example.invalid/store/apps/details?id=com.cylonid.nativealpha.pro" target="_blank" rel="noopener noreferrer">${() => copy().playPlus} ↗</a>
           </div>
         </section>
         <h3>${() => copy().setup}</h3>

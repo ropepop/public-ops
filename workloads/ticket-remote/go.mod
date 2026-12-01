@@ -1,4 +1,4 @@
-module github.com/ropepop/ops/workloads/ticket-remote
+module github.com/exampleowner/ops/workloads/ticket-remote
 
 go 1.26.0
 

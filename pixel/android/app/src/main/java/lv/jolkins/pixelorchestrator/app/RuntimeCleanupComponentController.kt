@@ -5,13 +5,13 @@ import java.time.Instant
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.json.Json
 import lv.jolkins.pixelorchestrator.coreconfig.ModuleHealthState
-import lv.jolkins.pixelorchestrator.rootexec.RootExecutor
+import lv.jolkins.pixelorchestrator.deviceexec.DeviceExecutor
 import lv.jolkins.pixelorchestrator.supervisor.AutoStartAwareComponentController
 import lv.jolkins.pixelorchestrator.supervisor.ComponentController
 import lv.jolkins.pixelorchestrator.supervisor.ModuleHealthAwareComponentController
 
 class RuntimeCleanupComponentController(
-  private val rootExecutor: RootExecutor,
+  private val deviceExecutor: DeviceExecutor,
   private val json: Json
 ) : ComponentController, AutoStartAwareComponentController, ModuleHealthAwareComponentController {
   override val name: String = COMPONENT_NAME
@@ -25,7 +25,7 @@ class RuntimeCleanupComponentController(
   override suspend fun shouldAutoStart(): Boolean = false
 
   override suspend fun moduleHealthState(): ModuleHealthState {
-    val result = rootExecutor.run(latestReportCommand())
+    val result = deviceExecutor.run(latestReportCommand())
     if (!result.ok) {
       return degraded("report_probe_failed", mapOf("detail" to result.stderr.trim().ifBlank { "unknown" }))
     }

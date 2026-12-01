@@ -22,6 +22,6 @@ source="${ARBUZAS_RELEASE_SOURCE_SHA256:-unknown}"
 # Go linker arguments are public release facts, never runtime configuration.
 [[ "$commit" =~ ^[A-Za-z0-9._-]+$ && "$release" =~ ^[A-Za-z0-9._-]+$ && "$source" =~ ^[A-Za-z0-9._-]+$ ]] || { echo 'Invalid public build metadata' >&2; exit 2; }
 built="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-package=github.com/ropepop/ops/workloads/train-bot/internal/version
+package=github.com/exampleowner/ops/workloads/train-bot/internal/version
 flags="-s -w -X ${package}.Commit=${commit} -X ${package}.BuildTime=${built} -X ${package}.Dirty=${dirty} -X ${package}.ReleaseID=${release} -X ${package}.SourceSHA256=${source}"
 exec "$compiler" build -ldflags "$flags" "$@"

@@ -1,10 +1,10 @@
 import {SenderError,t} from 'spacetimedb/server';
 import {db,type Context} from './schema';
-import type {TicketremoteMemberLimitState} from './types';
 import {isAdmin,requireAdmin,clientEmail,resultActor} from './auth';
 import {ensureTicket} from './ticket';
-import {replacePolicyTimer} from './boundaries';
+import {replacePolicyTimer} from './policy_timers';
 import {cleanTicket,cleanEmail,memberId,limitStateId,publicId,parseMillis,saturatingI64,saturatingU32,safeToken,boundedText,trim,allowlisted,iso,now,addMillis} from './primitives';
+import type {TicketremoteMemberLimitState} from './types';
 
 const REGISTRATION_WINDOW=1800000n,REGISTRATION_INTERVAL=15000n,OPENING_WINDOW=1800000n,CODE_WINDOW=2700000n,LIMIT=5,EVENT_TTL=2592000000n;
 export type LimitAdmission={allowed:boolean,reason:string,retry_at:string};
@@ -52,7 +52,10 @@ export function refreshLimits(ctx:Context,ticket:string,email:string,clock:strin
   const saved=table.id.find(row.id)?table.id.update(row):table.insert(row);
   const openings=sorted(countedTimes(ctx,ticket,email,'opening',clock)),openingRetry=rollingRetryAt(openings,LIMIT,OPENING_WINDOW),openingAllowed=!config.effectiveLimited||openingRetry<=parseMillis(clock);
   const opening={id:limitStateId(ticket,email),ticketId:ticket,openingAllowed,openingReason:!config.effectiveLimited?'limits_bypassed':openingAllowed?'opening_allowed':'opening_window_limit',openingCount:saturatingU32(openings.length),openingLimit:LIMIT,openingWindowSeconds:Number(OPENING_WINDOW/1000n),openingRetryAt:timestampOrEmpty(openingRetry),updatedAt:clock,serverAt:clock},openingTable=ctx.db.ticketremote_member_opening_limit_state;
-  if(openingTable.id.find(opening.id))openingTable.id.update(opening);else openingTable.insert(opening);
+  const savedOpening=openingTable.id.find(opening.id);
+  // The opening row feeds no control clock; write it only when its meaningful fields change.
+  if(savedOpening===null)openingTable.insert(opening);
+  else if((['openingAllowed','openingReason','openingCount','openingLimit','openingWindowSeconds','openingRetryAt'] as const).some(field=>String(savedOpening[field])!==String(opening[field])))openingTable.id.update(opening);
   const openingBoundary=openings.length?saturatingI64(openings[0]+OPENING_WINDOW):0n;
   replacePolicyTimer(ctx,ticket,'member',email,minimumFuture(parseMillis(clock),[evaluation.next_boundary_ms,openingBoundary]),clock);return saved;
 }

@@ -251,6 +251,8 @@ func (r *Relay) run(ctx context.Context, owner uint64, cfg RelayConfig) {
 		}
 		if !connectedAt.IsZero() && time.Since(connectedAt) >= 10*time.Second {
 			delay = cfg.ReconnectMinDelay
+			// Give an established connection one immediate retry before backing off again.
+			continue
 		}
 		wait := delay
 		if delay > 1 {

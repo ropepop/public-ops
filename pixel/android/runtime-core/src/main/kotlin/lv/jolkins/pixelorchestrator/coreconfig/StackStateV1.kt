@@ -80,7 +80,7 @@ data class ServiceRuntimeState(
 @Serializable
 data class HealthSnapshot(
   val generatedEpochSeconds: Long = 0,
-  val rootGranted: Boolean = false,
+  val deviceAccessGranted: Boolean = false,
   val dnsHealthy: Boolean = false,
   val remoteHealthy: Boolean = false,
   val managementHealthy: Boolean = false,

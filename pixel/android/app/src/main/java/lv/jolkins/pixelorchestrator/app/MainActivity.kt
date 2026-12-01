@@ -83,13 +83,6 @@ class MainActivity : ComponentActivity() {
           label = "accessibility"
         )
       }
-      DashboardEffect.OpenNotificationAccessSettings -> {
-        openSettingsIntent(
-          primary = Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS),
-          fallback = PhoneAutomationBackgroundReliabilitySupport.appDetailsIntent(this),
-          label = "notification_access"
-        )
-      }
       DashboardEffect.OpenBatterySettings -> {
         openSettingsIntent(
           primary = PhoneAutomationBackgroundReliabilitySupport.requestBatteryUnrestrictedIntent(this),
@@ -175,7 +168,6 @@ class MainActivity : ComponentActivity() {
     const val ACTION_RESTART_COMPONENT = OrchestratorShellCommand.ACTION_RESTART_COMPONENT
     const val ACTION_REDEPLOY_COMPONENT = OrchestratorShellCommand.ACTION_REDEPLOY_COMPONENT
     const val ACTION_HEALTH_COMPONENT = OrchestratorShellCommand.ACTION_HEALTH_COMPONENT
-    const val ACTION_SYNC_DDNS = OrchestratorShellCommand.ACTION_SYNC_DDNS
     const val ACTION_EXPORT_BUNDLE = OrchestratorShellCommand.ACTION_EXPORT_BUNDLE
     const val ACTION_CLEANUP = OrchestratorShellCommand.ACTION_CLEANUP
   }

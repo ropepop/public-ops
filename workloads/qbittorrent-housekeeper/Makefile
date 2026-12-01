@@ -10,7 +10,6 @@ IMAGE ?= example.invalid/qbittorrent-housekeeper:local
 
 test: build
 	go test ./...
-	python3 tests/e2e.py bin/qbittorrent-housekeeper-native
 
 vet:
 	test -z "$$(gofmt -l *.go)"

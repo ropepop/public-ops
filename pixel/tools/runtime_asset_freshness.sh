@@ -16,7 +16,7 @@ Options:
   --transport MODE     transport to use (adb|ssh|auto)
   --ssh-host IP        Tailscale or SSH host/IP
   --ssh-port PORT      SSH port (default: 2222)
-  --scope NAME         asset scope to verify (dns|remote|rooted|ssh|vpn|ticket_screen|train_bot|satiksme_bot|site_notifier|subscription_bot|readiness)
+  --scope NAME         asset scope to verify (ssh|vpn|ticket_screen|readiness)
   --apk PATH           read the active asset allowlist from this APK instead of the checkout
   --print-specs        print the local/remote asset mapping for the scope and exit
   --timings-file FILE  append JSONL phase timings to FILE
@@ -100,7 +100,7 @@ while (( $# > 0 )); do
 done
 
 case "${SCOPE}" in
-  dns|remote|rooted|ssh|vpn|ticket_screen|train_bot|satiksme_bot|site_notifier|subscription_bot|readiness) ;;
+  ssh|vpn|ticket_screen|readiness) ;;
   *)
     echo "Unsupported --scope: ${SCOPE}" >&2
     exit 2
@@ -152,13 +152,6 @@ append_native_runtime_spec() {
 
 emit_specs() {
   case "${SCOPE}" in
-    dns|remote|rooted)
-      append_template_group_specs \
-        "${APP_ROOT}/app/src/main/assets/runtime/templates/rooted" \
-        "/data/local/pixel-stack/templates/rooted" \
-        "rooted" || return $?
-      append_entrypoint_specs "pixel-dns-start.sh" "pixel-dns-stop.sh"
-      ;;
     ssh)
       append_native_runtime_spec
       append_template_group_specs \
@@ -185,34 +178,6 @@ emit_specs() {
       printf 'ticket-root-keyboard|%s|%s\n' \
         "${APP_ROOT}/app/build/generated/ticketRootKeyboardAssets/ticket-root-keyboard" \
         "/data/local/pixel-stack/bin/pixel-ticket-root-keyboard"
-      ;;
-    train_bot)
-      append_template_group_specs \
-        "${APP_ROOT}/app/src/main/assets/runtime/templates/train" \
-        "/data/local/pixel-stack/templates/train" \
-        "train" || return $?
-      append_entrypoint_specs "pixel-train-start.sh" "pixel-train-stop.sh"
-      ;;
-    satiksme_bot)
-      append_template_group_specs \
-        "${APP_ROOT}/app/src/main/assets/runtime/templates/satiksme" \
-        "/data/local/pixel-stack/templates/satiksme" \
-        "satiksme" || return $?
-      append_entrypoint_specs "pixel-satiksme-start.sh" "pixel-satiksme-stop.sh" "pixel-satiksme-health.sh"
-      ;;
-    site_notifier)
-      append_template_group_specs \
-        "${APP_ROOT}/app/src/main/assets/runtime/templates/notifier" \
-        "/data/local/pixel-stack/templates/notifier" \
-        "notifier" || return $?
-      append_entrypoint_specs "pixel-notifier-start.sh" "pixel-notifier-stop.sh"
-      ;;
-    subscription_bot)
-      append_template_group_specs \
-        "${APP_ROOT}/app/src/main/assets/runtime/templates/subscription" \
-        "/data/local/pixel-stack/templates/subscription" \
-        "subscription" || return $?
-      append_entrypoint_specs "pixel-subscription-start.sh" "pixel-subscription-stop.sh" "pixel-subscription-health.sh"
       ;;
     readiness)
       SCOPE="ssh" emit_specs || return $?

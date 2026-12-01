@@ -20,14 +20,14 @@ function readMembers() {
 }
 const initialMembers = readMembers();
 memberList.replaceChildren();
-const members = reactive({ rows: initialMembers, confirm: '', fields: '', busy: '', error: '' });
+const members = reactive({ rows: initialMembers, confirm: '', fields: '', busy: '', error: '', pauseMessage: '' });
 function cancelMemberConfirmation() { members.confirm = ''; members.fields = ''; }
 function applyPermissions() {
   const owners = members.rows.filter(item => item.active && item.role === 'owner').length;
   members.rows = members.rows.map(item => { const manage = actorIsOwner || item.role === 'member', lastOwner = item.active && item.role === 'owner' && owners <= 1; return { ...item, canPause: item.active && manage && !lastOwner, canResume: !item.active && manage, canDelete: manage && !lastOwner }; });
 }
 async function memberApi(body) { return api(body, '/api/v1/admin/members', 'Unable to update members. Please try again.'); }
-async function commitMember(row, action) {
+async function commitMember(row, action, message = '') {
   members.busy = row?.email || 'add'; members.error = '';
   try {
     if (action === 'add') {
@@ -36,7 +36,8 @@ async function commitMember(row, action) {
       members.rows = members.rows.some(item => item.email === email) ? members.rows.map(item => item.email === email ? { ...item, role, active: true } : item) : [...members.rows, { email, role, active: true, canPause: false, canResume: false, canDelete: false }];
       addForm.reset();
     } else if (action === 'pause') {
-      await memberApi({ action: 'remove', email: row.email });
+      if (Array.from(message).length > 500) throw new Error('Keep the message to 500 characters or fewer.');
+      await memberApi({ action: 'remove', email: row.email, message });
       members.rows = members.rows.map(item => item.email === row.email ? { ...item, active: false } : item);
     } else if (action === 'resume') {
       await memberApi({ email: row.email, role: row.role });
@@ -71,11 +72,12 @@ html`${() => members.rows.map(row => {
       <span class="admin-member-action" hidden="${row.active}"><button type="button" data-member-email="${row.email}" data-member-action="resume" aria-label="${resumeLabel}" disabled="${!row.canResume || members.busy === row.email}">Resume</button></span>
       <span class="admin-member-action"><button type="button" data-member-email="${row.email}" data-member-action="delete" aria-label="${members.confirm === deleteKey ? 'Confirm ' + deleteLabel : deleteLabel}" disabled="${!row.canDelete || members.busy === row.email}">${members.confirm === deleteKey ? 'Confirm' : 'Delete'}</button></span>
     </span>
+    <label hidden="${members.confirm !== pauseKey}">Message for this person (optional, up to 500 characters)<textarea data-pause-message maxlength="1000" value="${members.pauseMessage}" @input="${event => { members.pauseMessage = event.target.value; }}"></textarea></label>
   </form>`.key(row.email);
 })}`(memberList);
 html`${() => members.error}`(memberStatus);
-people.addEventListener('input', cancelMemberConfirmation);
-people.addEventListener('change', cancelMemberConfirmation);
+people.addEventListener('input', event => { if (!event.target.matches('[data-pause-message]')) cancelMemberConfirmation(); });
+people.addEventListener('change', event => { if (!event.target.matches('[data-pause-message]')) cancelMemberConfirmation(); });
 memberList.addEventListener('click', event => {
   const button = event.target.closest?.('[data-member-action]');
   if (!button || button.disabled) return;
@@ -83,15 +85,15 @@ memberList.addEventListener('click', event => {
   if (!row) return;
   if (button.dataset.memberAction === 'resume') { cancelMemberConfirmation(); void commitMember(row, 'resume'); return; }
   const key = `${row.email}:${button.dataset.memberAction}`;
-  if (members.confirm === key) { cancelMemberConfirmation(); void commitMember(row, button.dataset.memberAction); return; }
-  members.confirm = key;
+  if (members.confirm === key) { const message = members.pauseMessage; cancelMemberConfirmation(); void commitMember(row, button.dataset.memberAction, message); return; }
+  members.pauseMessage = ''; members.confirm = key;
 });
 document.addEventListener('click', event => {
   const key = members.confirm;
   if (!key) return;
   const button = event.target.closest?.('[data-member-action], [data-member-confirm="add"]');
   const buttonKey = button?.dataset.memberConfirm === 'add' ? 'add' : button?.dataset.memberAction ? `${button.dataset.memberEmail}:${button.dataset.memberAction}` : '';
-  if (buttonKey === key) return;
+  if (buttonKey === key || event.target.closest?.('label')?.querySelector('[data-pause-message]')) return;
   cancelMemberConfirmation();
 }, true);
 document.addEventListener('keydown', event => { if (event.key === 'Escape') cancelMemberConfirmation(); });

@@ -87,7 +87,7 @@ data class CpuFrequencyLiveSnapshot(
   val thermalStatus: Int = -1,
   val charging: Boolean = false,
   val batteryTempTenthsC: Int = 0,
-  val rootAvailable: Boolean = false
+  val deviceAccessAvailable: Boolean = false
 ) {
   fun policy(cluster: CpuFrequencyCluster): CpuFrequencyPolicySnapshot {
     return policies.firstOrNull { it.policyId == cluster.policyId } ?: CpuFrequencyPolicySnapshot(

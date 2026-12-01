@@ -16,9 +16,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/ropepop/ops/workloads/ticket-remote/internal/auth"
-	"github.com/ropepop/ops/workloads/ticket-remote/internal/config"
-	"github.com/ropepop/ops/workloads/ticket-remote/internal/phone"
+	"github.com/exampleowner/ops/workloads/ticket-remote/internal/auth"
+	"github.com/exampleowner/ops/workloads/ticket-remote/internal/config"
+	"github.com/exampleowner/ops/workloads/ticket-remote/internal/phone"
 )
 
 const ServerVersion = "ticket-remote-2026-10-14-typescript-database-v237"
@@ -115,8 +115,8 @@ func cloneSnapshot(s Snapshot) Snapshot {
 	v, _ := decodeJSON(raw)
 	return Snapshot(object(v))
 }
-func (a *App) cacheSnapshot(s Snapshot) {
-	if text(object(s["ticket"]), "id") == "" {
+func (a *App) cacheMembership(s Snapshot) {
+	if _, ok := s["members"].([]any); !ok && text(object(s["ticket"]), "id") == "" {
 		return
 	}
 	a.clientsMu.Lock()
@@ -127,10 +127,10 @@ func (a *App) cacheSnapshot(s Snapshot) {
 	}
 	a.clientsMu.Unlock()
 	a.cacheMu.Lock()
-	a.cache, a.cacheAt = cloneSnapshot(s), time.Now()
+	a.cache, a.cacheAt = cloneSnapshot(Snapshot{"members": s["members"]}), time.Now()
 	a.cacheMu.Unlock()
 }
-func (a *App) cachedSnapshot() Snapshot {
+func (a *App) cachedMembership() Snapshot {
 	a.cacheMu.Lock()
 	defer a.cacheMu.Unlock()
 	if a.cache == nil || time.Since(a.cacheAt) > 30*time.Second {
@@ -144,16 +144,18 @@ func (a *App) freshSnapshot(ctx context.Context) (Snapshot, error) {
 		return nil, err
 	}
 	s = a.withActiveBackend(s)
-	a.cacheSnapshot(s)
+	a.cacheMembership(s)
 	return s, nil
 }
 
-type memberOptions struct{ cachedFirst, requireFresh, writeSession, membershipOnly bool }
+type memberOptions struct {
+	requireFresh, writeSession, allowPaused bool
+	snapshotProjection                      string
+}
 type Member struct {
 	identity  auth.Identity
 	sessionID string
 	snapshot  Snapshot
-	fresh     bool
 }
 
 func (a *App) member(req *requestContext, opts memberOptions) (*Member, *Response) {
@@ -165,37 +167,35 @@ func (a *App) member(req *requestContext, opts memberOptions) (*Member, *Respons
 	if opts.writeSession {
 		session = a.sessionID(req)
 	}
-	if opts.cachedFirst {
-		if s := a.cachedSnapshot(); s != nil && s.Member(id.Email) != nil {
-			a.refreshCookie(req, id, opts)
-			return &Member{id, session, s, false}, nil
-		}
-	}
 	ctx, cancel := context.WithTimeout(req.r.Context(), 1200*time.Millisecond)
 	defer cancel()
 	var s Snapshot
-	if opts.membershipOnly {
-		s, err = a.store.MembershipSnapshot(ctx)
-	} else {
+	if opts.snapshotProjection == "" {
 		s, err = a.freshSnapshot(ctx)
+	} else {
+		s, err = a.store.fetchSnapshot(ctx, opts.snapshotProjection)
+		if err == nil && opts.snapshotProjection == "viewer" {
+			a.cacheMembership(s)
+		}
 	}
-	fresh := true
 	if err != nil {
 		a.logError("ticket_state_lookup_failed", session, err.Error(), nil)
 		if opts.requireFresh {
 			return nil, errorPage(503, "Ticket state is unavailable.")
 		}
-		fresh = false
-		s = a.cachedSnapshot()
+		s = a.cachedMembership()
 		if s == nil {
 			return nil, errorPage(503, "Ticket state is unavailable.")
 		}
 	}
 	if s.Member(id.Email) == nil {
-		return nil, errorPage(403, notMember(id.Email))
+		if !opts.allowPaused || s.MemberRecord(id.Email) == nil {
+			return nil, errorPage(403, notMember(id.Email))
+		}
+		return &Member{id, session, s}, nil
 	}
 	a.refreshCookie(req, id, opts)
-	return &Member{id, session, s, fresh}, nil
+	return &Member{id, session, s}, nil
 }
 func (a *App) requireMember(req *requestContext) (*Member, *Response) {
 	return a.member(req, memberOptions{requireFresh: true, writeSession: true})
@@ -392,7 +392,7 @@ type requestContext struct {
 
 func newRequestContext(r *http.Request) *requestContext {
 	query := url.Values{}
-	// Rust's current form decoder retains semicolons and first duplicate values.
+	// The accepted form-decoding contract retains semicolons and first duplicate values.
 	for _, item := range strings.Split(r.URL.RawQuery, "&") {
 		if item == "" {
 			continue

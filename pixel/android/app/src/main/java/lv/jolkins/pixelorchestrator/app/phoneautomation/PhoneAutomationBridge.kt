@@ -1,5 +1,6 @@
 package lv.jolkins.pixelorchestrator.app.phoneautomation
 
+
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.content.ComponentName
 import android.content.Context
@@ -7,15 +8,13 @@ import android.os.SystemClock
 import android.provider.Settings
 import android.util.Log
 import android.view.accessibility.AccessibilityManager
-import androidx.core.app.NotificationManagerCompat
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asSharedFlow
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
-import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
@@ -23,32 +22,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
 import java.util.concurrent.atomic.AtomicLong
-
-data class PhoneAutomationObservedNotification(
-  val key: String,
-  val packageName: String,
-  val channelId: String?,
-  val title: String,
-  val text: String,
-  val actionTitles: List<String>,
-  val postedAtMillis: Long,
-  val ongoing: Boolean
-)
-
-sealed interface PhoneAutomationNotificationEvent {
-  val notification: PhoneAutomationObservedNotification
-  val observedAtMillis: Long
-
-  data class Posted(
-    override val notification: PhoneAutomationObservedNotification,
-    override val observedAtMillis: Long
-  ) : PhoneAutomationNotificationEvent
-
-  data class Removed(
-    override val notification: PhoneAutomationObservedNotification,
-    override val observedAtMillis: Long
-  ) : PhoneAutomationNotificationEvent
-}
 
 sealed interface PhoneAutomationTouchEvent {
   val observedAtMillis: Long
@@ -85,12 +58,13 @@ data class PhoneAutomationNonTouchInputEvent(
   val touchBeginCount: Long = 0L
 )
 
-data class PhoneAutomationRootPhysicalTouchState(
+data class PhoneAutomationPhysicalTouchState(
   val available: Boolean = false,
   val active: Boolean = false,
   val observedAtUptimeMillis: Long = 0L,
   val touchBeginCount: Long = 0L,
-  val changedAtElapsedMillis: Long = 0L
+  val changedAtElapsedMillis: Long = 0L,
+  val sourceGeneration: Long = 0L
 )
 
 data class PhoneAutomationPhysicalVisibleWindow(
@@ -133,26 +107,12 @@ data class PhoneAutomationVisibleNode(
 )
 
 internal interface PhoneAutomationAccessibilityHost {
+  suspend fun ticketPublicCapabilities(fence: PhoneAutomationTicketInputFence): ViviTicketPublicCapabilities =
+    ViviTicketPublicCapabilities()
+
   fun syncBlackoutOverlayVisibility(visible: Boolean): Boolean
 
   suspend fun setBlackoutOverlayVisible(visible: Boolean): Boolean
-
-  suspend fun clickFirstMatching(
-    expectedPackageName: String,
-    selectors: List<PhoneAutomationSelector>,
-    timeoutMillis: Long
-  ): Boolean
-
-  suspend fun tapFirstMatchingCenter(
-    expectedPackageName: String,
-    selectors: List<PhoneAutomationSelector>,
-    timeoutMillis: Long
-  ): Boolean
-
-  suspend fun isAnySelectorPresent(
-    expectedPackageName: String,
-    selectors: List<PhoneAutomationSelector>
-  ): Boolean
 
   suspend fun snapshotVisibleNodes(
     expectedPackageName: String
@@ -298,8 +258,6 @@ object PhoneAutomationServiceBridge {
   private val accessibilityTouchGeneration = AtomicLong(0L)
   private var inputStateClock: () -> Long = SystemClock::elapsedRealtime
   private val focusedInputState = MutableStateFlow(PhoneAutomationFocusedInputState())
-  private val notificationListenerConnected = MutableStateFlow(false)
-  private val notificationSnapshotReady = MutableStateFlow(false)
   private val foregroundPackage = MutableStateFlow<String?>(null)
   private val touchInteractionActive = MutableStateFlow(false)
   private val lastBlackoutWakeAtMillis = MutableStateFlow(0L)
@@ -309,7 +267,7 @@ object PhoneAutomationServiceBridge {
   private val blackoutOverlaySuppressed = MutableStateFlow(false)
   private val remoteScreenBrightnessState = MutableStateFlow<ScreenBrightnessState?>(null)
   private val nonTouchInputSuppressedUntilUptimeMillis = MutableStateFlow(0L)
-  private val rootPhysicalTouchState = MutableStateFlow(PhoneAutomationRootPhysicalTouchState())
+  private val rootPhysicalTouchState = MutableStateFlow(PhoneAutomationPhysicalTouchState())
   private val rootPhysicalTouchLock = Any()
   private var physicalVisibilityEnabled = false
   private var physicalVisibleWindow = PhoneAutomationPhysicalVisibleWindow()
@@ -317,27 +275,21 @@ object PhoneAutomationServiceBridge {
   private var physicalVisibilityRevokedAtUptimeMillis = -1L
   private var physicalVisibilityTouchActive = false
   private var physicalVisibilityRequiresNewDown = false
-  private val physicalVisibilityBlockers = MutableStateFlow<Set<String>>(emptySet())
-  private val activeNotifications = MutableStateFlow<Map<String, PhoneAutomationObservedNotification>>(emptyMap())
-  private val rawNotificationEvents =
-    MutableSharedFlow<PhoneAutomationNotificationEvent>(extraBufferCapacity = 64)
   private val rawTouchEvents = MutableSharedFlow<PhoneAutomationTouchEvent>(extraBufferCapacity = 64)
   private val rawBlackoutOverlayEvents =
     MutableSharedFlow<PhoneAutomationBlackoutOverlayEvent>(extraBufferCapacity = 16)
   private val rawNonTouchInputEvents =
     MutableSharedFlow<PhoneAutomationNonTouchInputEvent>(extraBufferCapacity = 64)
 
-  val notificationEvents: Flow<PhoneAutomationNotificationEvent> = rawNotificationEvents.asSharedFlow()
   val touchEvents: Flow<PhoneAutomationTouchEvent> = rawTouchEvents.asSharedFlow()
   val blackoutOverlayEvents: Flow<PhoneAutomationBlackoutOverlayEvent> = rawBlackoutOverlayEvents.asSharedFlow()
   val nonTouchInputEvents: Flow<PhoneAutomationNonTouchInputEvent> = rawNonTouchInputEvents.asSharedFlow()
-  val rootPhysicalTouchStates: Flow<PhoneAutomationRootPhysicalTouchState> =
+  val rootPhysicalTouchStates: StateFlow<PhoneAutomationPhysicalTouchState> =
     rootPhysicalTouchState
   val focusedInputStates: Flow<PhoneAutomationFocusedInputState> = focusedInputState
   val accessibilityAvailability: Flow<Boolean> = accessibilityService
     .map { it != null }
     .distinctUntilChanged()
-  val notificationListenerAvailability: Flow<Boolean> = notificationListenerConnected
 
   internal fun bindAccessibilityService(service: PhoneAutomationAccessibilityHost) {
     recordFocusedInputWindow(null, force = true)
@@ -372,49 +324,6 @@ object PhoneAutomationServiceBridge {
 
   fun currentFocusedInputState(): PhoneAutomationFocusedInputState = focusedInputState.value
 
-  fun setNotificationListenerConnected(connected: Boolean) {
-    notificationListenerConnected.value = connected
-    if (!connected) {
-      notificationSnapshotReady.value = false
-      activeNotifications.value = emptyMap()
-    }
-  }
-
-  fun replaceActiveNotifications(notifications: Collection<PhoneAutomationObservedNotification>) {
-    activeNotifications.value = notifications.associateBy { it.key }
-    notificationSnapshotReady.value = true
-  }
-
-  fun recordPosted(notification: PhoneAutomationObservedNotification) {
-    activeNotifications.update { current -> current + (notification.key to notification) }
-    rawNotificationEvents.tryEmit(
-      PhoneAutomationNotificationEvent.Posted(
-        notification = notification,
-        observedAtMillis = System.currentTimeMillis()
-      )
-    )
-  }
-
-  fun recordRemoved(notification: PhoneAutomationObservedNotification) {
-    activeNotifications.update { current -> current - notification.key }
-    rawNotificationEvents.tryEmit(
-      PhoneAutomationNotificationEvent.Removed(
-        notification = notification,
-        observedAtMillis = System.currentTimeMillis()
-      )
-    )
-  }
-
-  fun isNotificationPresent(matcher: PhoneAutomationNotificationMatcher): Boolean {
-    return activeNotifications.value.values.any(matcher::matches)
-  }
-
-  fun matchingNotifications(
-    matcher: PhoneAutomationNotificationMatcher
-  ): List<PhoneAutomationObservedNotification> {
-    return activeNotifications.value.values.filter(matcher::matches)
-  }
-
   fun recordTouchInteractionStarted(observedAtMillis: Long = System.currentTimeMillis()) {
     accessibilityTouchGeneration.incrementAndGet()
     touchInteractionActive.value = true
@@ -434,11 +343,11 @@ object PhoneAutomationServiceBridge {
   fun isTouchInteractionActive(): Boolean = touchInteractionActive.value
 
   /**
-   * RootTouchMonitor is the physical-input authority. Ticket action clamps consume only this
+   * The shared hardware reader is the physical-input authority. Ticket consumes only this
    * bounded boolean/timestamp projection so synthetic Accessibility input cannot masquerade as
    * a person touching the shared phone.
    */
-  internal fun recordRootPhysicalTouchState(
+  internal fun recordPhysicalTouchState(
     active: Boolean,
     observedAtUptimeMillis: Long = SystemClock.uptimeMillis(),
     available: Boolean = true
@@ -447,14 +356,15 @@ object PhoneAutomationServiceBridge {
       val prior = rootPhysicalTouchState.value
       // Publish the occurrence and current state atomically. Touch-up and source restarts must
       // retain the occurrence so a consumer cannot miss a complete tap between its samples.
-      rootPhysicalTouchState.value = PhoneAutomationRootPhysicalTouchState(
+      rootPhysicalTouchState.value = PhoneAutomationPhysicalTouchState(
         available = available,
         active = active,
         observedAtUptimeMillis = observedAtUptimeMillis,
         touchBeginCount = prior.touchBeginCount + if (active && !prior.active) 1L else 0L,
         changedAtElapsedMillis = if (active != prior.active || available != prior.available) {
           inputStateClock()
-        } else prior.changedAtElapsedMillis
+        } else prior.changedAtElapsedMillis,
+        sourceGeneration = prior.sourceGeneration + if (available != prior.available) 1L else 0L
       )
       if (available && (active || prior.active)) {
         recordPhysicalVisibilityTouchLocked(observedAtUptimeMillis, active)
@@ -466,7 +376,7 @@ object PhoneAutomationServiceBridge {
     }
   }
 
-  fun currentRootPhysicalTouchState(): PhoneAutomationRootPhysicalTouchState =
+  fun currentPhysicalTouchState(): PhoneAutomationPhysicalTouchState =
     rootPhysicalTouchState.value
 
   fun configurePhysicalVisibility(enabled: Boolean) {
@@ -484,31 +394,6 @@ object PhoneAutomationServiceBridge {
   fun currentPhysicalVisibleWindow(): PhoneAutomationPhysicalVisibleWindow =
     synchronized(rootPhysicalTouchLock) { physicalVisibleWindow }
 
-  /** Register before a helper can start; retain ownership until its exact stop is proved. */
-  fun registerPhysicalVisibilityBlocker(ownerToken: String) {
-    require(ownerToken.isNotBlank())
-    synchronized(rootPhysicalTouchLock) {
-      physicalVisibilityBlockers.value = physicalVisibilityBlockers.value + ownerToken
-    }
-  }
-
-  fun clearPhysicalVisibilityBlocker(ownerToken: String) {
-    synchronized(rootPhysicalTouchLock) {
-      physicalVisibilityBlockers.value = physicalVisibilityBlockers.value - ownerToken
-    }
-  }
-
-  fun currentPhysicalVisibilityBlockers(): Set<String> = physicalVisibilityBlockers.value
-
-  suspend fun awaitPhysicalVisibilityUnblocked(timeoutMillis: Long = 5_000L): Boolean {
-    if (physicalVisibilityBlockers.value.isEmpty()) return true
-    return withTimeoutOrNull(timeoutMillis.coerceAtLeast(0L)) {
-      physicalVisibilityBlockers.first { it.isEmpty() }
-      true
-    } ?: false
-  }
-
-  /** Trusted physical down/up only. Synthetic input and Accessibility notifications do not grant visibility. */
   fun recordPhysicalVisibilityTouch(observedAtUptimeMillis: Long, active: Boolean = true) {
     synchronized(rootPhysicalTouchLock) {
       recordPhysicalVisibilityTouchLocked(observedAtUptimeMillis, active)
@@ -605,7 +490,7 @@ object PhoneAutomationServiceBridge {
         reason = reason,
         observedAtUptimeMillis = observedAtUptimeMillis,
         suppressedUntilUptimeMillis = untilMillis,
-        touchBeginCount = currentRootPhysicalTouchState().touchBeginCount
+        touchBeginCount = currentPhysicalTouchState().touchBeginCount
       )
     )
   }
@@ -662,36 +547,8 @@ object PhoneAutomationServiceBridge {
     } ?: false
   }
 
-  suspend fun awaitNotificationListenerConnection(timeoutMillis: Long): Boolean {
-    if (notificationListenerConnected.value) {
-      return true
-    }
-    return withTimeoutOrNull(timeoutMillis) {
-      notificationListenerConnected.filter { it }.first()
-      true
-    } ?: false
-  }
-
-  suspend fun awaitNotificationBootstrap(timeoutMillis: Long): Boolean {
-    if (notificationListenerConnected.value && notificationSnapshotReady.value) {
-      return true
-    }
-    return withTimeoutOrNull(timeoutMillis) {
-      notificationListenerConnected
-        .combine(notificationSnapshotReady) { connected, ready -> connected && ready }
-        .filter { it }
-        .first()
-      true
-    } ?: false
-  }
-
-  fun isNotificationBootstrapReady(): Boolean {
-    return notificationListenerConnected.value && notificationSnapshotReady.value
-  }
-
   fun isAccessibilityServiceConnected(): Boolean = accessibilityService.value != null
 
-  fun isNotificationListenerConnected(): Boolean = notificationListenerConnected.value
 
   suspend fun waitForForegroundPackage(packageName: String, timeoutMillis: Long): Boolean {
     if (foregroundPackage.value == packageName) {
@@ -709,43 +566,6 @@ object PhoneAutomationServiceBridge {
 
   fun currentForegroundPackage(): String? {
     return foregroundPackage.value
-  }
-
-  suspend fun clickSelectors(
-    expectedPackageName: String,
-    selectors: List<PhoneAutomationSelector>,
-    timeoutMillis: Long
-  ): Boolean {
-    val service = accessibilityService.value ?: return false
-    return service.clickFirstMatching(
-      expectedPackageName = expectedPackageName,
-      selectors = selectors,
-      timeoutMillis = timeoutMillis
-    )
-  }
-
-  suspend fun tapSelectorCenter(
-    expectedPackageName: String,
-    selectors: List<PhoneAutomationSelector>,
-    timeoutMillis: Long
-  ): Boolean {
-    val service = accessibilityService.value ?: return false
-    return service.tapFirstMatchingCenter(
-      expectedPackageName = expectedPackageName,
-      selectors = selectors,
-      timeoutMillis = timeoutMillis
-    )
-  }
-
-  suspend fun isSelectorPresent(
-    expectedPackageName: String,
-    selectors: List<PhoneAutomationSelector>
-  ): Boolean {
-    val service = accessibilityService.value ?: return false
-    return service.isAnySelectorPresent(
-      expectedPackageName = expectedPackageName,
-      selectors = selectors
-    )
   }
 
   suspend fun snapshotVisibleNodes(expectedPackageName: String): List<PhoneAutomationVisibleNode> {
@@ -780,6 +600,11 @@ object PhoneAutomationServiceBridge {
     }
     return null
   }
+
+  internal suspend fun ticketPublicCapabilities(fence: PhoneAutomationTicketInputFence): ViviTicketPublicCapabilities =
+    withTimeoutOrNull(ACCESSIBILITY_SNAPSHOT_TIMEOUT_MILLIS) {
+      accessibilityService.value?.ticketPublicCapabilities(fence)
+    } ?: ViviTicketPublicCapabilities()
 
   suspend fun ticketInputFenceIsCurrent(fence: PhoneAutomationTicketInputFence): Boolean {
     return captureTicketInputFence(fence.packageName) == fence
@@ -1008,22 +833,6 @@ object PhoneAutomationServiceBridge {
     return coerceAtLeast(1L) + ACCESSIBILITY_CALL_GRACE_TIMEOUT_MILLIS
   }
 
-  suspend fun awaitNotificationPostedAfter(
-    matcher: PhoneAutomationNotificationMatcher,
-    observedAfterMillis: Long,
-    timeoutMillis: Long
-  ): PhoneAutomationObservedNotification? {
-    return withTimeoutOrNull(timeoutMillis) {
-      notificationEvents
-        .filterIsInstance<PhoneAutomationNotificationEvent.Posted>()
-        .filter { event ->
-          event.observedAtMillis >= observedAfterMillis && matcher.matches(event.notification)
-        }
-        .map { it.notification }
-        .first()
-    }
-  }
-
   fun isAccessibilityPermissionEnabled(context: Context): Boolean {
     if (isAccessibilityServiceConnected()) {
       return true
@@ -1058,28 +867,6 @@ object PhoneAutomationServiceBridge {
     )
   }
 
-  fun isNotificationAccessPermissionEnabled(context: Context): Boolean {
-    if (isNotificationListenerConnected()) {
-      return true
-    }
-    return isNotificationAccessPermissionGranted(context)
-  }
-
-  fun isNotificationAccessPermissionGranted(context: Context): Boolean {
-    val componentName = ComponentName(context, PhoneAutomationNotificationListenerService::class.java)
-    val enabledPackages = runCatching {
-      NotificationManagerCompat.getEnabledListenerPackages(context)
-    }.getOrElse { emptySet() }
-
-    return enabledPackages.contains(context.packageName) || PhoneAutomationServicePermissions.containsEnabledService(
-      currentValue = Settings.Secure.getString(
-        context.contentResolver,
-        "enabled_notification_listeners"
-      ),
-      componentName = componentName
-    )
-  }
-
   private fun isAccessibilityServiceEnabled(
     serviceInfo: AccessibilityServiceInfo,
     componentName: ComponentName
@@ -1105,8 +892,6 @@ object PhoneAutomationServiceBridge {
     inputStateClock = nowMillis
     accessibilityService.value = null
     focusedInputState.value = PhoneAutomationFocusedInputState()
-    notificationListenerConnected.value = false
-    notificationSnapshotReady.value = false
     foregroundPackage.value = null
     touchInteractionActive.value = false
     lastBlackoutWakeAtMillis.value = 0L
@@ -1116,16 +901,14 @@ object PhoneAutomationServiceBridge {
     remoteScreenBrightnessState.value = null
     nonTouchInputSuppressedUntilUptimeMillis.value = 0L
     synchronized(rootPhysicalTouchLock) {
-      rootPhysicalTouchState.value = PhoneAutomationRootPhysicalTouchState()
+      rootPhysicalTouchState.value = PhoneAutomationPhysicalTouchState()
       physicalVisibilityEnabled = false
       physicalVisibleWindow = PhoneAutomationPhysicalVisibleWindow()
       physicalVisibilityLastEventAtUptimeMillis = -1L
       physicalVisibilityRevokedAtUptimeMillis = -1L
       physicalVisibilityTouchActive = false
       physicalVisibilityRequiresNewDown = false
-      physicalVisibilityBlockers.value = emptySet()
     }
-    activeNotifications.value = emptyMap()
   }
 
   private const val NON_TOUCH_INPUT_SUPPRESSION_MILLIS = 4_000L

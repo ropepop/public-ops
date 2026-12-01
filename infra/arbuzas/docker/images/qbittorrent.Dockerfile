@@ -26,10 +26,13 @@ RUN set -eux; \
 
 WORKDIR /work/vuetorrent
 
+# Patch vulnerable dependencies while retaining the upstream app and overlay.
 RUN --mount=type=secret,id=proxy_ca \
     set -eux; \
     if [ -s /run/secrets/proxy_ca ]; then export NODE_EXTRA_CA_CERTS=/run/secrets/proxy_ca; fi; \
     npm ci; \
+    npm install --save-exact --ignore-scripts --no-audit --no-fund dompurify@3.4.17 vue-i18n@11.4.14 axios@1.20.0; \
+    node -e 'for (const [name, version] of [["dompurify", "3.4.17"], ["vue-i18n", "11.4.14"], ["axios", "1.20.0"]]) { if (require("./node_modules/" + name + "/package.json").version !== version) throw new Error(name + " version differs"); }'; \
     npm test; \
     npm run build; \
     test "$(cat vuetorrent/version.txt)" = "2.34.1"; \

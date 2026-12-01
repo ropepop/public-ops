@@ -238,7 +238,7 @@ func main() {
 	run, source, action, status, event := "", "", "", "", ""
 	release, profile, target, total := "none", "none", "none", "0"
 	var bundle *string
-	database := setting("OPERATIONAL_LOGGING_DATABASE", "operational-logging-prod")
+	database := setting("OPERATIONAL_LOGGING_DATABASE", "example-service-05")
 	server := setting("OPERATIONAL_LOGGING_HOST", maincloud)
 	programOverride := os.Getenv("OPERATIONAL_LOGGING_SPACETIME_BIN") != ""
 	rootOverride := os.Getenv("OPERATIONAL_LOGGING_SPACETIME_ROOT") != ""

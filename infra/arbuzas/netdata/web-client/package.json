@@ -1,5 +1,5 @@
 {
-  "name": "kitty-gration-netdata-dashboard",
+  "name": "example-host-netdata-dashboard",
   "version": "1.0.0",
   "private": true,
   "type": "module",

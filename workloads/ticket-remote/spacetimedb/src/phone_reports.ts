@@ -1,13 +1,14 @@
 import {SenderError,t} from 'spacetimedb/server';
 import {db,type Context} from './schema';
-import type {TicketremoteRelayCurrentReport} from './types';
 import {requireService,viewerActor} from './auth';
 import {ensureTicket} from './ticket';
 import {maintenancePaused} from './maintenance';
-import {coldTicketBlocked,predatesColdBoundary,noteColdLiveReport} from './cold_restart';
+import {coldTicketBlocked,predatesColdBoundary} from './cold_state';
+import {noteColdLiveReport} from './cold_restart';
 import {reconcileIdle} from './idle_refresh';
 import {insertStreamCommand} from './stream';
 import {cleanTicket,cleanBackend,cleanEmail,phoneId,publicId,publicHash,trim,nonEmpty,safeToken,safeJsonString,boundedText,parseJson,jsonWithIntegers,parseMillis,saturatingI64,I64_MIN,I64_MAX,addMillis,now,nowOr} from './primitives';
+import type {TicketremoteRelayCurrentReport} from './types';
 
 export function clearPhoneBackends(ctx:Context,ticket:string){for(const row of Array.from(ctx.db.ticketremote_phone_backend.ticketId.filter(ticket)))ctx.db.ticketremote_phone_backend.id.delete(row.id);}
 function compactPhoneState(desired:string,health:string){
@@ -37,6 +38,7 @@ export function relayLiveForBackground(report:TicketremoteRelayCurrentReport,clo
 export function upsertRelayReport(ctx:Context,ticketId:string,backendId:string,clients:number,verdict:string,frameAt:string,forwarded:string,status:string,clock:string){
   const ticket=ensureTicket(ctx,ticketId,'',clock),backend=cleanBackend(backendId),id=phoneId(ticket.id,backend),table=ctx.db.ticketremote_relay_current_report,row={id,ticketId:ticket.id,backendId:backend,videoClients:clients,streamVerdict:safeToken(verdict,'unknown'),lastFrameAgoMillis:0,framesForwarded:nonEmpty(forwarded,'0'),statusJson:safeJsonString(status,4096),updatedAt:clock,lastFrameAt:boundedText(trim(frameAt),80)},existing=table.id.find(id);
   if(row.streamVerdict==='live'&&!relayLiveForBackground(row,clock))row.streamVerdict='stale_recovering';
+  noteColdLiveReport(ctx,ticket.id,backend,row.streamVerdict,row.lastFrameAt,clock);
   if(existing&&existing.videoClients===row.videoClients&&existing.streamVerdict===row.streamVerdict&&existing.lastFrameAgoMillis===row.lastFrameAgoMillis&&existing.lastFrameAt===row.lastFrameAt&&existing.framesForwarded===row.framesForwarded&&existing.statusJson===row.statusJson)return;
   if(existing)table.id.update(row);else table.insert(row);
 }
@@ -57,7 +59,7 @@ export const ticketremote_update_phone_current_report=db.reducer({ticketId:t.str
   requireService(ctx);const clock=nowOr(ctx,args.nowArg),ticket=ensureTicket(ctx,args.ticketId,'',clock);upsertPhoneReport(ctx,ticket.id,args.backendId,args.streamState,args.desiredActive,args.lastCommandId,args.lastCommandRevision,args.statusJson,clock);
 });
 export const ticketremote_update_relay_current_report=db.reducer({ticketId:t.string(),backendId:t.string(),videoClients:t.u32(),streamVerdict:t.string(),lastFrameAt:t.string(),framesForwarded:t.string(),statusJson:t.string(),nowArg:t.string()},(ctx,args)=>{
-  requireService(ctx);const clock=nowOr(ctx,args.nowArg),ticket=ensureTicket(ctx,args.ticketId,'',clock);upsertRelayReport(ctx,ticket.id,args.backendId,args.videoClients,args.streamVerdict,args.lastFrameAt,args.framesForwarded,args.statusJson,clock);noteColdLiveReport(ctx,ticket.id,args.backendId,args.streamVerdict,args.lastFrameAt,clock);
+  requireService(ctx);const clock=nowOr(ctx,args.nowArg),ticket=ensureTicket(ctx,args.ticketId,'',clock);upsertRelayReport(ctx,ticket.id,args.backendId,args.videoClients,args.streamVerdict,args.lastFrameAt,args.framesForwarded,args.statusJson,clock);
 });
 export const ticketremote_append_stream_command=db.reducer({ticketId:t.string(),backendId:t.string(),commandId:t.string(),commandType:t.string(),revision:t.string(),reason:t.string(),payloadJson:t.string(),ttlMillis:t.u32(),nowArg:t.string()},(ctx,args)=>{
   requireService(ctx);if(maintenancePaused(ctx,args.ticketId)&&!['stop','control_exit','control_code_browser_capture'].includes(args.commandType))return;if(coldTicketBlocked(ctx,args.ticketId))return;

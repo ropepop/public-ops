@@ -1,11 +1,11 @@
-module github.com/ropepop/ops/workloads/train-bot
+module github.com/exampleowner/ops/workloads/train-bot
 
 go 1.26.0
 
 toolchain go1.26.10
 
 require (
-	github.com/ropepop/ops/workloads/shared-go v0.0.0
+	github.com/exampleowner/ops/workloads/shared-go v0.0.0
 	modernc.org/sqlite v1.30.1
 )
 
@@ -25,4 +25,4 @@ require (
 	modernc.org/token v1.1.0 // indirect
 )
 
-replace github.com/ropepop/ops/workloads/shared-go => ../shared-go
+replace github.com/exampleowner/ops/workloads/shared-go => ../shared-go

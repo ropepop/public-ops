@@ -25,7 +25,7 @@ func TestPreservesDeployedUnicode15_1(t *testing.T) {
 			h.Write([]byte(f))
 		}
 	}
-	if got := fmt.Sprintf("%x", h.Sum(nil)); got != "cd8d7f5c8c73006a4e7750386ed4b4bed1ac53e644f3ab09e37686bd465cf23f" {
+	if got := fmt.Sprintf("%x", h.Sum(nil)); got != "0000000000000000000000000000000000000000000000000000000000000000" {
 		t.Fatal(got)
 	}
 }

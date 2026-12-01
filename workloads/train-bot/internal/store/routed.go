@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/ropepop/ops/workloads/train-bot/internal/domain"
+	"github.com/exampleowner/ops/workloads/train-bot/internal/domain"
 )
 
 type RoutedStore struct {
@@ -166,14 +166,6 @@ func (s *RoutedStore) ToggleAlertStyle(ctx context.Context, userID int64) (domai
 
 func (s *RoutedStore) SetLanguage(ctx context.Context, userID int64, lang domain.Language) error {
 	return s.state.SetLanguage(ctx, userID, lang)
-}
-
-func (s *RoutedStore) ResetTestUser(ctx context.Context, userID int64) error {
-	return s.state.ResetTestUser(ctx, userID)
-}
-
-func (s *RoutedStore) ConsumeTestLoginTicket(ctx context.Context, nonceHash string, userID int64, expiresAt time.Time) (bool, error) {
-	return s.state.ConsumeTestLoginTicket(ctx, nonceHash, userID, expiresAt)
 }
 
 func (s *RoutedStore) CheckInUser(ctx context.Context, userID int64, trainID string, checkedInAt, autoCheckoutAt time.Time) error {

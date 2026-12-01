@@ -7,75 +7,38 @@ DEPLOY_SCRIPT="${REPO_ROOT}/tools/deploy_orchestrator_apk.sh"
 TEST_ROOT="$(mktemp -d)"
 trap 'rm -rf "${TEST_ROOT}"' EXIT
 
-FAIL_ACTIVATION_SOURCE=""
-FAIL_ACTIVATION_ONCE=0
-
 pixel_transport_root_exec() {
-  if [[ "${FAIL_ACTIVATION_ONCE}" == "1" && "${1:-}" == "mv" && "${2:-}" == "${FAIL_ACTIVATION_SOURCE}" ]]; then
-    FAIL_ACTIVATION_ONCE=0
-    return 1
-  fi
+  if [[ "${FAIL_INSTALL:-0}" == 1 && "$1" == mv && "$2" == "$staged" ]]; then return 1; fi
   "$@"
 }
+sed -n '/^activate_manifest_with_previous() {/,/^}/p' "$DEPLOY_SCRIPT" > "$TEST_ROOT/activate.sh"
+source "$TEST_ROOT/activate.sh"
+active="$TEST_ROOT/manifest"
+staged="$TEST_ROOT/staged"
+previous="$TEST_ROOT/previous"
+previous_tmp="$TEST_ROOT/previous.tmp"
 
-helper_source="$(awk '
-  /^activate_manifest_with_previous\(\)/ { capture = 1 }
-  capture { print }
-  capture && /^}/ { exit }
-' "${DEPLOY_SCRIPT}")"
-if [[ -z "${helper_source}" ]]; then
-  echo "FAIL: previous-manifest helper is missing" >&2
+activate() {
+  printf '%s\n' "$1" > "$staged"
+  activate_manifest_with_previous "$active" "$staged" "$previous" "$previous_tmp"
+}
+assert_pair() {
+  [[ "$(cat "$active")" == "$1" && "$(cat "$previous")" == "$2" ]] ||
+    { echo "Incorrect active or rollback generation" >&2; exit 1; }
+}
+
+activate first
+[[ ! -e "$previous" ]]
+activate first
+[[ ! -e "$previous" ]]
+activate second
+assert_pair second first
+activate second
+assert_pair second first
+if FAIL_INSTALL=1 activate third; then
+  echo "Faulted manifest install unexpectedly succeeded" >&2
   exit 1
 fi
-eval "${helper_source}"
-
-active="${TEST_ROOT}/manifest.json"
-staged="${TEST_ROOT}/manifest.tmp"
-previous="${TEST_ROOT}/manifest.previous.json"
-previous_tmp="${TEST_ROOT}/manifest.previous.tmp"
-
-printf 'generation-one\n' > "${staged}"
-activate_manifest_with_previous "${active}" "${staged}" "${previous}" "${previous_tmp}"
-if [[ -e "${previous}" ]]; then
-  echo "FAIL: first activation created a false rollback generation" >&2
-  exit 1
-fi
-
-printf 'generation-one\n' > "${staged}"
-activate_manifest_with_previous "${active}" "${staged}" "${previous}" "${previous_tmp}"
-if [[ -e "${previous}" ]]; then
-  echo "FAIL: identical activation created a false rollback generation" >&2
-  exit 1
-fi
-
-printf 'generation-two\n' > "${staged}"
-activate_manifest_with_previous "${active}" "${staged}" "${previous}" "${previous_tmp}"
-if [[ "$(cat "${active}")" != "generation-two" || "$(cat "${previous}")" != "generation-one" ]]; then
-  echo "FAIL: distinct activation did not retain exactly the superseded generation" >&2
-  exit 1
-fi
-
-printf 'generation-two\n' > "${staged}"
-activate_manifest_with_previous "${active}" "${staged}" "${previous}" "${previous_tmp}"
-if [[ "$(cat "${active}")" != "generation-two" || "$(cat "${previous}")" != "generation-one" ]]; then
-  echo "FAIL: identical restaging replaced the valid rollback generation" >&2
-  exit 1
-fi
-
-printf 'generation-three\n' > "${staged}"
-FAIL_ACTIVATION_SOURCE="${staged}"
-FAIL_ACTIVATION_ONCE=1
-if activate_manifest_with_previous "${active}" "${staged}" "${previous}" "${previous_tmp}"; then
-  echo "FAIL: simulated activation failure unexpectedly succeeded" >&2
-  exit 1
-fi
-if [[ "$(cat "${active}")" != "generation-two" || "$(cat "${previous}")" != "generation-one" ]]; then
-  echo "FAIL: failed activation changed active or rollback manifests" >&2
-  exit 1
-fi
-if [[ -e "${previous_tmp}" || -e "${staged}" ]]; then
-  echo "FAIL: manifest activation left temporary state" >&2
-  exit 1
-fi
-
-echo "PASS: manifest activation preserves rollback metadata and restores state on failure"
+assert_pair second first
+[[ ! -e "$previous_tmp" && ! -e "$staged" ]]
+echo "PASS: manifest activation preserves the rollback generation on failure"

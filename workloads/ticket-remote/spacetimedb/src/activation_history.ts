@@ -1,12 +1,9 @@
 import {SenderError} from 'spacetimedb/server';
+import {canonicalBackend} from './admission';
+import {admitLimitEvent,type LimitAdmission} from './limits';
+import {cleanTicket,cleanBackend,trim,parseMillis,validScheduleIdentifier,canonicalTime,iso,saturatingI64,publicHash,boundedText,safeToken,allowlisted,digest,addMillis} from './primitives';
 import type {Context} from './schema';
 import type {TicketremoteActivationHistory,TicketremoteLatestTicketReselectSchedule} from './types';
-import {canonicalBackend} from './admission';
-import {ensureSwitchAnchor} from './action_state';
-import {scheduleActivationRefresh} from './schedules';
-import {ensureTicket} from './ticket';
-import {admitLimitEvent,type LimitAdmission} from './limits';
-import {cleanTicket,cleanBackend,trim,parseMillis,parseMicros,validScheduleIdentifier,canonicalTime,iso,saturatingI64,publicHash,boundedText,safeToken,allowlisted,digest,addMillis} from './primitives';
 
 const LEDGER_TTL=2592000000n;
 export const activationHistoryId=(ticket:string,backend:string,attempt:string)=>`activation:${cleanTicket(ticket)}:${cleanBackend(backend)}:${trim(attempt)}`;
@@ -46,34 +43,22 @@ export function historyForRevision(ctx:Context,ticket:string,backend:string,revi
   ticket=cleanTicket(ticket);backend=cleanBackend(backend);revision=trim(revision);
   return Array.from(ctx.db.ticketremote_activation_history.iter()).find(row=>row.ticketId===ticket&&row.backendId===backend&&row.admission==='admitted'&&row.activationRevision===revision);
 }
-export function historyLatestSuccess(ctx:Context,authority:TicketremoteActivationHistory){
-  return !Array.from(ctx.db.ticketremote_activation_history.iter()).some(row=>row.ticketId===authority.ticketId&&row.backendId===authority.backendId&&row.admission==='admitted'&&row.outcome==='succeeded'&&row.activationRevision!==authority.activationRevision&&(parseMicros(row.completedAt)>parseMicros(authority.completedAt)||parseMicros(row.completedAt)===parseMicros(authority.completedAt)&&row.id>authority.id));
+function matchesLegacyRefresh(row:TicketremoteLatestTicketReselectSchedule,attempt:string,revision:string,due:string){
+  return row.purpose==='activation_expiry_reset'&&!!attempt&&row.activationAttemptId===attempt&&
+    !!revision&&row.activationRevision===revision&&!!due&&row.scheduledAt===due&&(row.originalDueAt??row.scheduledAt)===due;
 }
-export function historyMatchesRefresh(history:TicketremoteActivationHistory,schedule:TicketremoteLatestTicketReselectSchedule){
-  const revision=schedule.activationRevision??'',attempt=schedule.activationAttemptId??'',original=schedule.originalDueAt??schedule.scheduledAt;
-  return schedule.purpose==='activation_expiry_reset'&&history.ticketId===schedule.ticketId&&history.backendId===schedule.backendId&&history.admission==='admitted'&&history.outcome==='succeeded'&&revision!==''&&history.activationRevision===revision&&(!attempt||history.attemptId===attempt)&&history.refreshDueAt!==''&&history.refreshDueAt===schedule.scheduledAt&&history.refreshDueAt===original;
+export function hasLegacyRefresh(ctx:Context,history:TicketremoteActivationHistory,revision:string,due:string){
+  const schedules=ctx.db.ticketremote_latest_ticket_reselect_schedule;
+  for(const status of ['pending','queued','running']){
+    for(const row of schedules.ticketBackendStatus.filter([history.ticketId,history.backendId,status])){
+      if(matchesLegacyRefresh(row,history.attemptId,revision,due))return true;
+    }
+  }
+  return false;
 }
-export function historyAuthorizesRefresh(history:TicketremoteActivationHistory,schedule:TicketremoteLatestTicketReselectSchedule){return history.refreshOutcome==='pending'&&historyMatchesRefresh(history,schedule);}
-export function refreshHistory(ctx:Context,schedule:TicketremoteLatestTicketReselectSchedule){
-  const history=historyForRevision(ctx,schedule.ticketId,schedule.backendId,schedule.activationRevision??'');return history&&historyAuthorizesRefresh(history,schedule)&&historyLatestSuccess(ctx,history)?history:undefined;
-}
-export function markRefreshTerminal(ctx:Context,ticket:string,backend:string,revision:string,outcome:string,clock:string){
-  const history=historyForRevision(ctx,ticket,backend,revision);if(!history||history.refreshOutcome==='succeeded')return;
-  ctx.db.ticketremote_activation_history.id.update({...history,refreshOutcome:safeToken(outcome,'failed'),refreshCompletedAt:clock,refreshRetryAt:'',updatedAt:clock});
-}
-export function activeRefreshForRevision(ctx:Context,ticket:string,backend:string,revision:string){
-  ticket=cleanTicket(ticket);backend=cleanBackend(backend);revision=trim(revision);if(!revision)return;
-  return Array.from(ctx.db.ticketremote_latest_ticket_reselect_schedule.iter()).find(row=>row.ticketId===ticket&&row.backendId===backend&&['queued','running'].includes(row.status)&&row.purpose==='activation_expiry_reset'&&row.activationRevision===revision&&!!refreshHistory(ctx,row));
-}
-export function commitActivation(ctx:Context,ticketId:string,backendId:string,attempt:string,context:string,revision:string,completedAt:string,clockArg:string){
-  const clock=canonicalTime(clockArg);completedAt=canonicalTime(completedAt);const ticket=ensureTicket(ctx,ticketId,'',clock),backend=canonicalBackend(ctx,ticket.id,backendId);attempt=trim(attempt);context=boundedText(context,160);revision=boundedText(revision,160);
-  if(!validScheduleIdentifier(attempt))throw new SenderError('invalid_activation_attempt_id');if(!revision)throw new SenderError('activation_revision_required');
-  const history=activationHistoryForAttempt(ctx,ticket.id,attempt);if(!history)throw new SenderError('activation_admission_not_found');
-  if(history.backendId!==backend||history.admission!=='admitted'||history.interactionRevision!==context)throw new SenderError('activation_admission_mismatch');
-  const existing=historyForRevision(ctx,ticket.id,backend,revision);if(existing&&existing.attemptId!==attempt)throw new SenderError('activation_revision_reused');
-  if(history.outcome==='succeeded'){if(history.activationRevision!==revision)throw new SenderError('activation_revision_mismatch');ensureSwitchAnchor(ctx,ticket.id,backend,history.attemptId,history.activationRevision,history.completedAt,clock);return;}
-  if(history.outcome!=='pending')throw new SenderError('activation_admission_not_pending');const due=iso(saturatingI64(saturatingI64(parseMillis(completedAt)+3600000n)*1000n));
-  scheduleActivationRefresh(ctx,ticket.id,backend,attempt,revision,due,clock);
-  ctx.db.ticketremote_activation_history.id.update({...history,outcome:'succeeded',reason:'activation_succeeded',activationRevision:revision,completedAt,refreshDueAt:due,refreshCompletedAt:'',refreshOutcome:'pending',refreshRetryAt:'',refreshAttempt:0,updatedAt:clock});
-  ensureSwitchAnchor(ctx,ticket.id,backend,attempt,revision,completedAt,clock);
+export function legacyRefreshHistory(ctx:Context,row:TicketremoteLatestTicketReselectSchedule){
+  if(!row.activationAttemptId)return;
+  const history=activationHistoryForAttempt(ctx,row.ticketId,row.activationAttemptId);
+  if(history&&history.backendId===row.backendId&&history.admission==='admitted'&&history.outcome==='succeeded'&&
+     history.refreshOutcome==='pending'&&matchesLegacyRefresh(row,history.attemptId,history.activationRevision,history.refreshDueAt))return history;
 }

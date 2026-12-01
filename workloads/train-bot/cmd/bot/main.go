@@ -13,28 +13,28 @@ import (
 	"time"
 	_ "time/tzdata"
 
-	trainapp "github.com/ropepop/ops/workloads/train-bot/internal/app"
-	"github.com/ropepop/ops/workloads/train-bot/internal/bot"
-	"github.com/ropepop/ops/workloads/train-bot/internal/config"
-	"github.com/ropepop/ops/workloads/train-bot/internal/i18n"
-	"github.com/ropepop/ops/workloads/train-bot/internal/jobs"
-	"github.com/ropepop/ops/workloads/train-bot/internal/operators"
-	"github.com/ropepop/ops/workloads/train-bot/internal/recovery"
-	"github.com/ropepop/ops/workloads/train-bot/internal/reports"
-	"github.com/ropepop/ops/workloads/train-bot/internal/ride"
-	"github.com/ropepop/ops/workloads/train-bot/internal/schedule"
-	"github.com/ropepop/ops/workloads/train-bot/internal/scrape"
-	"github.com/ropepop/ops/workloads/train-bot/internal/spacetime"
-	"github.com/ropepop/ops/workloads/train-bot/internal/store"
-	"github.com/ropepop/ops/workloads/train-bot/internal/util"
-	appversion "github.com/ropepop/ops/workloads/train-bot/internal/version"
-	"github.com/ropepop/ops/workloads/train-bot/internal/web"
+	trainapp "github.com/exampleowner/ops/workloads/train-bot/internal/app"
+	"github.com/exampleowner/ops/workloads/train-bot/internal/bot"
+	"github.com/exampleowner/ops/workloads/train-bot/internal/config"
+	"github.com/exampleowner/ops/workloads/train-bot/internal/i18n"
+	"github.com/exampleowner/ops/workloads/train-bot/internal/jobs"
+	"github.com/exampleowner/ops/workloads/train-bot/internal/operators"
+	"github.com/exampleowner/ops/workloads/train-bot/internal/recovery"
+	"github.com/exampleowner/ops/workloads/train-bot/internal/reports"
+	"github.com/exampleowner/ops/workloads/train-bot/internal/ride"
+	"github.com/exampleowner/ops/workloads/train-bot/internal/schedule"
+	"github.com/exampleowner/ops/workloads/train-bot/internal/scrape"
+	"github.com/exampleowner/ops/workloads/train-bot/internal/spacetime"
+	"github.com/exampleowner/ops/workloads/train-bot/internal/store"
+	"github.com/exampleowner/ops/workloads/train-bot/internal/util"
+	appversion "github.com/exampleowner/ops/workloads/train-bot/internal/version"
+	"github.com/exampleowner/ops/workloads/train-bot/internal/web"
 )
 
 func main() {
 	if len(os.Args) > 1 {
 		switch os.Args[1] {
-		case "spacetime-sync", "spacetime-profile", "test-login-link":
+		case "spacetime-sync", "spacetime-profile":
 			if err := operators.Run(context.Background(), os.Stdout, os.Args[1], os.Args[2:]); err != nil {
 				fmt.Fprintln(os.Stderr, err)
 				os.Exit(1)

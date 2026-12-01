@@ -66,7 +66,7 @@ func (a *App) upgrade(w http.ResponseWriter, req *requestContext) {
 	generation := a.authority.generation
 	a.authorityMu.Unlock()
 	membershipStarted := time.Now()
-	m, denied := a.member(req, memberOptions{requireFresh: true, membershipOnly: true})
+	m, denied := a.member(req, memberOptions{requireFresh: true, snapshotProjection: "membership"})
 	membershipMillis := min(max(time.Since(membershipStarted).Milliseconds(), 0), 120000)
 	email, session := "", ""
 	var trial *TrialMeter
@@ -93,10 +93,19 @@ func (a *App) upgrade(w http.ResponseWriter, req *requestContext) {
 			return
 		}
 	} else {
-		guest, invite, err := a.guestFromRequest(req)
+		missing := apiError(401, "trial_or_member_required", "")
+		if denied.Status == http.StatusServiceUnavailable {
+			missing = apiError(503, "membership_unavailable", "")
+		}
+		guest, err := a.auth.ValidateGuestSession(req.cookie(trialCookie), time.Now())
+		if err != nil {
+			deny(missing)
+			return
+		}
+		invite, err := a.trialStatus(req.r.Context(), guest)
 		until, _ := intValue(invite["resultDeliveryUntilMs"])
-		if err != nil || text(invite, "activeSessionId") != guest.SessionID || invite["status"] != "trial_active" && until <= time.Now().UnixMilli() {
-			deny(apiError(401, "trial_or_member_required", ""))
+		if err != nil || ended(invite) || text(invite, "activeSessionId") != guest.SessionID || invite["status"] != "trial_active" && until <= time.Now().UnixMilli() {
+			deny(trialLookupFailure(err, missing))
 			return
 		}
 		select {
@@ -109,7 +118,7 @@ func (a *App) upgrade(w http.ResponseWriter, req *requestContext) {
 		}
 		invite, err = a.trialStatus(req.r.Context(), guest)
 		if err != nil || text(invite, "activeSessionId") != guest.SessionID || ended(invite) {
-			deny(apiError(403, "trial_unavailable", ""))
+			deny(trialLookupFailure(err, apiError(403, "trial_unavailable", "")))
 			return
 		}
 		page := req.q("trial_page")
@@ -126,7 +135,7 @@ func (a *App) upgrade(w http.ResponseWriter, req *requestContext) {
 		a.closeTrialClients(guest.InvitationID)
 		invite, err = a.trialStatus(req.r.Context(), guest)
 		if err != nil {
-			deny(apiError(403, "trial_unavailable", ""))
+			deny(trialLookupFailure(err, apiError(403, "trial_unavailable", "")))
 			return
 		}
 		trial = newTrialMeter(a, guest, invite)
@@ -175,6 +184,12 @@ func (a *App) upgrade(w http.ResponseWriter, req *requestContext) {
 	}
 	accepted := (trial != nil || a.authority.available && a.authority.generation == generation && a.authority.members[email]) && len(a.clients) < 64 && identities < 8 && sessions < 4
 	if accepted {
+		// Queue the opening clock sample before phone events can enqueue configuration or pictures.
+		raw, _ := json.Marshal(map[string]any{
+			"type": "opening", "openingClass": opening,
+			"serverReceiveUnixMicros": handlerStarted.UnixMicro(), "serverSendUnixMicros": nowUS(),
+		})
+		c.text(raw)
 		a.clients[c.id] = c
 	}
 	a.clientsMu.Unlock()
@@ -187,7 +202,7 @@ func (a *App) upgrade(w http.ResponseWriter, req *requestContext) {
 		closeSocket(socket, websocket.StatusPolicyViolation, "connection limit reached", 2*time.Second)
 		return
 	}
-	a.runSocket(r, c, opening, membershipMillis, handlerToAcceptMillis)
+	a.runSocket(r, c, membershipMillis, handlerToAcceptMillis)
 }
 func closeSocket(socket *websocket.Conn, code websocket.StatusCode, reason string, budget time.Duration) {
 	done := make(chan struct{})
@@ -210,7 +225,7 @@ func streamCloseReason(reason string) string {
 	}
 	return "unknown"
 }
-func (a *App) runSocket(r *Runtime, c *Client, opening string, membershipMillis, handlerToAcceptMillis int64) {
+func (a *App) runSocket(r *Runtime, c *Client, membershipMillis, handlerToAcceptMillis int64) {
 	generation := r.addViewer(c.sessionID)
 	if c.trial == nil {
 		r.retainOpening(c.sessionID, 30*time.Second, "public_open_grace", c.startupTrace)
@@ -219,18 +234,15 @@ func (a *App) runSocket(r *Runtime, c *Client, opening string, membershipMillis,
 	a.hub.activeClients++
 	a.hub.videoConnections++
 	a.hub.lastClientAt = nowUS()
-	config, frame := a.hub.warmStart(nowUS())
+	config, frame, sliderMark := a.hub.warmStart(a.hub.lastClientAt)
+	c.seedVideo(config, frame, sliderMark)
 	a.hubMu.Unlock()
 	detail := map[string]any{"video": true, "version": ServerVersion, "visibility": c.video.visibility, "handlerToAcceptMillis": handlerToAcceptMillis}
 	if c.trial == nil {
 		detail["membershipMillis"] = membershipMillis
 	}
 	a.logRuntime("ticket_remote_relay", "info", "video_socket_open", traceID("browser", c.sessionID), detail)
-	r.ensureStarted("video_socket_open")
-	raw, _ := json.Marshal(map[string]string{"type": "opening", "openingClass": opening})
-	c.text(raw)
-	expected := c.video.generation
-	c.config(config, frame, &expected)
+	r.requestCapture()
 	r.report("video_socket_open")
 	ctx, cancel := context.WithCancel(a.ctx)
 	stop := context.AfterFunc(ctx, func() { c.close("socket_closed") })
@@ -493,6 +505,9 @@ func (a *App) writeSocket(ctx context.Context, r *Runtime, c *Client) {
 					err = context.Canceled
 				}
 			}
+		}
+		if err == nil && frame != nil && frame.sliderMark.context != "" {
+			err = c.socket.Write(write, websocket.MessageText, frame.sliderAnnouncement())
 		}
 		if err == nil {
 			err = c.socket.Write(write, kind, data)

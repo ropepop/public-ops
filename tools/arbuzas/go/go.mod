@@ -1,4 +1,4 @@
-module github.com/ropepop/ops/tools/example.invalid
+module github.com/exampleowner/ops/tools/example.invalid
 
 go 1.26.0
 

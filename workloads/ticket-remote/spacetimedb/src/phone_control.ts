@@ -2,12 +2,13 @@ import {SenderError,t} from 'spacetimedb/server';
 import {db,type Context} from './schema';
 import type {TicketremotePhoneControlState} from './types';
 import {requireService} from './auth';
-import {mutationLaneConflict} from './admission';
+import {phoneLaneUnavailable} from './admission';
 import {cleanTicket,cleanBackend,phoneId,parseMillis,saturatingI64,addMillis,now} from './primitives';
 
-const TTL_MS=3000n,U64_MAX=(1n<<64n)-1n;
+import {PHONE_CONTROL_TTL_MS, validRegistrationBounds, phoneControlReady} from './phone_readiness';
+
+const TTL_MS=BigInt(PHONE_CONTROL_TTL_MS),U64_MAX=(1n<<64n)-1n;
 const controlIdentifier=(value:string)=>/^[A-Za-z0-9_:-]{1,160}$/.test(value);
-const validBounds=(left:number,top:number,right:number,bottom:number)=>right<=10000&&bottom<=10000&&left<right&&top<bottom;
 function beginSession(current:TicketremotePhoneControlState|undefined,ticket:string,backend:string,session:string,expectedPrevious:string,clock:string):TicketremotePhoneControlState{
   if(!controlIdentifier(session))throw new SenderError('invalid_phone_control_session');
   if(current){
@@ -22,6 +23,7 @@ function beginSession(current:TicketremotePhoneControlState|undefined,ticket:str
 export const ticketremote_begin_phone_control_session=db.reducer({ticketId:t.string(),backendId:t.string(),sessionId:t.string(),expectedPreviousSessionId:t.string()},(ctx,{ticketId,backendId,sessionId,expectedPreviousSessionId})=>{
   requireService(ctx);const ticket=cleanTicket(ticketId),backend=cleanBackend(backendId),table=ctx.db.ticketremote_phone_control_state,previous=table.id.find(phoneId(ticket,backend)),row=beginSession(previous??undefined,ticket,backend,sessionId,expectedPreviousSessionId,now(ctx));
   if(previous)table.id.update(row);else table.insert(row);
+  if(previous?.sessionId!==sessionId)ctx.db.ticketremote_phone_control_picture.id.delete(row.id);
 });
 function validateObservation(current:TicketremotePhoneControlState,candidate:TicketremotePhoneControlState,clock:string){
   if(candidate.sessionId!==current.sessionId)throw new SenderError('phone_control_session_changed');
@@ -32,22 +34,31 @@ function validateObservation(current:TicketremotePhoneControlState,candidate:Tic
   if(candidate.ready){
     const observed=parseMillis(candidate.observedAt),previous=parseMillis(current.observedAt),millis=parseMillis(clock);
     if(observed<=0n||observed<=previous||observed>millis||saturatingI64(millis-observed)>=TTL_MS)throw new SenderError('phone_control_observation_expired');
-    if(candidate.busy||!['unactivated_detail','activated_detail'].includes(candidate.view))throw new SenderError('phone_control_not_ready');
-    if(candidate.view==='unactivated_detail'&&!validBounds(candidate.leftBasisPoints,candidate.topBasisPoints,candidate.rightBasisPoints,candidate.bottomBasisPoints))throw new SenderError('invalid_phone_control_geometry');
+    if(!phoneControlReady({...candidate,expiresAt:addMillis(candidate.observedAt,TTL_MS)},Number(millis)))throw new SenderError('phone_control_not_ready');
+    if(candidate.view==='unactivated_detail'&&!validRegistrationBounds(candidate))throw new SenderError('invalid_phone_control_geometry');
   }
 }
-export const ticketremote_publish_phone_control_state=db.reducer({ticketId:t.string(),backendId:t.string(),sessionId:t.string(),contextRevision:t.string(),observationSequence:t.u64(),view:t.string(),ready:t.bool(),busy:t.bool(),reason:t.string(),leftBasisPoints:t.u32(),topBasisPoints:t.u32(),rightBasisPoints:t.u32(),bottomBasisPoints:t.u32(),observedAt:t.string()},(ctx,args)=>{
-  requireService(ctx);const ticket=cleanTicket(args.ticketId),backend=cleanBackend(args.backendId),table=ctx.db.ticketremote_phone_control_state,previous=table.id.find(phoneId(ticket,backend));
+const observationArgs={ticketId:t.string(),backendId:t.string(),sessionId:t.string(),contextRevision:t.string(),observationSequence:t.u64(),view:t.string(),ready:t.bool(),busy:t.bool(),reason:t.string(),leftBasisPoints:t.u32(),topBasisPoints:t.u32(),rightBasisPoints:t.u32(),bottomBasisPoints:t.u32(),observedAt:t.string()};
+function publishObservation(ctx:Context,args:Pick<TicketremotePhoneControlState,keyof typeof observationArgs>,pictureContext:string){
+  requireService(ctx);
+  if(pictureContext&&!/^[0-9a-f]{32}$/.test(pictureContext))throw new SenderError('invalid_phone_control_picture_context');
+  const {ticketId,backendId,...observation}=args,ticket=cleanTicket(ticketId),backend=cleanBackend(backendId),id=phoneId(ticket,backend);
+  const table=ctx.db.ticketremote_phone_control_state,previous=table.id.find(id);
   if(!previous)throw new SenderError('phone_control_session_required');
-  const clock=now(ctx),{ticketId,backendId,...observation}=args,candidate={...previous,...observation};
-  const fields:readonly (keyof TicketremotePhoneControlState)[]=['sessionId','contextRevision','observationSequence','view','ready','busy','reason','leftBasisPoints','topBasisPoints','rightBasisPoints','bottomBasisPoints','observedAt'];
-  // An exact duplicate acknowledges its old lease; it cannot renew readiness.
-  if(fields.every(field=>candidate[field]===previous[field]))return;
-  validateObservation(previous,candidate,clock);candidate.busy=candidate.busy||!!mutationLaneConflict(ctx,ticket,backend,clock);candidate.ready=candidate.ready&&!candidate.busy;
+  const clock=now(ctx),candidate={...previous,...observation};
+  // Older phones can send ready alongside an unresolved recovery reason.
+  if(candidate.reason)candidate.ready=false;
+  const fields=Object.keys(observation) as (keyof typeof observation)[];
+  // A retry can't bind a different picture or renew the original lease.
+  if(fields.every(field=>candidate[field]===previous[field] ||
+    previous.busy && !previous.ready && (field==='ready'||field==='busy')))return;
+  validateObservation(previous,candidate,clock);candidate.busy=candidate.busy||phoneLaneUnavailable(ctx,ticket,backend,clock);candidate.ready=candidate.ready&&!candidate.busy;
   candidate.expiresAt=candidate.ready?addMillis(candidate.observedAt,TTL_MS):clock;candidate.updatedAt=clock;table.id.update(candidate);
-});
-export function phoneControlReady(row:TicketremotePhoneControlState,expectedContext:string,clock:string){
-  return row.ready&&!row.busy&&['unactivated_detail','activated_detail'].includes(row.view)&&row.contextRevision===expectedContext&&parseMillis(row.observedAt)>0n&&parseMillis(row.observedAt)<=parseMillis(clock)&&parseMillis(row.expiresAt)>parseMillis(clock);
+  const pictures=ctx.db.ticketremote_phone_control_picture;
+  if(!pictureContext||!candidate.ready||candidate.view!=='unactivated_detail'){pictures.id.delete(id);return;}
+  const {sessionId,contextRevision,observationSequence,expiresAt}=candidate;
+  const picture={id,sessionId,contextRevision,observationSequence,pictureContext,expiresAt};
+  if(pictures.id.find(id))pictures.id.update(picture);else pictures.insert(picture);
 }
-export const phoneControlRecoveryPending=(row:TicketremotePhoneControlState|undefined|null)=>row?.reason==='ticket_action_navigation_dispatch_uncertain';
-export function phoneControlRegistrationReady(row:TicketremotePhoneControlState,expectedContext:string,clock:string){return phoneControlReady(row,expectedContext,clock)&&row.view==='unactivated_detail'&&validBounds(row.leftBasisPoints,row.topBasisPoints,row.rightBasisPoints,row.bottomBasisPoints);}
+export const ticketremote_publish_phone_control_state=db.reducer(observationArgs,(ctx,args)=>publishObservation(ctx,args,''));
+export const ticketremote_publish_phone_control_observation_v2=db.reducer({...observationArgs,pictureContext:t.string()},(ctx,{pictureContext,...args})=>publishObservation(ctx,args,pictureContext));

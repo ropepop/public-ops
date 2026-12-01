@@ -1,7 +1,7 @@
-import type {Context} from './schema';
 import {ensureTicket} from './ticket';
-import {coldBlocks} from './cold_restart';
+import {coldBlocks} from './cold_state';
 import {cleanTicket,cleanBackend,phoneId,parseMillis,nonEmpty,boundedText,safeToken,safeJsonString,addMillis,saturatingU32} from './primitives';
+import type {Context} from './schema';
 
 export function upsertCommandSignal(ctx:Context,ticket:string,backend:string,revision:string,clock:string){
   const id=phoneId(ticket,backend),pendingCount=Array.from(ctx.db.ticketremote_stream_command.ticketBackendStatus.filter([ticket,backend,'pending'])).filter(row=>parseMillis(row.expiresAt)>parseMillis(clock)).length>>>0;

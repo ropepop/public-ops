@@ -155,10 +155,20 @@ func runSourceAdmission(args []string) {
 	require(false, fmt.Sprintf("Refusing %s deployment from %s source. Commit the release inputs or use an explicitly targeted fast iteration deploy first.", profile, source))
 }
 
-var allServices = []string{"train_bot", "satiksme_bot", "satiksme_analyzer", "ticket_phone_bridge", "ticket_remote_spacetime_sidecar", "ticket_remote", "train_tunnel", "satiksme_tunnel", "ticket_remote_tunnel", "qbittorrent", "qbittorrent_housekeeper", "jellyfin", "meshcentral", "tiny_vless", "tuvuma", "tuvuma_tunnel"}
-var serviceGroups = [][]string{{"train_bot", "train_tunnel"}, {"satiksme_bot", "satiksme_analyzer", "satiksme_tunnel"}, {"ticket_phone_bridge"}, {"ticket_phone_bridge", "ticket_remote_spacetime_sidecar", "ticket_remote", "ticket_remote_tunnel"}, {"qbittorrent", "qbittorrent_housekeeper"}, {"jellyfin"}, {"meshcentral"}, {}, {"tuvuma", "tuvuma_tunnel"}}
+var allServices = []string{"train_bot", "satiksme_bot", "satiksme_analyzer", "ticket_phone_bridge", "ticket_remote_spacetime_sidecar", "ticket_remote", "train_tunnel", "satiksme_tunnel", "ticket_remote_tunnel", "qbittorrent", "qbittorrent_housekeeper", "meshcentral", "tiny_vless", "tuvuma", "tuvuma_tunnel"}
+var serviceGroups = map[string][]string{
+	"train":               {"train_bot", "train_tunnel"},
+	"satiksme":            {"satiksme_bot", "satiksme_analyzer", "satiksme_tunnel"},
+	"ticket_phone_bridge": {"ticket_phone_bridge"},
+	"ticket_remote":       {"ticket_phone_bridge", "ticket_remote_spacetime_sidecar", "ticket_remote", "ticket_remote_tunnel"},
+	"qbittorrent":         {"qbittorrent", "qbittorrent_housekeeper"},
+	"jellyfin":            {"jellyfin"},
+	"meshcentral":         {"meshcentral"},
+	"tiny_vless":          {},
+	"tuvuma":              {"tuvuma", "tuvuma_tunnel"},
+}
 var buildServices = []string{"train_bot", "satiksme_bot", "ticket_phone_bridge", "ticket_remote_spacetime_sidecar", "ticket_remote", "qbittorrent", "qbittorrent_housekeeper", "meshcentral"}
-var pullServices = []string{"jellyfin", "train_tunnel", "satiksme_tunnel", "ticket_remote_tunnel"}
+var pullServices = []string{"train_tunnel", "satiksme_tunnel", "ticket_remote_tunnel"}
 var defaultTunnels = []string{"train_tunnel", "satiksme_tunnel", "ticket_remote_tunnel"}
 
 func appendUnique(values, added []string) []string {
@@ -190,56 +200,56 @@ func servicePlan(args []string) (string, string) {
 	}
 	targeted := len(args) > 1
 	compose, diagnostic := []string{}, []string{}
-	validation := []string{"0", "0", "0", "0", "0", "0", "0", "0", "0"}
+	validation := []string{}
 	for _, service := range args[1:] {
-		group := -1
+		group := ""
 		targets := []string{}
 		switch service {
 		case "train_bot", "train_tunnel":
-			group = 0
-			targets = serviceGroups[0]
+			group = "train"
+			targets = serviceGroups[group]
 		case "satiksme_bot", "satiksme_analyzer", "satiksme_tunnel":
-			group = 1
-			targets = serviceGroups[1]
+			group = "satiksme"
+			targets = serviceGroups[group]
 		case "ticket_phone_bridge":
-			group = 2
-			targets = serviceGroups[2]
+			group = "ticket_phone_bridge"
+			targets = serviceGroups[group]
 		case "ticket_remote":
-			group = 3
+			group = "ticket_remote"
 			targets = []string{"ticket_remote"}
 		case "ticket_remote_spacetime_sidecar":
-			group = 3
+			group = "ticket_remote"
 			targets = []string{"ticket_remote_spacetime_sidecar"}
 		case "ticket_remote_tunnel":
-			group = 3
+			group = "ticket_remote"
 			targets = []string{service}
 		case "qbittorrent":
-			group = 4
-			targets = serviceGroups[4]
+			group = "qbittorrent"
+			targets = serviceGroups[group]
 		case "qbittorrent_housekeeper":
-			group = 4
+			group = "qbittorrent"
 			targets = []string{service}
 		case "jellyfin":
-			group = 5
-			targets = serviceGroups[5]
+			group = "jellyfin"
+			targets = serviceGroups[group]
 		case "meshcentral":
-			group = 6
-			targets = serviceGroups[6]
+			group = "meshcentral"
+			targets = serviceGroups[group]
 		case "tiny_vless":
-			group = 7
-			targets = serviceGroups[7]
+			group = "tiny_vless"
+			targets = serviceGroups[group]
 		case "tuvuma":
-			group = 8
+			group = "tuvuma"
 			targets = []string{service}
 		case "tuvuma_tunnel":
-			group = 8
-			targets = serviceGroups[8]
+			group = "tuvuma"
+			targets = serviceGroups[group]
 		default:
 			return "", "Unknown service: " + service
 		}
 		compose = appendUnique(compose, targets)
 		diagnostic = appendUnique(diagnostic, serviceGroups[group])
-		validation[group] = "1"
+		validation = appendUnique(validation, []string{group})
 	}
 	if !targeted {
 		diagnostic = filterServices(allServices, func(s string) bool { return !set("tiny_vless", "tuvuma", "tuvuma_tunnel")[s] })

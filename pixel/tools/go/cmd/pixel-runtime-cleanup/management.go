@@ -237,7 +237,7 @@ func publicIPv4(cached string) string {
 	if curl == "" && !chroot {
 		return cached
 	}
-	urls := variable("PUBLIC_IP_DISCOVERY_V4_URLS", "https://api.ipify.org?format=json,https://checkip.amazonaws.com,https://ipv4.icanhazip.com")
+	urls := variable("PUBLIC_IP_DISCOVERY_V4_URLS", "https://example.invalid?format=json,https://example.invalid,https://example.invalid")
 	for _, url := range strings.Split(urls, ",") {
 		url = strings.TrimSpace(url)
 		if url == "" {

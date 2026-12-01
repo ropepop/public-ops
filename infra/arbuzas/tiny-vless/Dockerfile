@@ -10,12 +10,12 @@ RUN tar -xzf /tmp/source.tar.gz --strip-components=1 \
 RUN cd frontend && npm ci --no-audit --no-fund && npm run build
 RUN go build -mod=readonly -trimpath -ldflags='-w -s' -o /tmp/x-ui main.go \
  && go version /tmp/x-ui | grep -F 'go1.27.3'
-ADD --checksum=sha256:0eec3ed4163c273d8c8bf821f7d219e257921cf584aa3fb970715e458e631978 https://github.com/XTLS/Xray-core/releases/download/v26.10.21/Xray-linux-64.zip /tmp/xray.zip
+ADD --checksum=sha256:e4bd9119f50ae7c41658b1abd0679ae06f98bd864a2907ff33f2f2cf7081b214 https://github.com/XTLS/Xray-core/releases/download/v26.10.31/Xray-linux-64.zip /tmp/xray.zip
 RUN unzip -p /tmp/xray.zip xray > /tmp/xray \
- && echo 'a27e3f95ab6ce270956d0cecd32eda4686a811afc71c64a6a734a3dede14883e  /tmp/xray' | sha256sum -c - \
+ && echo 'cc4b84d3069569f297a61f04b914f2bb37e9d202fd7b84cb50def1fc30fd40e1  /tmp/xray' | sha256sum -c - \
  && chmod 0755 /tmp/xray \
  && go version /tmp/xray | grep -F 'go1.27.3' \
- && /tmp/xray version | grep -F '26.10.21'
+ && /tmp/xray version | grep -F '26.10.31'
 
 # Preserve the deployed panel version, sidecars, data layout and startup owner.
 FROM ghcr.io/mhsanaei/3x-ui@sha256:e0f90c10902e0e74f947d5a9efe017b273804477430233bbfc4918542ffe366c

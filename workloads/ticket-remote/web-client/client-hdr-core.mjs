@@ -156,7 +156,9 @@ export class ClientHDRController {
         if (!current()) return;
         if (candidate.commitSDR?.(candidate.frame, candidate) === false) return;
         await present(true);
-        if (current()) this.presented = { ...this.presented, decorated: candidate.decorated };
+        if (current()) {
+          this.presented = { ...this.presented, decorated: candidate.decorated, waveClear: candidate.waveClear };
+        }
         return;
       }
       const activate = !this.activated;
@@ -199,6 +201,11 @@ export class ClientHDRController {
   ensureExactProof(epoch, sequence) {
     const current = this.snapshot();
     return current.proofFresh && !current.decorated && current.epoch === Number(epoch) && current.sequence === Number(sequence);
+  }
+
+  waveClearOnScreen(metadata) {
+    return !this.surfaceVisible || (this.confirmed && !this.inFlight && !this.pending &&
+      this.presented?.waveClear && samePicture(metadata, this.presented));
   }
 
   snapshot() {

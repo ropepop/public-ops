@@ -267,7 +267,13 @@ func browserLog(raw []byte) (string, map[string]any) {
 				out[key] = redact(s)
 			}
 		}
-		for key, allowed := range map[string][]string{"hdrStage": {"capability", "initialize", "render", "present", "device", "unknown"}, "hdrReason": {"unsupported", "initialization_failed", "initialization_timeout", "render_failed", "present_failed", "device_lost", "gpu_error", "display_timeout", "unknown"}, "browserFamily": {"safari", "chromium", "firefox", "other"}, "visibility": {"visible", "hidden"}} {
+		for key, allowed := range map[string][]string{
+			"hdrStage":          {"capability", "initialize", "render", "present", "device", "unknown"},
+			"hdrReason":         {"unsupported", "initialization_failed", "initialization_timeout", "render_failed", "present_failed", "device_lost", "gpu_error", "display_timeout", "unknown"},
+			"browserFamily":     {"safari", "chromium", "firefox", "other"},
+			"visibility":        {"visible", "hidden"},
+			"presentationState": {"LIVE_FRESH", "STALE", "WAITING", "RESULT"},
+		} {
 			if s, ok := v[key].(string); ok && slices.Contains(allowed, s) {
 				out[key] = s
 			}
@@ -275,7 +281,7 @@ func browserLog(raw []byte) (string, map[string]any) {
 		for _, row := range []struct {
 			key      string
 			min, max float64
-		}{{"hdrBoost", 2, 6}, {"mediaAgeMillis", 0, 120000}} {
+		}{{"hdrBoost", 2, 6}, {"mediaAgeMillis", 0, 120000}, {"receiptSilenceMillis", 0, 120000}} {
 			if n, ok := floatValue(v[row.key]); ok && n >= row.min && n <= row.max && math.Trunc(n) == n {
 				out[row.key] = v[row.key]
 			}

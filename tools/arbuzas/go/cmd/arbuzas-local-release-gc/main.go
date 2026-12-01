@@ -19,7 +19,7 @@ import (
 	"time"
 )
 
-const help = "Prune direct child release directories under a managed local release root.\n\nOptions:\n  --releases-root PATH       Managed release root (required)\n  --protect-release-id ID    Direct child release id that must never be removed; may be repeated.\n  --max-age-hours HOURS      Maximum age (default: 72)\n  --keep-per-family COUNT    Newest releases to retain per family (default: 10)\n  --dry-run                 Report without removing directories\n  --verbose                 Report each selected release\n  -h, --help                 Show this help\n"
+const help = "Prune direct child release directories under a managed local release root.\n\nOptions:\n  --releases-root PATH       Managed release root (required)\n  --protect-release-id ID    Direct child release id that must never be removed; may be repeated.\n  --max-age-hours HOURS      Maximum age (default: 72)\n  --keep-per-family COUNT    Newest releases overall (legacy name; default: 10)\n  --dry-run                 Report without removing directories\n  --verbose                 Report each selected release\n  -h, --help                 Show this help\n"
 
 type options struct {
 	root            string
@@ -220,9 +220,9 @@ func parse() options {
 }
 
 type release struct {
-	path, family string
-	mtime        float64
-	reasons      []string
+	path    string
+	mtime   float64
+	reasons []string
 }
 
 func directorySize(path string) (uint64, error) {
@@ -330,8 +330,7 @@ func run(o options) error {
 	if !meta.IsDir() || link.Mode()&os.ModeSymlink != 0 {
 		fail("refusing non-directory or symlink release root: " + o.root)
 	}
-	patterns := []*regexp.Regexp{regexp.MustCompile(`^\p{Nd}{8}T\p{Nd}{6}Z(?:-.+)?(?:\n)?$`), regexp.MustCompile(`^(.+?)-\p{Nd}{8}(?:T\p{Nd}{4,6}Z?)?(?:-.+)?(?:\n)?$`), regexp.MustCompile(`^(.+?)-\p{Nd}{4}-\p{Nd}{2}-\p{Nd}{2}(?:-.+)?(?:\n)?$`)}
-	families := map[string][]*release{}
+	var releases []*release
 	entries, err := os.ReadDir(o.root)
 	if err != nil {
 		return err
@@ -348,22 +347,7 @@ func run(o options) error {
 		if !meta.IsDir() {
 			continue
 		}
-		name := strings.ToValidUTF8(entry.Name(), "\ufffd")
-		family := name
-		if patterns[0].MatchString(name) {
-			family = "timestamped"
-		} else {
-			for _, pattern := range patterns[1:] {
-				if match := pattern.FindStringSubmatch(name); match != nil {
-					value := strings.Trim(match[1], "-")
-					if value != "" {
-						family = value
-					}
-					break
-				}
-			}
-		}
-		families[family] = append(families[family], &release{path: path, family: family, mtime: float64(meta.ModTime().Unix()) + float64(meta.ModTime().Nanosecond())/1e9})
+		releases = append(releases, &release{path: path, mtime: float64(meta.ModTime().Unix()) + float64(meta.ModTime().Nanosecond())/1e9})
 	}
 	less := func(a, b *release) bool {
 		if a.mtime != b.mtime {
@@ -372,26 +356,24 @@ func run(o options) error {
 		return filepath.Base(a.path) < filepath.Base(b.path)
 	}
 	var removals []*release
-	scanned, protected := 0, 0
-	for _, releases := range families {
-		scanned += len(releases)
-		sort.Slice(releases, func(i, j int) bool { return less(releases[j], releases[i]) })
-		for position, r := range releases {
-			if o.protected[filepath.Base(r.path)] {
-				protected++
-				continue
-			}
-			if math.Max(0, o.now-r.mtime) > float64(o.maxAge)*3600 {
-				r.reasons = append(r.reasons, "expired")
-			}
-			if uint64(position) >= o.keep {
-				r.reasons = append(r.reasons, "over-family-limit")
-			}
-			if len(r.reasons) > 0 {
-				removals = append(removals, r)
-			}
+	scanned, protected := len(releases), 0
+	sort.Slice(releases, func(i, j int) bool { return less(releases[j], releases[i]) })
+	for position, r := range releases {
+		if o.protected[filepath.Base(r.path)] {
+			protected++
+			continue
+		}
+		if math.Max(0, o.now-r.mtime) > float64(o.maxAge)*3600 {
+			r.reasons = append(r.reasons, "expired")
+		}
+		if uint64(position) >= o.keep {
+			r.reasons = append(r.reasons, "over-family-limit")
+		}
+		if len(r.reasons) > 0 {
+			removals = append(removals, r)
 		}
 	}
+
 	sort.Slice(removals, func(i, j int) bool { return less(removals[i], removals[j]) })
 	var selectedBytes, reclaimedBytes uint64
 	removed := 0
@@ -405,7 +387,7 @@ func run(o options) error {
 			if o.dryRun {
 				action = "would-remove"
 			}
-			fmt.Printf("local_release_gc: action=%s release=%s family=%s age_hours=%s bytes=%d reasons=%s\n", action, strings.ToValidUTF8(filepath.Base(r.path), "\ufffd"), r.family, ageHours(o.now, r.mtime), size, strings.Join(r.reasons, ","))
+			fmt.Printf("local_release_gc: action=%s release=%s family=all age_hours=%s bytes=%d reasons=%s\n", action, strings.ToValidUTF8(filepath.Base(r.path), "\ufffd"), ageHours(o.now, r.mtime), size, strings.Join(r.reasons, ","))
 		}
 		selectedBytes += size
 		if !o.dryRun {

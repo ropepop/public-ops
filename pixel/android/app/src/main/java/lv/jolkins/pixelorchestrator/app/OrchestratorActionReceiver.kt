@@ -10,7 +10,7 @@ import lv.jolkins.pixelorchestrator.app.ticket.TicketStreamService
 
 internal fun ticketAdoptionSenderVerified(sdk: Int, uid: Int, flags: Int): Boolean =
   sdk >= 34 && (uid == Process.ROOT_UID || uid == Process.SHELL_UID ||
-    // Android 16 strips this hidden flag from every sender except root/shell before delivery.
+    // Android 16 strips this hidden flag from every sender except the device shell before delivery.
     (sdk == 36 && uid == Process.INVALID_UID && (flags and 0x00400000) != 0))
 
 class OrchestratorActionReceiver : BroadcastReceiver() {

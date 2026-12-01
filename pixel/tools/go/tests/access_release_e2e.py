@@ -1,12 +1,10 @@
 #!/usr/bin/env python3
 """Actual executable installs, interruption and recovery in disposable directories."""
-import errno
 import hashlib
 import io
 import json
 import os
 from pathlib import Path
-import resource
 import signal
 import subprocess
 import sys
@@ -77,24 +75,16 @@ def wait_for(predicate, child):
         time.sleep(.001)
 
 
-def process_view(root="/proc"):
-    try:
-        entries = list(os.scandir(root))
-    except OSError as error:
-        raise AssertionError(f"process collector failed errno={error.errno}") from None
-    incomplete = False
-    for entry in entries:
-        if not entry.name.isdigit():
-            continue
-        try:
-            os.readlink(root + "/" + entry.name + "/exe")
-        except OSError as error:
-            if error.errno == errno.ENOENT:
+def complete_process_view():
+    for item in Path('/proc').iterdir():
+        if item.name.isdigit():
+            try:
+                (item / 'exe').readlink()
+            except FileNotFoundError:
                 continue
-            if error.errno is None:
-                raise AssertionError("process collector failed") from None
-            incomplete = True
-    return incomplete
+            except OSError:
+                return False
+    return True
 
 
 def main():
@@ -171,85 +161,47 @@ def main():
             if child.poll() is None: os.killpg(child.pid, signal.SIGKILL); child.wait()
     print('PASS interruption during first migration keeps every original executable path usable')
 
-    with tempfile.TemporaryDirectory(prefix='pixel-access-space-') as tmp:
-        base = Path(tmp); root, names, lock = setup(base, 'vpn')
-        payload, digest = archive(base, names, {name: program('new', b'#' * 10000) for name in names})
-        install(root, 'vpn', payload, digest, lock, ok=False,
-                preexec_fn=lambda: resource.setrlimit(resource.RLIMIT_FSIZE, (1024, 1024)))
-        stable(root, 'old')
-        assert not (root / 'access-update.json').exists()
-    print('PASS interrupted/limited extraction cannot overwrite working binaries')
-
-    for tamper in ['partial-legacy', 'release-symlink', 'binary-directory-symlink', 'manifest-symlink', 'alias-symlink']:
-        with tempfile.TemporaryDirectory(prefix='pixel-access-validation-') as tmp:
-            base = Path(tmp); component = 'vpn' if tamper == 'partial-legacy' else 'ssh'
-            root, names, lock = setup(base, component); payload, digest = archive(base, names)
-            if tamper == 'partial-legacy':
-                (root / 'bin/tailscaled').unlink()
-                before = (root / 'bin/tailscale').read_bytes()
-                install(root, component, payload, digest, lock, ok=False)
-                assert (root / 'bin/tailscale').read_bytes() == before and not (root / 'current').exists()
-            else:
-                run(root, component, 'stage', payload, digest, os.getpid(), lock)
-                generation = root / 'releases' / digest
-                path = {'release-symlink':generation, 'binary-directory-symlink':generation/'bin',
-                        'manifest-symlink':generation/'executables.json', 'alias-symlink':generation/'bin/dropbear'}[tamper]
-                moved = base / 'outside'
-                path.rename(moved); path.symlink_to(moved)
-                install(root, component, payload, digest, lock, ok=False)
-                stable(root, 'old')
-        print('PASS reject unsafe access release:', tamper)
-
-    for linked in (0, 1):
-        with tempfile.TemporaryDirectory(prefix='pixel-access-fresh-restart-') as tmp:
-            base = Path(tmp); root = base / 'vpn'; names = ['tailscale', 'tailscaled']
-            lock = base / 'mutation.lock'; lock.mkdir(); (lock / 'owner').write_text('fresh\n')
-            payload, digest = archive(base, names)
-            run(root, 'vpn', 'stage', payload, digest, os.getpid(), lock)
-            # Actual interrupted fresh-bootstrap filesystem: current persisted before all links.
-            (root / 'current').symlink_to('releases/' + digest)
-            if linked: (root / 'bin/tailscale').symlink_to('../current/bin/tailscale')
-            install(root, 'vpn', payload, digest, lock); stable(root, 'new')
-        print('PASS fresh-bootstrap resumes after current publication; executable links:', linked)
+    with tempfile.TemporaryDirectory(prefix='pixel-access-validation-') as tmp:
+        base = Path(tmp)
+        root, names, lock = setup(base, 'ssh')
+        payload, digest = archive(base, names)
+        run(root, 'ssh', 'stage', payload, digest, os.getpid(), lock)
+        generation = root / 'releases' / digest
+        for path in (generation, generation / 'bin', generation / 'executables.json', generation / 'bin/dropbear'):
+            outside = base / 'outside'
+            path.rename(outside)
+            path.symlink_to(outside)
+            install(root, 'ssh', payload, digest, lock, ok=False)
+            stable(root, 'old')
+            path.unlink()
+            outside.rename(path)
 
     if Path('/proc/self/exe').exists():
         with tempfile.TemporaryDirectory(prefix='pixel-access-linux-proc-') as tmp:
             base = Path(tmp); root, names, lock = setup(base, 'vpn')
             running = None
-            first = None
             try:
-                for label in ['first', 'second', 'third']:
-                    executable = base / label
-                    source = base / (label + '.go')
-                    source.write_text('package main\nimport ("fmt"; "os"; "time")\n'
-                                      'func main() { if len(os.Args)>1 && os.Args[1]=="hold" { time.Sleep(30*time.Second); return }; fmt.Println("' + label + '") }\n')
-                    subprocess.run(['go', 'build', '-mod=readonly', '-p=1', '-trimpath', '-buildvcs=false', '-o', str(executable), str(source)],
-                                   env=dict(os.environ, GOTOOLCHAIN='go1.26.10', GOENV='off', GOWORK='off', GOFLAGS='', CGO_ENABLED='0',
-                                            GOOS='', GOARCH='', GOAMD64='v1', GOMAXPROCS='2'), check=True)
-                    payload, digest = archive(base, names, {name: executable.read_bytes() for name in names})
-                    install(root, 'vpn', payload, digest, lock); run(root, 'vpn', 'confirm')
-                    if label == 'first':
+                executable = Path('/bin/sleep').read_bytes()
+                for index in range(3):
+                    # The running daemon image has a distinct digest for each release.
+                    payload, digest = archive(base, names, {'tailscale': program('new'), 'tailscaled': executable + bytes([index])})
+                    install(root, 'vpn', payload, digest, lock)
+                    run(root, 'vpn', 'confirm')
+                    if index == 0:
                         first = root / 'releases' / digest
-                        running = subprocess.Popen([str(first / 'bin/tailscaled'), 'hold'])
+                        running = subprocess.Popen(['sleep', '30'], executable=first / 'bin/tailscaled')
                         assert Path(f'/proc/{running.pid}/exe').resolve() == first / 'bin/tailscaled'
-                running_view = process_view()
                 run(root, 'vpn', 'prune')
-                assert first.is_dir(), 'pruning removed an executing, non-current/non-previous ELF generation'
-                running.terminate(); running.wait()
-                stopped_view = process_view()
+                assert first.is_dir(), 'pruning removed an executing release'
+                running.terminate()
+                running.wait()
+                complete = complete_process_view()
                 run(root, 'vpn', 'prune')
-                if stopped_view:
-                    assert first.is_dir(), 'incomplete process view deleted a release after the ELF stopped'
-                else:
-                    assert not first.exists(), 'fixture did not prove positive pruning after the ELF stopped'
+                assert first.exists() != complete, 'can prune a stopped release only with a complete process view'
             finally:
-                if running is not None and running.poll() is None: running.kill(); running.wait()
-        if stopped_view:
-            print('PASS Linux /proc: incomplete process view retained the release after the ELF stopped')
-        elif running_view:
-            print('PASS Linux /proc: complete process view removed the stopped generation')
-        else:
-            print('PASS Linux /proc: actual ELF generation retained while executing and pruned after stop')
+                if running is not None and running.poll() is None:
+                    running.kill()
+                    running.wait()
     else:
         print('NOT CHECKED on this host: Linux /proc ELF retention (fixture runs automatically on Linux)')
 

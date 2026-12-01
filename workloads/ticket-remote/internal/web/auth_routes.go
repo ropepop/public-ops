@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/ropepop/ops/workloads/ticket-remote/internal/auth"
+	"github.com/exampleowner/ops/workloads/ticket-remote/internal/auth"
 )
 
 const invitationCookie = "ticket_remote_invitation"
@@ -149,7 +149,7 @@ func (a *App) authCallback(req *requestContext) *Response {
 	if err != nil {
 		return errorPage(503, "Ticket state is unavailable.")
 	}
-	if snapshot.Member(id.Email) == nil {
+	if snapshot.MemberRecord(id.Email) == nil {
 		return errorPage(403, notMember(id.Email))
 	}
 	token, _, err = a.auth.IssueServerSession(id, a.cfg.CookieTTL, time.Now())
@@ -199,22 +199,44 @@ func (a *App) exchangeCode(ctx context.Context, code, verifier string) (string, 
 }
 func (a *App) authSession(req *requestContext) *Response {
 	if req.r.Method == http.MethodGet {
-		member, out := a.member(req, memberOptions{})
+		projection := req.q("projection")
+		accessOnly := projection == "access"
+		compact := accessOnly || projection == "viewer"
+		opts := memberOptions{requireFresh: true, allowPaused: true}
+		if compact {
+			opts.snapshotProjection = "membership"
+		}
+		member, out := a.member(req, opts)
 		if out != nil {
-			if guest := a.guestAuthSession(req); guest != nil {
+			if guest := a.guestAuthSession(req, accessOnly); guest != nil {
 				return guest
+			}
+			if out.Status == 403 {
+				return apiError(403, "not_member", "Ticket access was removed.")
 			}
 			if out.Status == 503 {
 				return apiError(503, "state_unavailable", "Ticket state is unavailable.")
 			}
 			return apiError(401, "auth_required", "SpacetimeAuth login is required.")
 		}
+		if member.snapshot.Member(member.identity.Email) == nil {
+			return response(403, map[string]any{"ok": false, "error": "access_paused", "pauseMessage": text(member.snapshot.MemberRecord(member.identity.Email), "pauseMessage")})
+		}
 		session := member.sessionID
 		if session == "" {
 			session = a.sessionID(req)
 		}
 		a.setCookie(req, "ticket_remote_direct_spacetime", "", -1)
-		return response(200, map[string]any{"ok": true, "authenticated": true, "email": member.identity.Email, "accountScopeId": accountScope(member.identity.Email), "sessionId": session, "state": member.snapshot.Public(member.identity.Email), "spacetime": a.directSession(req.r.Context(), member.identity.Email)})
+		result := map[string]any{"ok": true, "authenticated": true, "email": member.identity.Email, "accountScopeId": accountScope(member.identity.Email), "sessionId": session}
+		if compact {
+			result["serverVersion"] = ServerVersion
+		} else {
+			result["state"] = member.snapshot.Public(member.identity.Email)
+		}
+		if !accessOnly {
+			result["spacetime"] = a.directSession(req.r.Context(), member.identity.Email)
+		}
+		return response(200, result)
 	}
 	if req.r.Method != http.MethodPost {
 		return empty(405)
@@ -247,7 +269,7 @@ func (a *App) authSession(req *requestContext) *Response {
 	if err != nil {
 		return apiError(503, "state_unavailable", "Ticket state is unavailable.")
 	}
-	if snapshot.Member(id.Email) == nil {
+	if snapshot.MemberRecord(id.Email) == nil {
 		return apiError(403, "not_member", notMember(id.Email))
 	}
 	token, expires, err := a.auth.IssueServerSession(id, a.cfg.CookieTTL, time.Now())
@@ -258,6 +280,9 @@ func (a *App) authSession(req *requestContext) *Response {
 	if invitation != "" {
 		a.setCookie(req, trialCookie, "", -1)
 		a.setCookie(req, invitationCookie, "", -1)
+	}
+	if snapshot.Member(id.Email) == nil {
+		return response(403, map[string]any{"ok": false, "error": "access_paused", "pauseMessage": text(snapshot.MemberRecord(id.Email), "pauseMessage")})
 	}
 	session := a.sessionID(req)
 	return response(200, map[string]any{"ok": true, "authenticated": true, "email": id.Email, "sessionId": session, "state": snapshot.Public(id.Email), "session": map[string]any{"expires": true, "expiresAt": expires.UTC().Format(time.RFC3339)}, "spacetime": a.directSession(req.r.Context(), id.Email)})

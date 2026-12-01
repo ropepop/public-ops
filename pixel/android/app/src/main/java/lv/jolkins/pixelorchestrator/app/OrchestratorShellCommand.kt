@@ -17,7 +17,6 @@ object OrchestratorShellCommand {
   const val ACTION_RESTART_COMPONENT = "restart_component"
   const val ACTION_REDEPLOY_COMPONENT = "redeploy_component"
   const val ACTION_HEALTH_COMPONENT = "health_component"
-  const val ACTION_SYNC_DDNS = "sync_ddns"
   const val ACTION_EXPORT_BUNDLE = "export_bundle"
   const val ACTION_CLEANUP = "cleanup"
   const val ACTION_TICKET_START_SERVER = "ticket_start_server"
@@ -40,7 +39,6 @@ object OrchestratorShellCommand {
       ACTION_RESTART_COMPONENT -> SupervisorService.ACTION_RESTART_COMPONENT
       ACTION_REDEPLOY_COMPONENT -> SupervisorService.ACTION_REDEPLOY_COMPONENT
       ACTION_HEALTH_COMPONENT -> SupervisorService.ACTION_HEALTH_COMPONENT
-      ACTION_SYNC_DDNS -> SupervisorService.ACTION_SYNC_DDNS
       ACTION_EXPORT_BUNDLE -> SupervisorService.ACTION_EXPORT_BUNDLE
       ACTION_CLEANUP -> SupervisorService.ACTION_CLEANUP
       ACTION_TICKET_START_SERVER -> SupervisorService.ACTION_TICKET_START_SERVER
@@ -59,7 +57,6 @@ object OrchestratorShellCommand {
       SupervisorService.ACTION_RESTART_COMPONENT -> ACTION_RESTART_COMPONENT
       SupervisorService.ACTION_REDEPLOY_COMPONENT -> ACTION_REDEPLOY_COMPONENT
       SupervisorService.ACTION_HEALTH_COMPONENT -> ACTION_HEALTH_COMPONENT
-      SupervisorService.ACTION_SYNC_DDNS -> ACTION_SYNC_DDNS
       SupervisorService.ACTION_EXPORT_BUNDLE -> ACTION_EXPORT_BUNDLE
       SupervisorService.ACTION_CLEANUP -> ACTION_CLEANUP
       SupervisorService.ACTION_TICKET_START_SERVER -> ACTION_TICKET_START_SERVER

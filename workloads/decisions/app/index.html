@@ -1,0 +1,593 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Petty Court — small disputes, full deliberation.</title>
+<style>
+:root{--ink:#0A0A0A;--graphite:#595959;--steel:#8C8C8C;--hairline:#D4D4D4;--paper:#FFFFFF;--serif:Georgia,'Times New Roman',serif;--sans:system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;--mono:ui-monospace,SFMono-Regular,Consolas,monospace;accent-color:var(--ink);color-scheme:light}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:14px/1.5 var(--sans)}
+button,input,textarea,select{font:inherit;color:inherit;border-radius:0}
+button{cursor:pointer}button:disabled{cursor:default;border-style:dashed}
+:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
+::selection{color:var(--paper);background:var(--ink)}
+[hidden]{display:none!important}h1,h2,h3,p{margin:0}
+header,main{max-width:1280px;margin:auto;padding-left:40px;padding-right:40px}
+header{padding-top:8px;padding-bottom:8px;display:flex;align-items:center;justify-content:space-between;gap:20px;border-bottom:2px solid var(--ink)}
+.brand{display:flex;align-items:center;gap:12px;border:0;background:transparent;padding:0;min-height:44px;font:25px var(--serif)}
+.brand-mark{display:grid;place-items:center;width:30px;height:30px;border:1px solid var(--ink);font:24px var(--serif)}
+.session{font:11px var(--mono);letter-spacing:1px;display:flex;gap:9px;align-items:center}
+.session:before{content:'';width:6px;height:6px;background:var(--ink)}
+.eyebrow{font:11px var(--mono);text-transform:uppercase;letter-spacing:1.5px;color:var(--graphite)}
+.hero{padding:20px 0;display:grid;grid-template-columns:1.6fr 1fr;gap:40px;align-items:end}
+.hero h1{font:normal clamp(38px,4vw,54px)/1.04 var(--serif);letter-spacing:-2px;margin-top:7px}
+.hero h1 em{font-weight:normal}.hero-copy{max-width:345px;margin-left:auto;padding-bottom:3px}
+.hero-copy p{font-size:13px;line-height:1.65}.hero-copy .aside{margin-top:8px;font:italic 13px var(--serif);color:var(--graphite)}
+.section-label{display:flex;justify-content:space-between;align-items:center;gap:12px;border-top:2px solid var(--ink);border-bottom:1px solid var(--ink);padding:7px 0}
+.section-label span{font:11px var(--mono);letter-spacing:1px;text-transform:uppercase}.section-label small{font:11px var(--mono);color:var(--graphite);text-align:right}
+.cases{display:grid}.preset{display:grid;grid-template-columns:96px minmax(0,1fr) 185px 100px 24px;grid-template-rows:auto auto;gap:0 16px;align-items:center;width:100%;background:var(--paper);color:var(--ink);text-align:left;border:0;border-bottom:1px solid var(--hairline);padding:4px 10px;min-height:44px}
+.preset:hover,.preset:focus-visible{background:var(--ink);color:var(--paper)}
+.case-number{grid-column:1;grid-row:1/3;font:11px var(--mono);letter-spacing:.5px;white-space:nowrap}.preset h2{grid-column:2;grid-row:1;font:normal 19px/1.15 var(--serif);letter-spacing:-.3px}
+.parties{grid-column:3;grid-row:1/3;font:12px var(--mono)}.case-setting{grid-column:4;grid-row:1/3;font:11px var(--mono);text-transform:uppercase;letter-spacing:.5px;border:1px solid var(--hairline);padding:2px 5px;justify-self:start;white-space:nowrap}
+.case-complaint{grid-column:2;grid-row:2;font-size:11px;line-height:1.35;color:var(--graphite)}.case-link{grid-column:5;grid-row:1/3;font-size:21px;text-align:right}
+.preset:hover .case-complaint,.preset:focus-visible .case-complaint{color:var(--paper)}.preset:hover .case-setting,.preset:focus-visible .case-setting{border-color:var(--paper)}
+.own-case{border-bottom:2px solid var(--ink)}.own-case h2{font-style:italic}
+.footer{margin:12px auto 0;display:flex;justify-content:space-between;padding:10px 0 14px;border-top:1px solid var(--hairline);font-size:11px;gap:20px;color:var(--graphite)}.footer em{font:italic 12px var(--serif)}
+.workspace-heading{display:flex;justify-content:space-between;align-items:center;gap:20px;padding:26px 0 22px}.back{border:0;background:transparent;padding:10px 0;min-height:44px;font-size:12px;text-decoration:underline;text-underline-offset:4px}
+.workspace-title{font:normal 32px var(--serif);letter-spacing:-1px;overflow-wrap:anywhere}.workspace-sub{font:11px var(--mono);margin-top:7px;text-transform:uppercase;letter-spacing:.8px;color:var(--graphite)}
+.workspace{display:grid;grid-template-columns:minmax(0,.94fr) minmax(0,1.15fr);gap:25px;align-items:start}
+.file{border:1px solid var(--ink);padding:25px;background:var(--paper)}
+.file-top{display:flex;align-items:center;justify-content:space-between;gap:10px;padding-bottom:18px;border-bottom:1px solid var(--ink);margin-bottom:22px}.file-top h2{font:normal 26px var(--serif)}.file-top span{font:11px var(--mono);letter-spacing:.5px;color:var(--graphite)}
+.field-label{display:block;font:11px var(--mono);text-transform:uppercase;letter-spacing:1px;margin-bottom:8px}
+.parties-fields{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:15px;margin-bottom:20px}
+input,textarea,select{width:100%;min-width:0;background:var(--paper);border:1px solid var(--graphite);padding:10px 11px;font-size:13px;min-height:44px}
+input::placeholder,textarea::placeholder{color:var(--graphite);opacity:1}textarea{resize:vertical;min-height:108px;line-height:1.65}
+input:disabled,textarea:disabled,select:disabled{color:var(--graphite);border-style:dashed}
+.field-note{font:11px var(--mono);text-align:right;margin:4px 0 21px;color:var(--graphite)}
+.facts-heading{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:4px 0 9px}.facts-heading .field-label{margin:0}.facts-count{font:11px var(--mono);color:var(--graphite)}
+.facts-help{font-size:11px;margin-bottom:12px;color:var(--graphite)}.fact-list{display:grid;gap:8px}.fact-row{display:grid;grid-template-columns:minmax(0,1fr) 44px 44px;gap:5px;align-items:stretch}
+.fact{border:1px solid var(--ink);background:var(--paper);display:flex;gap:10px;align-items:center;text-align:left;padding:10px;font-size:12px;line-height:1.5;min-height:44px}
+.fact:before{content:'';flex:0 0 16px;height:16px;text-align:center;border:1px solid var(--ink);font:11px/14px var(--mono)}
+.fact[aria-pressed=true]:before{content:'✓'}.fact[aria-pressed=false] span{text-decoration:line-through}.fact span{overflow-wrap:anywhere}.fact:hover,.icon-button:hover,.mini-save:hover,.add-button:hover,.retry:hover{border-style:double;border-width:3px;padding:8px}
+.icon-button{background:var(--paper);border:1px solid var(--ink);min-height:44px;padding:10px;font-size:18px;text-align:center}
+.fact-edit{display:flex;grid-column:1/-1;gap:6px}.fact-edit input{min-width:0}.mini-save{border:1px solid var(--ink);background:var(--paper);font-size:11px;min-height:44px;padding:10px}
+.add-fact{display:flex;gap:7px;margin-top:12px}.add-fact input{font-size:11px;min-width:0}.add-button{flex:0 0 44px;border:1px solid var(--ink);background:var(--paper);font-size:21px;padding:10px}
+.form-message{font-size:11px;min-height:18px;margin:6px 0}.model-row{display:flex;gap:15px;align-items:center;border-top:1px solid var(--hairline);margin-top:15px;padding-top:19px}
+.model-row label{font:11px var(--mono);text-transform:uppercase;letter-spacing:1px;white-space:nowrap}.model-row select{font-size:11px}
+.deliberate{width:100%;margin-top:19px;border:1px solid var(--ink);padding:15px;background:var(--ink);color:var(--paper);display:flex;justify-content:space-between;align-items:center;font-weight:600;font-size:13px;min-height:52px}.deliberate:hover{text-decoration:underline;text-underline-offset:4px}.deliberate span:last-child{font-size:19px;line-height:1}
+.privacy{font-size:11px;text-align:center;margin-top:11px;color:var(--graphite)}
+.ruling-panel{border:1px solid var(--ink);min-height:520px;position:relative;background:var(--paper)}
+.ruling-top{padding:18px 25px;border-bottom:1px solid var(--ink);display:flex;justify-content:space-between;align-items:center;gap:12px}.ruling-top h2{font:normal 11px var(--mono);letter-spacing:1px;text-transform:uppercase}.live-label{font:11px var(--mono);display:flex;align-items:center;gap:7px}.live-label:before{content:'';width:5px;height:5px;background:var(--ink);flex-shrink:0}
+.awaiting{min-height:450px;display:flex;align-items:center;justify-content:center;flex-direction:column;text-align:center;padding:35px}.awaiting .seal{border:1px solid var(--ink);width:85px;height:85px;display:grid;place-items:center;font:42px var(--serif);outline:1px solid var(--ink);outline-offset:6px;margin-bottom:30px}.awaiting h3{font:normal 29px/1.15 var(--serif);max-width:300px}.awaiting p{font-size:12px;margin-top:13px;max-width:255px;line-height:1.8;color:var(--graphite)}
+.loading{margin:20px 0;padding:16px 20px;border:1px solid var(--ink);display:flex;align-items:center;gap:17px}.jury-box{display:grid;grid-template-columns:repeat(3,7px);gap:4px}.jury-box span{width:7px;height:10px;background:var(--ink);animation:jury 1s ease-in-out infinite alternate}.jury-box span:nth-child(2n){animation-delay:.2s}.jury-box span:nth-child(3n){animation-delay:.4s}@keyframes jury{to{transform:translateY(-3px)}}
+.loading strong{display:block;font-size:12px;font-weight:500}.loading small{font-size:11px;color:var(--graphite)}.elapsed{margin-left:auto;white-space:nowrap;font:12px var(--mono)}
+.error{padding:15px 18px;margin-bottom:18px;border:2px solid var(--ink);background:var(--paper);font-size:12px}.error-title{font-weight:700;margin-bottom:4px}.error p{overflow-wrap:anywhere;line-height:1.7}.retry{margin-top:12px;background:var(--paper);border:1px solid var(--ink);padding:10px;min-height:44px;font-size:11px}
+.ruling-body{padding:24px 25px}.stamp-caption{font:11px var(--mono);letter-spacing:1px;text-transform:uppercase;margin-bottom:15px;color:var(--graphite)}.stamp-area{text-align:center;padding:3px 0 22px;position:relative}
+.stamp{display:inline-block;position:relative;max-width:100%;font:700 clamp(19px,2.8vw,31px)/1.15 var(--serif);text-transform:uppercase;border:3px double var(--ink);padding:10px 16px;transform:rotate(-3deg);overflow-wrap:anywhere;letter-spacing:1px}.stamp.crossed{transform:rotate(-7deg);font-size:23px}.stamp.crossed:after{content:'';position:absolute;left:-4px;right:-4px;top:calc(50% - 2px);height:4px;background:var(--ink)}
+.hung{position:relative;margin:8px auto 0;transform:rotate(2deg);background:var(--ink);color:var(--paper);border:1px solid var(--ink);outline:1px solid var(--paper);outline-offset:-5px;padding:13px 20px 11px;display:table}.hung strong{display:block;font:700 27px/1 var(--sans);letter-spacing:2px}.hung time{display:block;font:11px var(--mono);letter-spacing:1px;margin-top:7px}
+.stamp-explainer{font-size:11px;margin-top:17px;line-height:1.8;color:var(--graphite)}.stamp-explainer strong{font-weight:700;color:var(--ink)}
+.odds-heading{display:flex;justify-content:space-between;align-items:center;gap:12px;font:11px var(--mono);letter-spacing:.5px;text-transform:uppercase;border-bottom:1px solid var(--hairline);padding-bottom:12px;margin:4px 0 8px}.stamp-key{font:11px var(--mono);color:var(--graphite);margin-bottom:20px}.stamp-key:before{content:'';display:inline-block;width:20px;border-top:2px dotted var(--ink);margin-right:7px;vertical-align:middle}.odds{display:grid;gap:18px}
+.odds-label{display:flex;align-items:baseline;justify-content:space-between;gap:10px;margin-bottom:9px}.odds-name{font-size:12px;overflow-wrap:anywhere;min-width:0}.odds-row.top .odds-name{font-weight:700}.leader-label{font:11px var(--mono);margin-left:7px;color:var(--graphite)}.odds-value{display:flex;gap:12px;align-items:baseline;flex-shrink:0}.percentage{font:13px var(--mono)}.delta{font:11px var(--mono);min-width:46px;text-align:right}
+.track{height:12px;background:var(--hairline);position:relative}.track:after{content:'';position:absolute;left:60%;top:-6px;bottom:-6px;border-left:2px dotted var(--ink);z-index:3}.ghost{position:absolute;height:22px;top:-5px;border:1px solid var(--ink);z-index:1}.bar{height:12px;background:var(--steel);position:relative;transition:width .7s cubic-bezier(.22,1,.36,1);z-index:2}.odds-row.top .bar{background:var(--ink)}
+.movement{font-size:11px;margin-top:20px;min-height:17px}.ghost-key{font:11px var(--mono);display:flex;align-items:center;gap:7px;margin-top:7px;color:var(--graphite)}.ghost-key:before{content:'';width:14px;height:8px;border:1px solid var(--ink)}
+.measures{border-top:1px solid var(--hairline);margin-top:23px;padding-top:21px;display:grid;gap:26px}.measure-title{display:flex;justify-content:space-between;align-items:baseline;gap:15px;margin-bottom:16px}.measure-title h3{font:normal 19px var(--serif)}.measure-title span{font:11px var(--mono);white-space:nowrap}
+.severity-track{height:8px;display:flex;gap:3px;position:relative;margin:18px 6px 0}.severity-track i{flex:1;background:var(--hairline)}.severity-track i:nth-child(2){background:var(--steel)}.severity-track i:nth-child(3){background:var(--graphite)}.severity-track i:nth-child(4){background:var(--ink)}
+.needle{position:absolute;top:-6px;width:2px;height:20px;background:var(--ink);outline:2px solid var(--paper);transform:translateX(-50%);transition:left .7s}.severity-labels{display:flex;justify-content:space-between;gap:7px;margin-top:12px;font-size:11px;line-height:1.5}.severity-labels span{flex:1;text-align:center}
+.chat-track{height:8px;border:1px solid var(--ink);position:relative}.chat-fill{height:100%;background:var(--ink);transition:width .7s}.chat-labels{display:flex;justify-content:space-between;margin-top:8px;font:11px var(--mono)}
+.ruling-meta{padding:15px 25px;border-top:1px solid var(--hairline);font:11px/1.8 var(--mono);display:flex;flex-wrap:wrap;gap:6px 17px;color:var(--graphite)}.dirty-note{font-size:11px;padding:11px 25px;border-bottom:1px solid var(--hairline)}
+@media(max-width:1050px){header,main{padding-left:24px;padding-right:24px}.hero{gap:25px}.hero h1{font-size:44px}.preset{grid-template-columns:85px minmax(0,1fr) 150px 80px 20px;gap:0 10px}.workspace{gap:18px}.file{padding:21px}.ruling-body{padding:22px 19px}.ruling-top,.ruling-meta{padding-left:19px;padding-right:19px}.model-row{gap:9px}.model-row select{padding-left:7px}}
+@media(max-width:700px){header,main{padding-left:18px;padding-right:18px}header{padding-top:10px;padding-bottom:10px;gap:10px}.brand{font-size:22px;gap:8px}.session{font-size:11px;letter-spacing:0;gap:5px}.hero{display:block;padding:23px 0 21px}.hero h1{font-size:clamp(38px,10.7vw,52px);letter-spacing:-1.6px}.eyebrow{letter-spacing:.6px}.hero-copy{max-width:340px;margin:16px 0 0}.hero-copy p{font-size:12px}.hero-copy .aside{margin-top:7px}.section-label{align-items:flex-start}.section-label small{max-width:150px;line-height:1.5}.preset{grid-template-columns:minmax(0,1fr) auto 18px;grid-template-rows:auto auto auto;gap:3px 8px;padding:10px 8px}.case-number{grid-column:1;grid-row:1;font-size:11px}.preset h2{grid-column:1;grid-row:2;font-size:21px}.parties{grid-column:2;grid-row:2;font-size:11px;text-align:right}.case-setting{grid-column:2;grid-row:1;font-size:11px;justify-self:end;padding:0 4px}.case-complaint{grid-column:1/3;grid-row:3;font-size:11px;line-height:1.5}.case-link{grid-column:3;grid-row:1/4}.footer{font-size:11px;gap:12px}.footer em{font-size:12px}.footer span{max-width:175px}.workspace-heading{padding-top:23px;align-items:flex-start;gap:12px}.workspace-title{font-size:28px}.workspace-sub{font-size:11px;letter-spacing:0}.back{font-size:11px;white-space:nowrap}.workspace{grid-template-columns:minmax(0,1fr);gap:23px}.file{padding:18px}.file-top h2{font-size:25px}.file-top span{font-size:11px;letter-spacing:0}.ruling-panel{min-height:400px}.ruling-top{gap:10px}.live-label{font-size:11px}.awaiting{min-height:340px}.stamp{font-size:26px}.ruling-body{padding:23px}.ruling-top,.ruling-meta{padding-left:18px;padding-right:18px}.loading{margin-top:0;padding:16px 12px;gap:12px}.elapsed{font-size:11px}.loading strong{font-size:11px}.odds-heading{letter-spacing:0}.odds-value{gap:8px}.leader-label{display:block;margin:2px 0 0}.model-row{gap:10px}.chat-labels{font-size:11px}}
+@media(prefers-reduced-motion:reduce){*,*:before,*:after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+</style>
+</head>
+<body>
+<header>
+  <button class="brand" id="home" aria-label="Petty Court, back to docket"><span class="brand-mark" aria-hidden="true">§</span>Petty Court</button>
+  <span class="session">NOW IN SESSION</span>
+</header>
+<main>
+  <section id="docket" aria-labelledby="docket-title">
+    <div class="hero">
+      <div><div class="eyebrow">The court of everyday grievances</div><h1 id="docket-title">Small disputes.<br><em>Full deliberation.</em></h1></div>
+      <div class="hero-copy"><p>Who ate the last slice? Who took it too far? Bring your petty dispute. We’ll weigh the facts — and show our doubt.</p><p class="aside">Because “guilty” is only part of the story.</p></div>
+    </div>
+    <div class="section-label"><span>Court calendar</span><small id="calendar-count"></small></div>
+    <div class="cases" id="presets"></div>
+    <button class="preset own-case" id="file-own" type="button"><span class="case-number">OPEN FILING</span><h2>File your own</h2><p class="parties">You v. ______</p><span class="case-setting">Anywhere</span><p class="case-complaint">A grievance of your own? The court is listening.</p><span class="case-link" aria-hidden="true">↗</span></button>
+  </section>
+
+  <section id="case-view" aria-labelledby="case-title" hidden>
+    <div class="workspace-heading"><div><h1 class="workspace-title" id="case-title" tabindex="-1">Your case</h1><p class="workspace-sub">Small claims. Disproportionate feelings.</p></div><button class="back" id="back">← Back to docket</button></div>
+    <div class="error" id="error-banner" role="alert" hidden><div class="error-title" id="error-title"></div><p id="error-message"></p><button class="retry" id="retry">Retry deliberation</button></div>
+    <div class="loading" id="loading" role="status" hidden><div class="jury-box" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span><span></span></div><div><strong>The jury is deliberating.</strong><small>Every side gets a hearing.</small></div><span class="elapsed" id="elapsed" aria-hidden="true">0.0s</span></div>
+    <div class="workspace">
+      <form class="file" id="case-form">
+        <div class="file-top"><h2>The case file</h2><span>FOR THE RECORD</span></div>
+        <div class="parties-fields"><label><span class="field-label">Plaintiff</span><input id="plaintiff" name="plaintiff" maxlength="40" required placeholder="Your name" autocomplete="off"></label><label><span class="field-label">Defendant</span><input id="defendant" name="defendant" maxlength="40" required placeholder="Their name" autocomplete="off"></label></div>
+        <label><span class="field-label">The complaint</span><textarea id="complaint" name="complaint" maxlength="800" required placeholder="Tell the court what happened. Petty details welcome."></textarea></label><div class="field-note"><span id="complaint-count">0</span> / 800</div>
+        <div class="facts-heading"><span class="field-label">Facts in evidence</span><span class="facts-count" id="facts-count">0 / 8 facts</span></div><p class="facts-help">Tap a fact to admit or exclude it. The jury will reconsider.</p>
+        <div class="fact-list" id="facts"></div>
+        <div class="add-fact"><input id="new-fact" maxlength="120" placeholder="Add another fact (up to 120 characters)" aria-label="New fact"><button type="button" class="add-button" id="add-fact" aria-label="Add fact">+</button></div><p class="form-message" id="form-message" role="status"></p>
+        <div class="model-row"><label for="model">Your bench</label><select id="model" name="model"><option value="d3">Full bench</option><option value="d3-flash">Night court · 3× faster</option></select></div>
+        <button type="submit" class="deliberate" id="deliberate"><span id="deliberate-label">Deliberate</span><span aria-hidden="true">↗</span></button>
+        <p class="privacy">The case is sent to the decision service when you deliberate.</p>
+      </form>
+      <section class="ruling-panel" id="ruling-panel" aria-labelledby="ruling-title" aria-busy="false">
+        <div class="ruling-top"><h2 id="ruling-title">The ruling</h2><span class="live-label" id="ruling-status">AWAITING EVIDENCE</span></div>
+        <p class="dirty-note" id="dirty-note" hidden>Case edited. Deliberate again to update this ruling.</p>
+        <div class="awaiting" id="awaiting"><div class="seal" aria-hidden="true">§</div><h3>The court is ready<br>when you are.</h3><p>File your complaint. Admit your facts. Let the probabilities do the talking.</p></div>
+        <div id="ruling" hidden>
+          <div class="ruling-body"><div class="stamp-caption">The chatbot would just say…</div><div class="stamp-area"><div class="stamp" id="stamp"></div><div class="hung" id="hung" hidden><strong>HUNG JURY</strong><time id="ruling-date"></time></div><p class="stamp-explainer" id="stamp-explainer"></p></div>
+            <div class="odds-heading"><span>What the odds actually say</span><span>Probability</span></div><p class="stamp-key">60% stamp line · below this, HUNG JURY</p><div class="odds" id="odds"></div>
+            <p class="movement" id="movement" hidden></p><div class="ghost-key" id="ghost-key" hidden>Outline = previous ruling</div>
+            <div class="measures"><div><div class="measure-title"><h3>How bad is it?</h3><span id="severity-value"></span></div><div class="severity-track" id="severity-meter" role="meter" aria-label="Expected severity" aria-valuemin="0" aria-valuemax="3"><i></i><i></i><i></i><i></i><span class="needle" id="severity-needle"></span></div><div class="severity-labels"><span>Trivial</span><span>Mildly<br>annoying</span><span>Genuinely<br>rude</span><span>Friendship-<br>ending</span></div></div>
+              <div><div class="measure-title"><h3>Group chat?</h3><span id="groupchat-value"></span></div><div class="chat-track" id="groupchat-meter" role="meter" aria-label="Probability of becoming a group-chat topic" aria-valuemin="0" aria-valuemax="100"><div class="chat-fill" id="groupchat-fill"></div></div><div class="chat-labels"><span>LET IT GO</span><span>GET THE SCREENSHOTS</span></div></div>
+            </div>
+          </div><div class="ruling-meta" id="ruling-meta"></div>
+        </div>
+      </section>
+    </div>
+    <p id="announcement" role="status" class="facts-help" style="margin-top:16px;color:var(--graphite)"></p>
+  </section>
+  <footer class="footer"><em>A distribution, not a decree.</em><span>Petty Court · For perspective, not legal advice.</span></footer>
+</main>
+<script>
+'use strict';
+const PRESETS = [
+  {
+    "title": "The Last Slice",
+    "plaintiff": "Jordan",
+    "defendant": "Sam",
+    "complaint": "Sam ate the pizza slice Jordan called by text 3h earlier.",
+    "facts": [
+      "Jordan paid for the pizza",
+      "Sam’s phone was dead",
+      "the slice sat out overnight"
+    ],
+    "setting": "Flatshare"
+  },
+  {
+    "title": "Reply-All",
+    "plaintiff": "Greg",
+    "defendant": "Dana",
+    "complaint": "Dana replied-all \"lol who invited Greg\" to a 40-person thread.",
+    "facts": [
+      "Greg is Dana’s manager",
+      "it was meant for one person",
+      "Greg replied \"me\""
+    ],
+    "setting": "Office"
+  },
+  {
+    "title": "Thermostat War",
+    "plaintiff": "Morgan",
+    "defendant": "Lee",
+    "complaint": "Lee keeps setting the shared flat to 26°C.",
+    "facts": [
+      "Lee pays the heating bill",
+      "Morgan wears shorts indoors",
+      "there is a newborn in the flat"
+    ],
+    "setting": "Flatshare"
+  },
+  {
+    "title": "The Spoiler",
+    "plaintiff": "Ravi",
+    "defendant": "Priya",
+    "complaint": "Priya posted the finale twist 2 days after it aired.",
+    "facts": [
+      "it was labeled SPOILERS",
+      "Ravi muted the show tag but not Priya",
+      "Ravi had said \"I’ll never watch it\""
+    ],
+    "setting": "Online"
+  },
+  {
+    "title": "The Quick Sync",
+    "plaintiff": "Nina",
+    "defendant": "Leon",
+    "complaint": "Leon booked a \"quick sync\" for 4:55 Friday.",
+    "facts": [
+      "It ran 40 minutes",
+      "The topic was Nina's missed deadline",
+      "Leon starts parental leave Monday"
+    ],
+    "setting": "Office"
+  },
+  {
+    "title": "The Spare Key",
+    "plaintiff": "Theo",
+    "defendant": "Dad",
+    "complaint": "Dad uses the spare key to \"pop in\" unannounced.",
+    "facts": [
+      "Dad arrived 7 a.m. Sunday",
+      "Dad paid the flat's deposit",
+      "Dad always brings groceries"
+    ],
+    "setting": "Family"
+  },
+  {
+    "title": "The £3.40 Request",
+    "plaintiff": "Aisha",
+    "defendant": "Omar",
+    "complaint": "Omar billed Aisha £3.40 in the group chat.",
+    "facts": [
+      "Omar chased after an hour",
+      "Aisha \"forgot\" the last three",
+      "Omar billed everyone equally"
+    ],
+    "setting": "Group chat"
+  },
+  {
+    "title": "The Cone",
+    "plaintiff": "Dev",
+    "defendant": "Mrs Hale",
+    "complaint": "Mrs Hale reserves street parking with a cone.",
+    "facts": [
+      "No spaces are assigned",
+      "Dev owns two cars and a van",
+      "It's for her carer's visits"
+    ],
+    "setting": "Street"
+  },
+  {
+    "title": "Something White",
+    "plaintiff": "Elena",
+    "defendant": "Sofia",
+    "complaint": "Sofia wore white to Elena's wedding.",
+    "facts": [
+      "It was floor-length satin",
+      "Elena wore white to Sofia's wedding",
+      "It had black polka dots"
+    ],
+    "setting": "Wedding"
+  },
+  {
+    "title": "The Squat Rack",
+    "plaintiff": "Kai",
+    "defendant": "Bruno",
+    "complaint": "Bruno spent 45 minutes curling in the only squat rack.",
+    "facts": [
+      "Bruno filmed on a tripod",
+      "Kai never asked to share",
+      "The curl area was closed"
+    ],
+    "setting": "Gym"
+  },
+  {
+    "title": "The Save File",
+    "plaintiff": "Yuki",
+    "defendant": "Felix",
+    "complaint": "Felix overwrote Yuki's 60-hour save.",
+    "facts": [
+      "Felix wanted to skip the tutorial",
+      "It's Felix's console",
+      "The slots weren't labelled"
+    ],
+    "setting": "Gaming"
+  },
+  {
+    "title": "House Rules",
+    "plaintiff": "Ines",
+    "defendant": "Zoe",
+    "complaint": "While dog-sitting, Zoe let Biscuit sleep in Ines's bed.",
+    "facts": [
+      "Zoe sent a \"new rules\" selfie",
+      "Ines secretly allows it too",
+      "Biscuit howled for hours"
+    ],
+    "setting": "Dog-sitting"
+  }
+];
+const $ = id => document.getElementById(id);
+const OPTIONS = ['plaintiff','defendant','both','neither'];
+const MODEL_LABELS = {d3:'Full bench', 'd3-flash':'Night court · 3× faster'};
+let facts = [], lastRuling = null, busy = false, retryUntil = 0, retryTimer = null, elapsedTimer = null;
+let rulingNames = null;
+let factFocus = null;
+
+function element(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
+$('calendar-count').textContent = `${PRESETS.length} CASES · NO ROBE REQUIRED`;
+PRESETS.forEach((preset, index) => {
+  const row = element('button','preset');
+  row.type = 'button';
+  const number = `CASE ${String(index+1).padStart(4,'0')}`;
+  row.setAttribute('aria-label', `${number}: File ${preset.title}, ${preset.plaintiff} versus ${preset.defendant}`);
+  const arrow = element('span','case-link','↗');
+  arrow.setAttribute('aria-hidden','true');
+  row.append(element('span','case-number',number),element('h2','',preset.title),element('p','parties',`${preset.plaintiff} v. ${preset.defendant}`),element('span','case-setting',preset.setting),element('p','case-complaint',preset.complaint),arrow);
+  row.addEventListener('click',() => openCase(preset));
+  $('presets').append(row);
+});
+
+function clearError() {
+  $('error-banner').hidden = true;
+  retryUntil = 0;
+  clearInterval(retryTimer);
+  retryTimer = null;
+  $('deliberate').disabled = false;
+  $('retry').disabled = false;
+}
+
+function openCase(preset) {
+  if (busy) return;
+  clearError();
+  lastRuling = null;
+  rulingNames = null;
+  facts = (preset?.facts || []).map(text => ({text, enabled:true}));
+  for (const key of ['plaintiff','defendant','complaint']) $(key).value = preset?.[key] || '';
+  $('new-fact').value = '';
+  $('form-message').textContent = '';
+  $('model').value = 'd3';
+  $('case-title').textContent = preset?.title || 'Your petty dispute';
+  $('docket').hidden = true;
+  $('case-view').hidden = false;
+  $('ruling').hidden = true;
+  $('awaiting').hidden = false;
+  $('dirty-note').hidden = true;
+  $('announcement').textContent = '';
+  $('ruling-status').textContent = 'AWAITING EVIDENCE';
+  $('deliberate-label').textContent = 'Deliberate';
+  $('complaint-count').textContent = $('complaint').value.length;
+  renderFacts();
+  window.scrollTo(0,0);
+  $('case-title').focus({preventScroll:true});
+}
+
+function docket() {
+  if (busy) return;
+  clearError();
+  $('case-view').hidden = true;
+  $('docket').hidden = false;
+  window.scrollTo(0,0);
+  $('file-own').focus({preventScroll:true});
+}
+$('file-own').addEventListener('click',()=>openCase(null));
+$('back').addEventListener('click',docket);
+$('home').addEventListener('click',docket);
+
+function markDirty() {
+  if (lastRuling) {
+    $('dirty-note').hidden = false;
+    $('deliberate-label').textContent = 'Update ruling';
+    $('ruling-status').textContent = 'CASE EDITED';
+  }
+}
+
+function factsChanged(focusIndex) {
+  markDirty();
+  factFocus = focusIndex ?? null;
+  renderFacts(focusIndex);
+  if (lastRuling) submitCase();
+}
+
+function renderFacts(focusIndex) {
+  $('facts').replaceChildren();
+  facts.forEach((fact,index) => {
+    const row = element('div','fact-row');
+    const toggle = element('button','fact');
+    toggle.type = 'button'; toggle.disabled = busy;
+    toggle.setAttribute('aria-pressed',String(fact.enabled));
+    toggle.append(element('span','',fact.text));
+    toggle.addEventListener('click',()=>{
+      fact.enabled = !fact.enabled;
+      factsChanged(index);
+    });
+    const edit = element('button','icon-button','✎');
+    edit.type = 'button'; edit.disabled = busy;
+    edit.setAttribute('aria-label',`Edit fact: ${fact.text}`);
+    edit.addEventListener('click',()=>editFact(index,row));
+    const remove = element('button','icon-button','×');
+    remove.type = 'button'; remove.disabled = busy;
+    remove.setAttribute('aria-label',`Remove fact: ${fact.text}`);
+    remove.addEventListener('click',()=>{
+      facts.splice(index,1); factsChanged(Math.min(index,facts.length-1));
+      ($('facts').children[Math.min(index,facts.length-1)]?.querySelector('button') || $('new-fact')).focus();
+    });
+    row.append(toggle,edit,remove); $('facts').append(row);
+  });
+  $('facts-count').textContent = `${facts.filter(f=>f.enabled).length} admitted · ${facts.length} / 8`;
+  $('new-fact').disabled = busy || facts.length >= 8;
+  $('add-fact').disabled = busy || facts.length >= 8;
+  $('new-fact').placeholder = facts.length >= 8 ? 'Eight facts on file. Remove one to add another.' : 'Add another fact (up to 120 characters)';
+  if (focusIndex !== undefined) $('facts').children[focusIndex]?.querySelector('button')?.focus();
+}
+
+function editFact(index,row) {
+  const wrap = element('div','fact-edit');
+  const input = element('input'); input.value = facts[index].text; input.maxLength = 120;
+  input.setAttribute('aria-label','Edit fact text');
+  const save = element('button','mini-save','Save'); save.type = 'button';
+  const cancel = element('button','mini-save','Cancel'); cancel.type = 'button';
+  const commit = ()=>{
+    if (!input.value.trim()) { $('form-message').textContent = 'A fact needs a little substance. Enter some text or remove it.'; input.focus(); return; }
+    facts[index].text = input.value.trim();
+    $('form-message').textContent = '';
+    factsChanged(index);
+  };
+  save.addEventListener('click',commit);
+  cancel.addEventListener('click',()=>renderFacts(index));
+  input.addEventListener('keydown',event=>{
+    if (event.key === 'Enter') {event.preventDefault();commit();}
+    if (event.key === 'Escape') {event.preventDefault();renderFacts(index);}
+  });
+  wrap.append(input,save,cancel); row.replaceChildren(wrap); input.focus(); input.select();
+}
+
+function addFact() {
+  if (busy || facts.length >= 8) return;
+  const text = $('new-fact').value.trim();
+  if (!text) { $('form-message').textContent = 'Write a fact before adding it to the record.'; $('new-fact').focus(); return; }
+  facts.push({text,enabled:true}); $('new-fact').value = ''; $('form-message').textContent = '';
+  factsChanged();
+  if (!busy) (facts.length < 8 ? $('new-fact') : $('facts').lastChild.querySelector('button')).focus();
+}
+$('add-fact').addEventListener('click',addFact);
+$('new-fact').addEventListener('keydown',event=>{if(event.key === 'Enter'){event.preventDefault();addFact();}});
+for (const field of ['plaintiff','defendant','complaint','model']) $(field).addEventListener(field==='model'?'change':'input',()=>{
+  $('complaint-count').textContent = $('complaint').value.length;
+  markDirty();
+});
+
+function setBusy(value) {
+  busy = value;
+  $('case-form').querySelectorAll('input,textarea,select,button').forEach(control=>{control.disabled = value;});
+  $('home').disabled = value; $('back').disabled = value;
+  $('ruling-panel').setAttribute('aria-busy',String(value));
+  $('ruling-panel').classList.toggle('busy',value);
+  $('loading').hidden = !value;
+  if (value) {
+    const start = performance.now();
+    $('elapsed').textContent = '0.0s';
+    elapsedTimer = setInterval(()=>{$('elapsed').textContent = `${((performance.now()-start)/1000).toFixed(1)}s`;},100);
+    $('deliberate-label').textContent = 'Deliberating…';
+    $('ruling-status').textContent = 'JURY IN SESSION';
+  } else {
+    clearInterval(elapsedTimer);
+    renderFacts(factFocus === null ? undefined : factFocus);
+    factFocus = null;
+    $('deliberate-label').textContent = lastRuling ? ($('dirty-note').hidden ? 'Deliberate again' : 'Update ruling') : 'Deliberate';
+  }
+}
+
+function showError(error) {
+  const titles = {no_key:'The court needs its credentials.',rate_limited:'A short recess.',timeout:'The jury ran out of time.',upstream:'A connection to the bench was lost.',bad_input:'The case needs a small correction.'};
+  $('error-title').textContent = titles[error.code] || 'The court could not finish.';
+  $('error-message').textContent = error.message || 'Please try again in a moment.';
+  $('error-banner').hidden = false;
+  $('ruling-status').textContent = lastRuling ? 'LAST GOOD RULING' : 'NOT YET HEARD';
+  if (error.code === 'rate_limited') {
+    retryUntil = Date.now() + Math.max(1,Number(error.retry_after)||30)*1000;
+    function tick() {
+      const seconds = Math.max(0,Math.ceil((retryUntil-Date.now())/1000));
+      $('retry').textContent = seconds ? `Retry in ${seconds}s` : 'Retry deliberation';
+      $('retry').disabled = seconds > 0;
+      $('deliberate').disabled = seconds > 0;
+      if (!seconds) {clearInterval(retryTimer);retryTimer=null;}
+    }
+    tick(); retryTimer = setInterval(tick,250);
+  } else {
+    $('retry').textContent = 'Retry deliberation'; $('retry').disabled = false;
+  }
+}
+
+// Largest remainders keep displayed percentages at exactly 100.
+function roundedPercentages(probabilities) {
+  const scaled = OPTIONS.map(key=>probabilities[key]*100);
+  const result = scaled.map(Math.floor);
+  const order = OPTIONS.map((_,i)=>i).sort((a,b)=>(scaled[b]-result[b])-(scaled[a]-result[a]));
+  const remaining = 100-result.reduce((a,b)=>a+b,0);
+  for (let i=0;i<remaining;i++) result[order[i]]++;
+  return Object.fromEntries(OPTIONS.map((key,i)=>[key,result[i]]));
+}
+
+function renderRuling(data,previous,names,previousNames) {
+  const odds = data.verdict.probabilities;
+  const top = OPTIONS.reduce((a,b)=>odds[a]>=odds[b]?a:b);
+  const confidence = odds[top];
+  const labels = {plaintiff:names.plaintiff,defendant:names.defendant,both:'Both sides',neither:'Neither side'};
+  const stamps = {plaintiff:`GUILTY: ${names.plaintiff}`,defendant:`GUILTY: ${names.defendant}`,both:'BOTH GUILTY',neither:'NO FOUL'};
+  $('stamp').textContent = stamps[top];
+  $('stamp').classList.toggle('crossed',confidence < .60);
+  $('hung').hidden = confidence >= .60;
+  const today = new Date();
+  $('ruling-date').dateTime = today.toISOString();
+  $('ruling-date').textContent = today.toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'}).toUpperCase();
+  $('stamp-explainer').replaceChildren();
+  const strong = element('strong','',`${(confidence*100).toFixed(1)}%`);
+  $('stamp-explainer').append(confidence < .60 ? 'The leading verdict has only ' : 'The leading verdict has ',strong,confidence < .60 ? ' support. Too close to rubber-stamp.' : ' support. The other possibilities still count.');
+  const percentages = roundedPercentages(odds);
+  const compare = Boolean(previous);
+  $('odds').replaceChildren();
+  let biggest = {key:top,delta:0};
+  for (const key of OPTIONS) {
+    const row = element('div',`odds-row${key===top?' top':''}`);
+    const label = element('div','odds-label');
+    const value = element('div','odds-value');
+    if (compare) {
+      const delta = Math.round((odds[key]-previous.verdict.probabilities[key])*100);
+      if (Math.abs(delta)>Math.abs(biggest.delta)) biggest={key,delta};
+      const change = element('span',`delta${delta<0?' negative':''}`,`${delta>0?'▲ +':delta<0?'▼ −':'→ '}${Math.abs(delta)}`);
+      change.setAttribute('aria-label',`${delta>0?'up':delta<0?'down':'unchanged by'} ${Math.abs(delta)} percentage points`);
+      value.append(change);
+    }
+    value.append(element('span','percentage',`${percentages[key]}%`));
+    const name = element('span','odds-name',labels[key]);
+    if (key === top) name.append(element('span','leader-label','LEADER'));
+    label.append(name,value);
+    const track = element('div','track'); track.setAttribute('aria-hidden','true');
+    if (compare) { const ghost=element('div','ghost');ghost.style.width=`${previous.verdict.probabilities[key]*100}%`;track.append(ghost); }
+    const bar = element('div','bar');bar.style.width='0%';track.append(bar);
+    requestAnimationFrame(()=>requestAnimationFrame(()=>{bar.style.width=`${odds[key]*100}%`;}));
+    row.append(label,track);$('odds').append(row);
+  }
+  $('movement').hidden = !compare;
+  $('ghost-key').hidden = !compare;
+  $('ghost-key').textContent = previousNames && (previousNames.plaintiff !== names.plaintiff || previousNames.defendant !== names.defendant)
+    ? `Outline = previous ruling (${previousNames.plaintiff} v. ${previousNames.defendant})` : 'Outline = previous ruling';
+  const targets = {plaintiff:names.plaintiff,defendant:names.defendant,both:'shared blame',neither:'no one at fault'};
+  $('movement').textContent = biggest.delta === 0 ? 'No movement to the nearest point. The jury holds its ground.' : `${biggest.delta>0?'+':''}${biggest.delta} pts ${biggest.delta>0?'toward':'away from'} ${targets[biggest.key]}`;
+  if (biggest.delta < 0) $('movement').textContent = `${Math.abs(biggest.delta)} pts away from ${targets[biggest.key]}`;
+  const score = data.severity.score;
+  const levels = ['trivial','mildly annoying','genuinely rude','friendship-ending'];
+  $('severity-value').textContent = `${score.toFixed(2)} / 3`;
+  // Level centers sit at 12.5%, 37.5%, 62.5%, and 87.5% of the four-band meter.
+  $('severity-needle').style.left = `${12.5+score*25}%`;
+  $('severity-meter').setAttribute('aria-valuenow',score);
+  $('severity-meter').setAttribute('aria-valuetext',`${score.toFixed(2)} out of 3; closest to ${levels[Math.round(score)]}`);
+  const chat = Math.round(data.groupchat.p_yes*100);
+  $('groupchat-value').textContent = `${chat}% chance of yes`;
+  $('groupchat-fill').style.width = `${data.groupchat.p_yes*100}%`;
+  $('groupchat-meter').setAttribute('aria-valuenow',chat);
+  $('ruling-meta').replaceChildren(element('span','',MODEL_LABELS[data.model]),element('span','',`${data.latency_ms.toLocaleString()} ms`),element('span','',`${data.usage.input_tokens ?? '—'} input tokens`));
+  $('awaiting').hidden = true;
+  $('ruling').hidden = false;
+  $('dirty-note').hidden = true;
+  $('ruling-status').textContent = 'DELIBERATION COMPLETE';
+  $('announcement').textContent = `${confidence < .60?'Hung jury.':'Ruling delivered.'} ${labels[top]} ${top==='both'?'lead':'leads'} with ${(confidence*100).toFixed(1)}% support.${compare?' '+$('movement').textContent+'.':''}`;
+}
+
+async function submitCase(event) {
+  event?.preventDefault();
+  if (busy || Date.now() < retryUntil) return;
+  if (!$('case-form').reportValidity()) return;
+  const caseFile = {plaintiff:$('plaintiff').value.trim(),defendant:$('defendant').value.trim(),complaint:$('complaint').value.trim(),facts:facts.filter(f=>f.enabled).map(f=>f.text)};
+  if (!caseFile.plaintiff || !caseFile.defendant || !caseFile.complaint) {showError({code:'bad_input',message:'Names and the complaint must contain more than spaces.'});return;}
+  const model = $('model').value;
+  clearError();
+  setBusy(true);
+  $('announcement').textContent = 'The jury is deliberating. Please wait.';
+  const controller = new AbortController();
+  const deadline = setTimeout(()=>controller.abort(),20000);
+  let failure = null;
+  try {
+    const response = await fetch('/api/deliberate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({model,case:caseFile}),signal:controller.signal});
+    const data = await response.json();
+    if (!response.ok) {failure=data.error || {code:'upstream',message:'The court received an unreadable response.'};}
+    else {
+      renderRuling(data,lastRuling,caseFile,rulingNames);
+      lastRuling = data; rulingNames = caseFile;
+    }
+  } catch(error) {
+    failure = {code:error.name==='AbortError'?'timeout':'upstream',message:error.name==='AbortError'?'The court could not get a ruling in time. Please retry.':'The local court could not be reached. Check that server.py is running, then retry.'};
+  } finally {
+    clearTimeout(deadline);
+    setBusy(false);
+  }
+  if (failure) {
+    showError(failure);
+    $('announcement').textContent = lastRuling ? 'Deliberation failed. Your last good ruling is still visible.' : 'Deliberation failed. See the message above the case file.';
+  }
+}
+$('case-form').addEventListener('submit',submitCase);
+$('retry').addEventListener('click',submitCase);
+</script>
+</body>
+</html>

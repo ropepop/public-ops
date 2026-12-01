@@ -29,10 +29,6 @@ type Config struct {
 	TrainWebTelegramClientID               string
 	TrainWebTelegramAuthMaxAgeSec          int
 	TrainWebTelegramAuthStateTTLSec        int
-	TrainWebTestLoginEnabled               bool
-	TrainWebTestUserID                     int64
-	TrainWebTestTicketSecretFile           string
-	TrainWebTestTicketTTLSec               int
 	TrainWebSpacetimeHost                  string
 	TrainWebSpacetimeDatabase              string
 	TrainWebSpacetimeOIDCIssuer            string
@@ -106,18 +102,6 @@ func Load() (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
-	trainWebTestLoginEnabled, err := envOrBoolStrict("TRAIN_WEB_TEST_LOGIN_ENABLED", false)
-	if err != nil {
-		return Config{}, err
-	}
-	trainWebTestUserID, err := envOrInt64Strict("TRAIN_WEB_TEST_USER_ID", 0)
-	if err != nil {
-		return Config{}, err
-	}
-	trainWebTestTicketTTLSec, err := envOrIntStrict("TRAIN_WEB_TEST_TICKET_TTL_SEC", 60)
-	if err != nil {
-		return Config{}, err
-	}
 	trainWebSpacetimeTokenTTLSec, err := envOrIntStrict("TRAIN_WEB_SPACETIME_TOKEN_TTL_SEC", 24*60*60)
 	if err != nil {
 		return Config{}, err
@@ -179,10 +163,6 @@ func Load() (Config, error) {
 		TrainWebTelegramClientID:               strings.TrimSpace(envOr("TRAIN_WEB_TELEGRAM_CLIENT_ID", "")),
 		TrainWebTelegramAuthMaxAgeSec:          trainWebTelegramAuthMaxAgeSec,
 		TrainWebTelegramAuthStateTTLSec:        trainWebTelegramAuthStateTTLSec,
-		TrainWebTestLoginEnabled:               trainWebTestLoginEnabled,
-		TrainWebTestUserID:                     trainWebTestUserID,
-		TrainWebTestTicketSecretFile:           strings.TrimSpace(envOr("TRAIN_WEB_TEST_TICKET_SECRET_FILE", "")),
-		TrainWebTestTicketTTLSec:               trainWebTestTicketTTLSec,
 		TrainWebSpacetimeHost:                  strings.TrimRight(strings.TrimSpace(envOr("TRAIN_WEB_SPACETIME_HOST", "")), "/"),
 		TrainWebSpacetimeDatabase:              strings.TrimSpace(envOr("TRAIN_WEB_SPACETIME_DATABASE", "")),
 		TrainWebSpacetimeOIDCIssuer:            strings.TrimRight(strings.TrimSpace(envOr("TRAIN_WEB_SPACETIME_OIDC_ISSUER", "")), "/"),
@@ -202,8 +182,8 @@ func Load() (Config, error) {
 		TrainRuntimeSpacetimeServiceSubject:    strings.TrimSpace(envOr("TRAIN_RUNTIME_SPACETIME_SERVICE_SUBJECT", "service:train-bot")),
 		TrainRuntimeSpacetimeServiceRoles:      parseCSV(envOr("TRAIN_RUNTIME_SPACETIME_SERVICE_ROLES", "train_service")),
 		ExternalTrainMapEnabled:                externalTrainMapEnabled,
-		ExternalTrainMapBaseURL:                strings.TrimRight(strings.TrimSpace(envOr("EXTERNAL_TRAINMAP_BASE_URL", "https://trainmap.vivi.lv")), "/"),
-		ExternalTrainMapWsURL:                  strings.TrimSpace(envOr("EXTERNAL_TRAINMAP_WS_URL", "wss://trainmap.pv.lv/ws")),
+		ExternalTrainMapBaseURL:                strings.TrimRight(strings.TrimSpace(envOr("EXTERNAL_TRAINMAP_BASE_URL", "https://example.invalid")), "/"),
+		ExternalTrainMapWsURL:                  strings.TrimSpace(envOr("EXTERNAL_TRAINMAP_WS_URL", "wss://example.invalid/ws")),
 		FeatureStationCheckin:                  featureStationCheckin,
 		ScraperViviGTFSURL:                     envOr("SCRAPER_VIVI_GTFS_URL", "https://www.vivi.lv/uploads/GTFS.zip"),
 		ScraperExecutable:                      envOr("SCRAPER_EXECUTABLE", "/usr/local/bin/train-scrape"),
@@ -263,20 +243,6 @@ func Load() (Config, error) {
 		}
 		if cfg.TrainWebSpacetimeTokenTTLSec > 24*60*60 {
 			return Config{}, fmt.Errorf("TRAIN_WEB_SPACETIME_TOKEN_TTL_SEC must be at most 86400, got %d", cfg.TrainWebSpacetimeTokenTTLSec)
-		}
-	}
-	if cfg.TrainWebTestLoginEnabled && !cfg.TrainWebEnabled {
-		return Config{}, fmt.Errorf("TRAIN_WEB_TEST_LOGIN_ENABLED requires TRAIN_WEB_ENABLED=true")
-	}
-	if cfg.TrainWebTestLoginEnabled {
-		if cfg.TrainWebTestUserID <= 0 {
-			return Config{}, fmt.Errorf("TRAIN_WEB_TEST_USER_ID must be positive when TRAIN_WEB_TEST_LOGIN_ENABLED=true")
-		}
-		if cfg.TrainWebTestTicketSecretFile == "" {
-			return Config{}, fmt.Errorf("TRAIN_WEB_TEST_TICKET_SECRET_FILE is required when TRAIN_WEB_TEST_LOGIN_ENABLED=true")
-		}
-		if cfg.TrainWebTestTicketTTLSec <= 0 {
-			return Config{}, fmt.Errorf("TRAIN_WEB_TEST_TICKET_TTL_SEC must be positive, got %d", cfg.TrainWebTestTicketTTLSec)
 		}
 	}
 	if cfg.TrainWebPublicEdgeCacheEnabled && !cfg.TrainWebEnabled {

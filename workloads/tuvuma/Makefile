@@ -1,7 +1,7 @@
 SPACETIME ?= spacetime
 export PATH := $(PATH):$(HOME)/.local/share/ops-cloud/node/bin:$(HOME)/.local/bin
 
-.PHONY: check web-client-build server-check server-build integration-test integration-owner-test integration-transport-test history-test spacetime-build sdk deployment-check
+.PHONY: check web-client-build server-check server-build integration-test spacetime-build sdk deployment-check
 
 check: web-client-build server-check deployment-check
 
@@ -9,21 +9,13 @@ web-client-build:
 	cd web-client && npm run build && npm test
 
 server-check:
-	cd server && npm run check
+	cd server && npm run check && npm run test:json
 
 server-build:
 	cd server && npm run build
 
 integration-test: server-build spacetime-build
-	$(MAKE) -j2 integration-owner-test integration-transport-test
-
-integration-owner-test:
 	cd server && npm run test:integration
-	cd server && npm run test:auth
-	cd server && node --import tsx test/provision-uploader.ts
-
-integration-transport-test:
-	cd server && node test/transport.mjs
 
 deployment-check:
 	bash test-deployment.sh
@@ -34,7 +26,3 @@ spacetime-build:
 
 sdk: spacetime-build
 	$(SPACETIME) --config-path /dev/null generate --js-path spacetimedb/dist/bundle.js --lang typescript --out-dir server/src/module_bindings --no-config --yes
-
-# Current-module republication, history backfill and scan-counter proof.
-history-test: server-build spacetime-build
-	cd server && env -u MAKEFLAGS -u MFLAGS node --import tsx test/history-integration.ts

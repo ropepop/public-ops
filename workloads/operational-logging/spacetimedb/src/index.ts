@@ -1,12 +1,11 @@
+import { OPERATOR_IDENTITY, CLEANUP_INTERVAL_MICROS, MULTIMUSIC_RETENTION_MICROS, MAX_MULTIMUSIC_EVENTS_PER_MINUTE } from './policy';
 import {
   CaseConversionPolicy, Range, SenderError, schema, table, t,
   type Infer, type ReducerCtx, type ReducerExport,
 } from 'spacetimedb/server';
 import { ScheduleAt, Timestamp } from 'spacetimedb';
 
-const OPERATOR_IDENTITY = 'c200ba2b19cf478fbb75ce99bd969ebe47cb313909a7ebf4d5f19c6bf3e325f9';
 const SCHEMA_VERSION = 1;
-const CLEANUP_INTERVAL_MICROS = 300_000_000n;
 const CLEANUP_BATCH_SIZE = 1000;
 const MAX_TICKET_LATENCY_PHASES_PER_TRACE = 8;
 const MAX_TICKET_LATENCY_PHASES_PER_MINUTE = 30;
@@ -21,8 +20,6 @@ const MAX_LEGACY_BATCH_BYTES = 65536;
 const MAX_DETAIL_JSON_BYTES = 1024;
 const MAX_EVENT_ID_LEN = 240;
 const MAX_RAW_EVENT_ID_LEN = 220;
-const MULTIMUSIC_RETENTION_MICROS = 432_000_000_000n;
-const MAX_MULTIMUSIC_EVENTS_PER_MINUTE = 180;
 const ARCHIVE_EXPIRES_AT_MICROS = 253_402_300_799_999_999n;
 
 const reporterRow = t.row('OperationallogReporter', {
@@ -753,13 +750,17 @@ function longOpaque(value: string): boolean {
   if (!/^[A-Za-z0-9+\/=_\-]+$/.test(value)) return false;
   return value.length >= 64 || /[a-z]/.test(value) && /[A-Z]/.test(value) && /[0-9]/.test(value);
 }
+function containsPrivatePath(lower: string): boolean {
+  return ['/users/', '/home/', '/root/', '/private/', '/etc/', '/var/', '/tmp/', '/opt/', '/srv/', '/data/', '\\users\\'].some(marker => lower.includes(marker));
+}
 function sensitiveToken(value: string): boolean {
   const lower = asciiLower(value);
-  return lower.includes('://') || ['/users/', '/home/', '/root/', '/private/', '/etc/', '/var/', '/tmp/', '/opt/', '/srv/', '/data/', '/data/local/', '\\users\\'].some(marker => lower.includes(marker))
+  return lower.includes('://') || containsPrivatePath(lower)
     || looksLikeEmail(value) || containsIPv4(value) || longOpaque(value);
 }
 function sensitiveText(value: string): boolean {
   const lower = asciiLower(value);
-  return ['http://', 'https://', 'bearer ', 'token', 'password', 'secret', 'cookie', 'authorization', 'prompt', '/users/', '/home/', '/root/', '\\users\\'].some(marker => lower.includes(marker))
+  return containsPrivatePath(lower)
+    || ['http://', 'https://', 'bearer ', 'token', 'password', 'secret', 'cookie', 'authorization', 'prompt'].some(marker => lower.includes(marker))
     || looksLikeEmail(value) || containsIPv4(value) || /[0-9]{5}|[A-Za-z0-9+\/=_\-]{64}/.test(value);
 }

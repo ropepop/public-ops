@@ -19,12 +19,19 @@ export function mountNotifications(mount) {
   if (!mount) return;
   const view = mount.ownerDocument.defaultView;
   const doc = mount.ownerDocument;
-  const model = reactive({ loaded: false, busy: false, allowed: true, canManage: false,
+  const model = reactive({ loaded: false, busy: false, canManage: false,
     enabled: false, status: '', checked: '', subscribed: false, support: notificationSupport(view),
     available: false, message: 'Loading notification settings…' });
   let subscription = null;
   let publicKey = '';
   let disposed = false;
+
+  const accessRequired = 'Owner or administrator access is required. Sign in again to check access.';
+
+  function failed(error, message) {
+    model.loaded = false;
+    model.message = error?.message === accessRequired ? accessRequired : message;
+  }
 
   async function request(path, body) {
     const response = await view.fetch('/api/v1/admin/' + path, {
@@ -32,7 +39,7 @@ export function mountNotifications(mount) {
       headers: body === undefined ? {} : { 'Content-Type': 'application/json' },
       body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(10000)
     });
-    if (response.status === 401 || response.status === 403) model.allowed = false;
+    if (response.status === 401 || response.status === 403) throw new Error(accessRequired);
     if (!response.ok) throw new Error('request_failed');
     return response.json();
   }
@@ -67,15 +74,13 @@ export function mountNotifications(mount) {
         action: 'status', endpoint: subscription.endpoint
       })).subscribed);
       model.loaded = true;
-    } catch {
-      model.loaded = false;
-      model.message = model.allowed ? 'Settings could not be checked. Refresh to try again.'
-        : 'Owner or administrator access is required. Sign in again to check access.';
+    } catch (error) {
+      failed(error, 'Settings could not be checked. Refresh to try again.');
     } finally { model.busy = false; }
   }
 
   async function setMonitoring(event) {
-    if (!model.canManage || model.busy || !model.loaded || !model.allowed) return;
+    if (!model.canManage || model.busy || !model.loaded) return;
     const enabled = event.target.checked;
     // Keep the control on the confirmed value until the server accepts the change.
     event.target.checked = model.enabled;
@@ -83,14 +88,13 @@ export function mountNotifications(mount) {
     try {
       applyHealth(await request('monitoring', { enabled }));
       model.message = model.enabled ? 'Monitoring enabled. Starting a fresh check.' : 'Monitoring disabled. Pending alerts cancelled.';
-    } catch {
-      model.message = 'The change could not be confirmed. Refresh to check the saved setting.';
-      model.loaded = false;
+    } catch (error) {
+      failed(error, 'The change could not be confirmed. Refresh to check the saved setting.');
     } finally { model.busy = false; }
   }
 
   async function toggleNotifications() {
-    if (model.busy || !model.loaded || !model.allowed) return;
+    if (model.busy || !model.loaded) return;
     model.busy = true;
     model.message = '';
     try {
@@ -126,26 +130,25 @@ export function mountNotifications(mount) {
       const result = await request('notifications', { action: 'subscribe', subscription: subscription.toJSON() });
       model.subscribed = result.subscribed === true;
       model.message = model.subscribed ? 'Notifications enabled on this device.' : 'Notifications could not be enabled. Refresh to try again.';
-    } catch {
-      model.message = 'The notification change could not be confirmed. Refresh to check this device.';
-      model.loaded = false;
+    } catch (error) {
+      failed(error, 'The notification change could not be confirmed. Refresh to check this device.');
     } finally { model.busy = false; }
   }
 
   html`<h2 id="ticketNotificationsTitle">Ticket notifications</h2>
     <div class="ticket-monitoring-setting"><h3>Owner monitoring</h3>
     <p>Checks the phone every five minutes. Two confirmed checks of the same sign-in, blocked-screen or ticket-list problem send one alert. Uncertain checks and recovery stay here without sending notifications.</p>
-    <label class="ticket-monitoring-toggle" hidden="${() => !model.canManage}">
+    <label class="ticket-monitoring-toggle" hidden="${() => !model.loaded || !model.canManage}">
       <input id="ticketMonitoring" type="checkbox" checked="${() => model.enabled}"
-        disabled="${() => model.busy || !model.loaded || !model.allowed}" @change="${setMonitoring}">Monitoring
+        disabled="${() => model.busy || !model.loaded}" @change="${setMonitoring}">Monitoring
     </label>
-    <p id="ticketMonitoringStatus">${() => model.status} ${() => model.checked}</p></div>
+    <p id="ticketMonitoringStatus">${() => model.loaded ? model.status + ' ' + model.checked : ''}</p></div>
     <div class="ticket-device-setting"><h3>This device’s alerts</h3>
     <p id="ticketDeviceNotificationStatus">${() => !model.loaded ? '' : model.subscribed ? 'This device is subscribed.' : 'This device is not subscribed.'}</p>
     <p id="ticketNotificationSupport">${() => model.support || (model.loaded && !model.available ? 'Push notifications are not configured on the server yet.' : '')}</p>
     <div class="ticket-notification-actions">
-      <button id="ticketNotificationToggle" type="button" disabled="${() => model.busy || !model.loaded || !model.allowed || (!model.subscribed && (Boolean(model.support) || !model.available))}"
-        @click="${toggleNotifications}">${() => model.subscribed ? 'Disable notifications on this device' : 'Enable notifications on this device'}</button>
+      <button id="ticketNotificationToggle" type="button" disabled="${() => model.busy || !model.loaded || (!model.subscribed && (Boolean(model.support) || !model.available))}"
+        @click="${toggleNotifications}">${() => model.loaded && model.subscribed ? 'Disable notifications on this device' : 'Enable notifications on this device'}</button>
       <button id="ticketNotificationRefresh" type="button" disabled="${() => model.busy}" @click="${refresh}">Refresh status</button>
     </div></div>
     <p id="ticketNotificationMessage" role="status" aria-live="polite">${() => model.message}</p>`(mount);

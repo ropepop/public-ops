@@ -1,14 +1,15 @@
 import {SenderError} from 'spacetimedb/server';
-import type {Context} from './schema';
-import type {TicketremoteStreamCommand} from './types';
+import {declineActivationRefresh} from './activation_refresh';
 import {acknowledgeColdRestart} from './cold_restart';
-import {actionTarget,actionTerminal,actionIsActivation,actionReason} from './action_state';
+import {actionTarget,actionTerminal,actionIsActivation,actionReason} from './action_records';
 import {finalizeActivationFailure} from './activation_history';
-import {attemptForCommand,reauthTerminal,finishReauthAttempt} from './reauth';
+import {attemptForCommand,reauthTerminal,finishReauthAttempt} from './reauth_state';
 import {updateScheduleResult} from './schedules';
-import {promoteQueue} from './queue';
+import {promoteQueue} from './queue_promotion';
 import {upsertCommandSignal} from './stream';
 import {trim,validScheduleIdentifier,actionId,parseJson,boundedText,nonEmpty,addMillis} from './primitives';
+import type {Context} from './schema';
+import type {TicketremoteStreamCommand} from './types';
 
 export function failActionForCommand(ctx:Context,command:TicketremoteStreamCommand,reason:string,clock:string){
   if(command.commandType!=='ticket_action_v3')return;let payload:unknown;try{payload=parseJson(command.payloadJson);}catch{payload={};}
@@ -28,6 +29,7 @@ export function updateCommandStatus(ctx:Context,id:string,status:string,reason:s
         try{finishReauthAttempt(ctx,attempt,attempt.status==='running'?'needs_attention':'failed','complete',status==='acknowledged'?'visual_proof_failed':status==='expired'?'command_expired':'internal_failure','spacetimedb','0','0',clock);}catch(error){if(!(error instanceof SenderError))throw error;}
       }
     }
+    if(command.commandType==='ticket_action_v3'&&status!=='expired')declineActivationRefresh(ctx,command,clock);
     // An acknowledgment cannot invent the terminal action result.
     updateScheduleResult(ctx,command.id,status==='expired'?'expired':'failed',failureReason,'failed','spacetimedb',clock,true);
     if(status==='acknowledged')table.id.delete(command.id);

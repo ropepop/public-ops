@@ -18,6 +18,10 @@ public final class TicketVisualActionClassifier {
   public static final int DETAIL_VALIDITY_HEIGHT = PROBE_HEIGHT * 2 * 7 / 72;
   public static final int SAMPLE_WIDTH = 192;
   public static final int SAMPLE_HEIGHT = 288;
+  private static final int LIST_CONTROL_FIRST_ROW = 40;
+  private static final int HEADER_CONTROL_END_ROW = 60;
+  private static final int LIST_CONTROL_END_ROW = SAMPLE_HEIGHT - 30;
+  private static final int MAX_LIST_OPENER_HEIGHT = 32;
 
   public static final class Bounds {
     public final int left;
@@ -60,19 +64,31 @@ public final class TicketVisualActionClassifier {
     public final Bounds activatedDetailBounds;
     public final String anchor;
     public final boolean latest;
+    public final boolean validityCurrent;
+    public final long validityDay;
+    public final boolean pastEnd;
+    private final int dateCenterY;
 
     Card(
       Bounds bounds,
       Bounds registrationBounds,
       Bounds activatedDetailBounds,
       String anchor,
-      boolean latest
+      boolean latest,
+      boolean validityCurrent,
+      long validityDay,
+      boolean pastEnd,
+      int dateCenterY
     ) {
       this.bounds = bounds;
       this.registrationBounds = registrationBounds;
       this.activatedDetailBounds = activatedDetailBounds;
       this.anchor = anchor;
       this.latest = latest;
+      this.validityCurrent = validityCurrent;
+      this.validityDay = validityDay;
+      this.pastEnd = pastEnd;
+      this.dateCenterY = dateCenterY;
     }
   }
 
@@ -83,6 +99,7 @@ public final class TicketVisualActionClassifier {
     public String detailCardAnchor = "";
     public Boolean detailValidityCurrent = null;
     public Long detailValidityDay = null;
+    public boolean detailPastEnd;
     public final Bounds sliderBounds;
     public final Bounds controlCodeBounds;
     public final Bounds backBounds;
@@ -91,6 +108,14 @@ public final class TicketVisualActionClassifier {
     public final List<Card> cards;
     /** Provisional unused-detail opener; never a dated card or registration authority. */
     public Bounds discoveryBounds;
+    /** The list edge obscures a potentially latest opener or its date. */
+    public String listOpenerClip = "";
+    private Bounds nearTopOpenerNeedsDate;
+    private ProbeDiagnostics diagnostics = new ProbeDiagnostics(false);
+
+    /** Counts and durations only; deliberately excluded from visual identity and action wire. */
+    public String diagnosticWire() { return diagnostics.wire(); }
+    String dateWorkDiagnosticWire() { return diagnostics.dateWork == null ? "" : " " + diagnostics.dateWork.wire(); }
 
     Result(String state, String currentAnchor, Bounds sliderBounds, Bounds controlCodeBounds, Bounds backBounds, List<Card> cards) {
       this(state, currentAnchor, sliderBounds, controlCodeBounds, backBounds, null, null, cards);
@@ -118,12 +143,14 @@ public final class TicketVisualActionClassifier {
       if (!detailCardAnchor.isEmpty()) value.append(" detail_card=").append(detailCardAnchor);
       if (detailValidityDay != null) value.append(" detail_valid_day=").append(detailValidityDay).append(" detail_valid_current=")
         .append(detailValidityCurrent == null ? "unknown" : detailValidityCurrent);
+      if (detailPastEnd) value.append(" detail_past_end=true");
       if (sliderBounds != null) value.append(" slider=").append(sliderBounds.wire());
       if (controlCodeBounds != null) value.append(" control=").append(controlCodeBounds.wire());
       if (backBounds != null) value.append(" back=").append(backBounds.wire());
       if (ticketsTabBounds != null) value.append(" tickets=").append(ticketsTabBounds.wire());
       if (timeTicketsTabBounds != null) value.append(" time=").append(timeTicketsTabBounds.wire());
       if (discoveryBounds != null) value.append(" discovery=").append(discoveryBounds.wire());
+      if (!listOpenerClip.isEmpty()) value.append(" list_opener_clip=").append(listOpenerClip);
       if (!cards.isEmpty()) {
         value.append(" cards=");
         for (int index = 0; index < cards.size(); index++) {
@@ -133,7 +160,9 @@ public final class TicketVisualActionClassifier {
           value.append(card.registrationBounds == null ? "-" : card.registrationBounds.wire());
           value.append('@');
           value.append(card.activatedDetailBounds == null ? "-" : card.activatedDetailBounds.wire());
-          value.append('@').append(card.latest ? '1' : '0');
+          value.append('@').append(card.latest ? '1' : '0')
+            .append('@').append(card.validityCurrent ? '1' : '0').append('@').append(card.validityDay);
+          if (card.pastEnd) value.append("@example_channel");
         }
       }
       return value.toString();
@@ -163,13 +192,58 @@ public final class TicketVisualActionClassifier {
 
   private TicketVisualActionClassifier() {}
 
-  public static Result classify(int[] pixels) {
-    return classify(pixels, true, LocalDate.now(ZoneId.of("Europe/Riga")));
+  private static final class ProbeDiagnostics {
+    final boolean full;
+    int dateRanges = -1, controls = -1, cards = -1, associatedControls = -1;
+    long classifierUs, dateUs;
+    TicketVisualDateGlyphRecognizer.Work dateWork;
+    EmptyTicketsDetection listDateResampleTabs;
+    List<TicketVisualDateGlyphRecognizer.DateRange> listDatesToKeep = Collections.emptyList();
+    ProbeDiagnostics(boolean full) { this.full = full; }
+    String wire() {
+      return "probe_mode=" + (full ? "full" : "current") + " date_ranges_count=" + dateRanges +
+        " controls_count=" + controls + " candidate_cards_count=" + cards +
+        " associated_controls_count=" + associatedControls + " classifier_us=" + bounded(classifierUs) +
+        " date_reader_us=" + bounded(dateUs);
+    }
+    private static long bounded(long value) { return Math.min(60_000_000L, Math.max(0L, value)); }
   }
 
-  /** Detail-only proof path: deliberately skips ticket-list glyph/date recognition. */
+  public static Result classify(int[] pixels) {
+    return classifyFrame(pixels, true).result;
+  }
+
+  /** Current surface proof without dated-card recognition. */
   public static Result classifyCurrent(int[] pixels) {
-    return classify(pixels, false, LocalDate.now(ZoneId.of("Europe/Riga")));
+    return classifyFrame(pixels, false).result;
+  }
+
+  /** Ticket view and independent bottom-tab proof taken from the same sampled picture. */
+  public static final class FrameVerdict {
+    public Result result;
+    public final String selectedTab;
+    private final int[] listGeometry;
+    private final List<Bounds> listOpeners;
+
+    FrameVerdict(Result result, String selectedTab, int[] geometry, List<Bounds> openers) {
+      this.result = result;
+      this.selectedTab = selectedTab;
+      this.listGeometry = needsListDateResample(result) ? geometry : null;
+      this.listOpeners = listGeometry == null ? Collections.emptyList() : openers;
+    }
+  }
+
+  public static FrameVerdict classifyFrame(int[] pixels, boolean resolveTicketList) {
+    ProbeDiagnostics diagnostics = new ProbeDiagnostics(resolveTicketList);
+    long started = System.nanoTime();
+    int[] geometry = geometryPixels(pixels);
+    int navBackground = geometry == null ? 0 : navigationBackground(geometry);
+    Bounds home = geometry == null ? null : detectViviHome(geometry, navBackground);
+    List<Bounds> registrationBands = geometry == null ? Collections.emptyList() : yellowBands(geometry);
+    Result result = classifyWithGeometry(pixels, geometry, resolveTicketList, diagnostics, navBackground, home, registrationBands);
+    diagnostics.classifierUs = Math.max(0L, (System.nanoTime() - started) / 1_000L - diagnostics.dateUs);
+    result.diagnostics = diagnostics;
+    return new FrameVerdict(result, geometry == null ? "" : selectedBottomNavigationTab(geometry, navBackground, home), geometry, registrationBands);
   }
 
   /**
@@ -183,23 +257,21 @@ public final class TicketVisualActionClassifier {
   public static String selectedBottomNavigationTab(int[] pixels) {
     int[] geometryPixels = geometryPixels(pixels);
     if (geometryPixels == null) return "";
-    if (detectViviHome(geometryPixels) != null) return "home";
-    if (detectViviProfile(geometryPixels)) return "profile";
-    if (detectViviOtherBottomTab(geometryPixels, false)) return "menu";
-    if (detectViviOtherBottomTab(geometryPixels, true)) return "tickets";
+    int background = navigationBackground(geometryPixels);
+    return selectedBottomNavigationTab(geometryPixels, background, detectViviHome(geometryPixels, background));
+  }
+
+  private static String selectedBottomNavigationTab(int[] geometryPixels, int navBackground, Bounds home) {
+    if (home != null) return "home";
+    if (detectViviProfile(geometryPixels, navBackground)) return "profile";
+    if (detectViviOtherBottomTab(geometryPixels, false, navBackground)) return "menu";
+    if (detectViviOtherBottomTab(geometryPixels, true, navBackground)) return "tickets";
     return "";
   }
 
-  private static Result classify(int[] pixels, boolean resolveTicketList, LocalDate today) {
-    if (pixels == null) {
-      return unknown();
-    }
-    int[] geometryPixels;
-    if (pixels.length == PROBE_WIDTH * PROBE_HEIGHT) {
-      geometryPixels = downsample(pixels, PROBE_WIDTH, PROBE_HEIGHT, SAMPLE_WIDTH, SAMPLE_HEIGHT);
-    } else if (pixels.length == SAMPLE_WIDTH * SAMPLE_HEIGHT) {
-      geometryPixels = pixels;
-    } else {
+  private static Result classifyWithGeometry(int[] pixels, int[] geometryPixels,
+      boolean resolveTicketList, ProbeDiagnostics diagnostics, int navBackground, Bounds home, List<Bounds> registrationBands) {
+    if (pixels == null || geometryPixels == null) {
       return unknown();
     }
     int[] headerGeometryPixels = pixels.length == PROBE_WIDTH * PROBE_HEIGHT
@@ -208,22 +280,19 @@ public final class TicketVisualActionClassifier {
     int[] compact = downsample(geometryPixels, SAMPLE_WIDTH, SAMPLE_HEIGHT,
       TicketControlCodeVisualClassifier.SAMPLE_WIDTH,
       TicketControlCodeVisualClassifier.SAMPLE_HEIGHT);
-    String ordinary = TicketControlCodeVisualClassifier.classify(compact);
-    String activated = TicketControlCodeVisualClassifier.classifyForActivatedTicket(compact);
-    String generatedClose = TicketControlCodeVisualClassifier.generatedResultCloseBounds(compact);
+    boolean popup = TicketControlCodeVisualClassifier.frameHasControlCodeInputPopup(compact);
+    boolean coarseDetailBase = !popup && TicketControlCodeVisualClassifier.frameHasTicketDetailBase(compact);
+    boolean generated = coarseDetailBase && TicketControlCodeVisualClassifier.detailHasGeneratedControlCodeResultChip(compact);
     String slider = TicketControlCodeVisualClassifier.registrationSliderBounds(compact);
     Bounds back = detectDetailCloseBounds(headerGeometryPixels);
-    List<Bounds> registrationBands = yellowBands(geometryPixels);
+    diagnostics.controls = Math.min(64, registrationBands.size());
     boolean strongListChrome = hasStrongTicketListChrome(geometryPixels);
-    boolean hasTicketDetailBase = activated.equals(TicketControlCodeVisualClassifier.RAW_TICKET);
-    boolean hasStrongDetailChrome = hasTicketDetailBase || back != null;
-
-    Bounds home = detectViviHome(geometryPixels);
-    if (home != null || (!ordinary.equals(TicketControlCodeVisualClassifier.GENERATED) &&
-        !looksLikeLogin(geometryPixels))) {
-      Result notice = detectViviNotice(pixels, geometryPixels);
-      if (notice != null) return notice;
-    }
+    Result notice = home != null || !generated ? detectViviNotice(pixels, geometryPixels) : null;
+    // A proved detail with a slider and no list chrome reaches the detail branch even on
+    // a login-color match. Only a possible notice can still depend on that match here.
+    boolean login = home == null && (notice != null || !coarseDetailBase || slider.isEmpty() || strongListChrome)
+      && looksLikeLogin(geometryPixels);
+    if (notice != null && !login) return notice;
 
     // Four undimmed navigation glyphs prove the Home route before interpreting its changing
     // public body as a ticket, slider or coarse popup/result/login color match. An exact-X
@@ -247,51 +316,103 @@ public final class TicketVisualActionClassifier {
     if (strongListChrome && !resolveTicketList) {
       return new Result("ticket_list", "", null, null, back, new ArrayList<>());
     }
-    if (strongListChrome) {
+    // The compatibility detail match can mistake a clipped card header and its text for Aztec.
+    boolean verifyListDespiteCoarseDetail = coarseDetailBase && back == null && slider.isEmpty() &&
+      !login && !generated && !popup &&
+      detectViviOtherBottomTab(geometryPixels, true, navBackground);
+    EmptyTicketsDetection listTabs = (strongListChrome ||
+      (!coarseDetailBase || verifyListDespiteCoarseDetail) && !login && !generated)
+      ? detectTicketsTabs(geometryPixels, false, navBackground) : null;
+    boolean pinnedListOverridesCoarseDetail = verifyListDespiteCoarseDetail && listTabs != null;
+    boolean hasTicketDetailBase = coarseDetailBase && !pinnedListOverridesCoarseDetail;
+    // A scrolled card header can leave the top band. Require the pinned undimmed tabs,
+    // a readable dated card below them, and the same detail/overlay exclusions.
+    boolean tabChromeSafe = listTabs != null && !hasTicketDetailBase &&
+      (back == null || isTimeTicketsLabelCloseAlias(pixels, back, listTabs)) &&
+      !login && !generated;
+    // A fragment extending through a search edge is never a tap target. The pinned tabs
+    // and selected bottom route independently prove its list and selected tab.
+    boolean clippingRouteProved = resolveTicketList && tabChromeSafe && back == null && slider.isEmpty() &&
+      !popup && detectViviOtherBottomTab(geometryPixels, true, navBackground);
+    int clippedTopEnd = LIST_CONTROL_FIRST_ROW;
+    int clippedBottomStart = LIST_CONTROL_END_ROW;
+    if (clippingRouteProved) {
+      while (clippedTopEnd < LIST_CONTROL_FIRST_ROW + MAX_LIST_OPENER_HEIGHT &&
+          longestRegistrationRun(geometryPixels, clippedTopEnd) >= SAMPLE_WIDTH * 2 / 3) clippedTopEnd++;
+      while (clippedBottomStart > LIST_CONTROL_END_ROW - MAX_LIST_OPENER_HEIGHT &&
+          longestRegistrationRun(geometryPixels, clippedBottomStart - 1) >= SAMPLE_WIDTH * 2 / 3) {
+        clippedBottomStart--;
+      }
+    }
+    if (resolveTicketList && (strongListChrome || tabChromeSafe)) {
+      LocalDate today = LocalDate.now(ZoneId.of("Europe/Riga"));
+      diagnostics.dateWork = new TicketVisualDateGlyphRecognizer.Work();
+      long dateStarted = System.nanoTime();
       List<TicketVisualDateGlyphRecognizer.DateRange> dates = (pixels.length == PROBE_WIDTH * PROBE_HEIGHT
           ? scaleDateRanges(
-            TicketVisualDateGlyphRecognizer.recognize(pixels, PROBE_WIDTH, PROBE_HEIGHT),
+            TicketVisualDateGlyphRecognizer.recognize(pixels, PROBE_WIDTH, PROBE_HEIGHT, diagnostics.dateWork),
             PROBE_HEIGHT,
             SAMPLE_HEIGHT
           )
-          : TicketVisualDateGlyphRecognizer.recognize(pixels, SAMPLE_WIDTH, SAMPLE_HEIGHT));
+          : TicketVisualDateGlyphRecognizer.recognize(pixels, SAMPLE_WIDTH, SAMPLE_HEIGHT, diagnostics.dateWork));
+      diagnostics.dateUs = (System.nanoTime() - dateStarted) / 1_000L;
+      diagnostics.dateRanges = Math.min(64, dates.size());
       List<Card> cards = detectCards(geometryPixels, dates, registrationBands, today);
+      diagnostics.cards = Math.min(64, cards.size());
+      diagnostics.associatedControls = Math.min(64, cards.stream().mapToInt(card ->
+        (card.registrationBounds == null ? 0 : 1) + (card.activatedDetailBounds == null ? 0 : 1)).sum());
+      boolean clippedTop = clippedTopEnd >= LIST_CONTROL_FIRST_ROW + 2 &&
+        clippedTopEnd < LIST_CONTROL_FIRST_ROW + MAX_LIST_OPENER_HEIGHT;
+      boolean clippedBottom = clippedBottomStart > LIST_CONTROL_END_ROW - MAX_LIST_OPENER_HEIGHT &&
+        clippedBottomStart <= LIST_CONTROL_END_ROW - 2 &&
+        (diagnostics.dateWork.conflictedRows > 0 || clippedBottomCouldBeLatest(clippedBottomStart, cards, dates, today));
+      // This opener is fully visible, but its standard date area overlaps the pinned tabs.
+      // When a same-frame native date succeeds, that normal opener proof supersedes the clip.
+      List<Bounds> undatedNearTop = clippingRouteProved && !clippedTop ? registrationBands.stream()
+        .filter(opener -> opener.top < 64 && unmatchedWideOpener(opener, cards)).limit(2)
+        .collect(java.util.stream.Collectors.toList()) : Collections.emptyList();
+      Bounds nearTopOpenerNeedsDate = undatedNearTop.size() == 1 ? undatedNearTop.get(0) : null;
+      String listOpenerClip = undatedNearTop.size() > 1 ? "ambiguous" : clippedTop || nearTopOpenerNeedsDate != null
+        ? (clippedBottom ? "both" : "top") : (clippedBottom ? "bottom" : "");
       boolean hasListRegistrationGeometry = cards.stream()
         .anyMatch(card -> card.registrationBounds != null);
-      EmptyTicketsDetection listTabs = detectTicketsTabs(geometryPixels, false);
       // A registered card's separate next-journey button can match the coarse popup boxes.
       // The undimmed list/tab chrome, rather than those body colors, owns this route.
-      boolean tabChromeSafe = listTabs != null && !hasTicketDetailBase &&
-        (back == null || isTimeTicketsLabelCloseAlias(pixels, back, listTabs)) &&
-        !looksLikeLogin(geometryPixels) &&
-        !ordinary.equals(TicketControlCodeVisualClassifier.GENERATED);
-      Bounds discovery = tabChromeSafe && registrationBands.size() == 1
+      Bounds discovery = strongListChrome && tabChromeSafe && registrationBands.size() == 1
         ? registrationBands.get(0) : null;
       if (discovery != null && (discovery.left < 8 || discovery.right > SAMPLE_WIDTH - 8 ||
           discovery.right - discovery.left < SAMPLE_WIDTH * 2 / 3 || discovery.top < 64 ||
           discovery.bottom > SAMPLE_HEIGHT - 36 || discovery.bottom - discovery.top > 32)) discovery = null;
-      if (hasListRegistrationGeometry || tabChromeSafe && cards.stream().anyMatch(card -> card.activatedDetailBounds != null)) {
+      if (strongListChrome && hasListRegistrationGeometry || tabChromeSafe && !cards.isEmpty()) {
         Result result = new Result("ticket_list", "", null, null, back,
           tabChromeSafe && listTabs.timeTicketsSelected ? listTabs.singleUseTabTarget : null,
           tabChromeSafe && !listTabs.timeTicketsSelected ? listTabs.timeTabTarget : null,
           cards);
         result.discoveryBounds = discovery;
+        result.listOpenerClip = listOpenerClip;
+        result.nearTopOpenerNeedsDate = nearTopOpenerNeedsDate;
+        if (tabChromeSafe && pixels.length == PROBE_WIDTH * PROBE_HEIGHT && registrationBands.stream()
+            .anyMatch(opener -> unmatchedWideOpener(opener, cards))) diagnostics.listDatesToKeep = dates;
         return result;
       }
       // An old activated card can leave the Time-tickets list with no registration control.
       // Prove its tab chrome before allowing redetection to leave the list; no card gains a tap.
-      if (tabChromeSafe) {
+      if (tabChromeSafe && (strongListChrome || !listOpenerClip.isEmpty())) {
         Result result = new Result("ticket_list", "", null, null, null,
           listTabs.timeTicketsSelected ? listTabs.singleUseTabTarget : null,
           listTabs.timeTicketsSelected ? null : listTabs.timeTabTarget,
           new ArrayList<>());
         result.discoveryBounds = discovery;
+        result.listOpenerClip = listOpenerClip;
+        result.nearTopOpenerNeedsDate = nearTopOpenerNeedsDate;
         return result;
       }
-      return unknown();
+      if (tabChromeSafe && cards.isEmpty()) diagnostics.listDateResampleTabs = listTabs;
+      if (strongListChrome) return unknown();
     }
 
-    EmptyTicketsDetection emptyTickets = detectTicketsTabs(geometryPixels, true);
+    EmptyTicketsDetection emptyTickets = slider.isEmpty() && !hasTicketDetailBase && !login && !generated &&
+      !popup ? detectTicketsTabs(geometryPixels, true, navBackground) : null;
     Bounds timeTicketsTab = emptyTickets == null
       ? null
       : emptyTickets.timeTabTarget;
@@ -301,13 +422,8 @@ public final class TicketVisualActionClassifier {
     // location or elsewhere remains a blocker, as do popup, result, login, slider, and every shell
     // conflict.
     boolean closeIsAbsentOrTimeLabelAlias = back == null ||
-      isTimeTicketsLabelCloseAlias(pixels, back, emptyTickets);
-    if (emptyTickets != null && slider.isEmpty() && !hasTicketDetailBase &&
-      closeIsAbsentOrTimeLabelAlias &&
-      !looksLikeLogin(geometryPixels) &&
-      !ordinary.equals(TicketControlCodeVisualClassifier.CONTROL_POPUP) &&
-      !ordinary.equals(TicketControlCodeVisualClassifier.GENERATED)
-    ) {
+      (emptyTickets != null && isTimeTicketsLabelCloseAlias(pixels, back, emptyTickets));
+    if (emptyTickets != null && closeIsAbsentOrTimeLabelAlias) {
       return new Result(
         emptyTickets.timeTicketsSelected ? "tickets_time_empty" : "tickets_single_use_empty",
         "",
@@ -320,11 +436,17 @@ public final class TicketVisualActionClassifier {
       );
     }
 
+    // Route proof can keep viewing live without granting an input target.
+    if (pinnedListOverridesCoarseDetail ||
+        !resolveTicketList && tabChromeSafe && detectViviOtherBottomTab(geometryPixels, true, navBackground)) {
+      return new Result("ticket_list", "", null, null, null, new ArrayList<>());
+    }
+
     // A wide orange band and nearby dark patch are not detail authority on their own. The same
     // fresh frame must also contain the ticket-detail graphic or its unique top-right close;
     // otherwise an incomplete/redesigned list remains unknown and cannot publish authorization.
     // The close alternative preserves proof while ViVi rotates the dynamic code graphic.
-    if (!slider.isEmpty() && hasStrongDetailChrome) {
+    if (!slider.isEmpty() && (hasTicketDetailBase || back != null)) {
       return new Result(
         "unactivated_detail",
         detailVisualAnchor(geometryPixels),
@@ -340,23 +462,23 @@ public final class TicketVisualActionClassifier {
     // The compatibility activated-detail classifier deliberately tolerates the old dark status
     // strip. A proved close glyph inside that strip is instead an already-open generated result
     // and must block a new popup transaction.
-    if (ordinary.equals(TicketControlCodeVisualClassifier.GENERATED) && !generatedClose.isEmpty()) {
+    if (generated && !TicketControlCodeVisualClassifier.generatedResultCloseBounds(compact).isEmpty()) {
       return new Result("blocked", "", null, null, null, new ArrayList<>());
     }
-    if (activated.equals(TicketControlCodeVisualClassifier.RAW_TICKET)) {
+    if (hasTicketDetailBase) {
       return new Result("activated_detail", detailVisualAnchor(geometryPixels), null, detectControlCodeButton(headerGeometryPixels), back, new ArrayList<>());
     }
-    if (looksLikeLogin(geometryPixels)) {
+    if (login) {
       return new Result("login_required", "", null, null, null, new ArrayList<>());
     }
-    if (ordinary.equals(TicketControlCodeVisualClassifier.CONTROL_POPUP) ||
-      ordinary.equals(TicketControlCodeVisualClassifier.GENERATED)) {
+    if (popup ||
+        generated) {
       return new Result("blocked", "", null, null, null, new ArrayList<>());
     }
-    if (detectViviProfile(geometryPixels)) {
+    if (detectViviProfile(geometryPixels, navBackground)) {
       return new Result("vivi_profile", "", null, null, null, new ArrayList<>());
     }
-    if (detectViviOtherBottomTab(geometryPixels, false)) {
+    if (detectViviOtherBottomTab(geometryPixels, false, navBackground)) {
       return new Result("vivi_other_tab", "", null, null, null, new ArrayList<>());
     }
     return unknown();
@@ -394,6 +516,20 @@ public final class TicketVisualActionClassifier {
   private static Result detectViviNotice(int[] original, int[] pixels) {
     // The small close X needs the full probe; a coarse picture grants no dismissal.
     if (original.length != PROBE_WIDTH * PROBE_HEIGHT) return null;
+    // A proved panel has two at-least-90%-amber inner edges at least this far apart.
+    // Both span the central 18 columns; even the widest permitted edge has at most 16 holes.
+    int firstAmberRow = -1;
+    boolean spansPanel = false;
+    for (int y = 15; y < SAMPLE_HEIGHT - 21 && !spansPanel; y++) {
+      int center = y * SAMPLE_WIDTH + SAMPLE_WIDTH / 2;
+      for (int i = center - 9; i < center + 9; i++) {
+        if (!isRegistrationColor(pixels[i])) continue;
+        if (firstAmberRow < 0) firstAmberRow = y;
+        spansPanel = y - firstAmberRow >= SAMPLE_HEIGHT / 5 - 3;
+        break;
+      }
+    }
+    if (!spansPanel) return null;
     boolean[] amber = new boolean[pixels.length];
     for (int index = 0; index < pixels.length; index++) amber[index] = isRegistrationColor(pixels[index]);
     PixelComponent panel = null;
@@ -521,16 +657,182 @@ public final class TicketVisualActionClassifier {
     return new Bounds(0, height * 35 / 72, width * 3 / 4, height * 42 / 72);
   }
 
+  /** Filtered thin digits may be unreadable; an explicit conflicting reading is never retried. */
+  static boolean needsListDateResample(Result result) {
+    return (result.listOpenerClip.isEmpty() || result.diagnostics.controls > 0) && (result.state.equals("ticket_list") ||
+      result.state.equals("unknown") && result.diagnostics.listDateResampleTabs != null) && result.diagnostics.full &&
+      (result.diagnostics.dateRanges == 0 || !result.diagnostics.listDatesToKeep.isEmpty()) &&
+      result.diagnostics.dateWork != null &&
+      result.diagnostics.dateWork.conflictedRows == 0;
+  }
+
+  /** The native strip above one unpaired, fully visible button on the proved list. */
+  static Bounds listDateStripBounds(FrameVerdict frame, int width, int height) {
+    Bounds opener = listDateStripOpener(frame.result, frame.listOpeners);
+    if (opener == null) return null;
+    int top = Math.max(40, opener.top - 60);
+    int bottom = opener.top - 5;
+    if (bottom <= top) return null;
+    return new Bounds(8 * width / SAMPLE_WIDTH, top * height / SAMPLE_HEIGHT,
+      (SAMPLE_WIDTH - 8) * width / SAMPLE_WIDTH, bottom * height / SAMPLE_HEIGHT);
+  }
+
+  private static Bounds listDateStripOpener(Result result, List<Bounds> openers) {
+    if (!needsListDateResample(result) || result.ticketsTabBounds == null &&
+        result.timeTicketsTabBounds == null && result.diagnostics.listDateResampleTabs == null) return null;
+    Bounds candidate = null;
+    for (Bounds opener : openers) {
+      if (!unmatchedWideOpener(opener, result.cards)) continue;
+      if (candidate != null) return null;
+      candidate = opener;
+    }
+    return candidate;
+  }
+
+  static Result applyListDateStrip(FrameVerdict frame, int[] datePixels, Bounds strip,
+    int nativeHeight, java.time.Instant capturedAt) {
+    Result result = frame.result;
+    int[] geometry = frame.listGeometry;
+    if (geometry == null) return result;
+    List<Bounds> openers = frame.listOpeners;
+    Bounds opener = listDateStripOpener(result, openers);
+    if (opener == null) return result;
+    long started = System.nanoTime();
+    List<TicketVisualDateGlyphRecognizer.DateRange> ranges = TicketVisualDateGlyphRecognizer.recognize(
+      datePixels, strip.right - strip.left, strip.bottom - strip.top, result.diagnostics.dateWork);
+    long dateNanos = System.nanoTime() - started;
+    result.diagnostics.dateUs += dateNanos / 1_000L;
+    if (ranges.size() != 1 || result.diagnostics.dateWork.conflictedRows != 0) return result;
+    TicketVisualDateGlyphRecognizer.DateRange row = ranges.get(0);
+    TicketVisualDateGlyphRecognizer.DateRange recovered = new TicketVisualDateGlyphRecognizer.DateRange(
+      row.from, row.until, (strip.top + row.centerY) * SAMPLE_HEIGHT / nativeHeight);
+    List<TicketVisualDateGlyphRecognizer.DateRange> known = result.diagnostics.listDatesToKeep;
+    if (known.stream().anyMatch(date -> date.anchor.equals(recovered.anchor) ||
+      Math.abs(date.centerY - recovered.centerY) <= 2)) return result;
+    List<TicketVisualDateGlyphRecognizer.DateRange> combined = new ArrayList<>(known);
+    combined.add(recovered);
+    combined.sort(Comparator.comparingInt(date -> date.centerY));
+    LocalDate today = capturedAt.atZone(ZoneId.of("Europe/Riga")).toLocalDate();
+    List<Card> cards = detectCards(geometry, combined, openers, today);
+    if (cards.get(combined.indexOf(recovered)).registrationBounds != opener ||
+        cards.stream().filter(card -> card.registrationBounds == opener).count() != 1) return result;
+    result.diagnostics.listDatesToKeep = Collections.emptyList();
+    frame.result = applyListDates(result, cards, started, dateNanos);
+    return frame.result;
+  }
+
+  /** Date pixels are an unfiltered resample of this same immutable native capture. */
+  static Result applyListDateResample(FrameVerdict frame, int[] datePixels, java.time.Instant capturedAt) {
+    Result result = frame.result;
+    if (!needsListDateResample(result) || datePixels.length != PROBE_WIDTH * PROBE_HEIGHT) return result;
+    int[] geometry = frame.listGeometry;
+    if (geometry == null) return result;
+    long started = System.nanoTime();
+    List<TicketVisualDateGlyphRecognizer.DateRange> resampledDates = scaleDateRanges(
+      TicketVisualDateGlyphRecognizer.recognize(datePixels, PROBE_WIDTH, PROBE_HEIGHT, result.diagnostics.dateWork),
+      PROBE_HEIGHT, SAMPLE_HEIGHT);
+    long dateNanos = System.nanoTime() - started;
+    result.diagnostics.dateUs += dateNanos / 1_000L;
+    List<Bounds> openers = frame.listOpeners;
+    LocalDate today = capturedAt.atZone(ZoneId.of("Europe/Riga")).toLocalDate();
+    List<TicketVisualDateGlyphRecognizer.DateRange> known = result.diagnostics.listDatesToKeep;
+    result.diagnostics.listDatesToKeep = Collections.emptyList();
+    List<TicketVisualDateGlyphRecognizer.DateRange> dates = resampledDates;
+    if (!known.isEmpty()) {
+      if (result.diagnostics.dateWork.conflictedRows != 0 || known.stream().anyMatch(old ->
+          resampledDates.stream().filter(date -> sameListDateRow(old, date)).count() != 1)) return result;
+      List<Card> resampledCards = detectCards(geometry, resampledDates, openers, today);
+      List<TicketVisualDateGlyphRecognizer.DateRange> combined = new ArrayList<>(known);
+      for (int index = 0; index < resampledDates.size(); index++) {
+        Bounds opener = resampledCards.get(index).registrationBounds;
+        if (opener != null && unmatchedWideOpener(opener, result.cards) &&
+            resampledCards.stream().filter(card -> card.registrationBounds == opener).count() == 1) {
+          combined.add(resampledDates.get(index));
+        }
+      }
+      if (combined.size() == known.size()) return result;
+      combined.sort(Comparator.comparingInt(date -> date.centerY));
+      dates = combined;
+    }
+    frame.result = applyListDates(result, detectCards(geometry, dates, openers, today), started, dateNanos);
+    return frame.result;
+  }
+
+  private static Result applyListDates(Result result, List<Card> cards, long started, long dateNanos) {
+    result.diagnostics.dateRanges = Math.min(64, cards.size());
+    if (result.diagnostics.listDateResampleTabs != null && !cards.isEmpty()) {
+      EmptyTicketsDetection tabs = result.diagnostics.listDateResampleTabs;
+      Result list = new Result("ticket_list", "", null, null, null,
+        tabs.timeTicketsSelected ? tabs.singleUseTabTarget : null,
+        tabs.timeTicketsSelected ? null : tabs.timeTabTarget,
+        new ArrayList<>());
+      list.diagnostics = result.diagnostics;
+      result = list;
+    }
+    Bounds pendingOpener = result.nearTopOpenerNeedsDate;
+    if (pendingOpener != null && cards.stream().filter(card -> card.registrationBounds != null &&
+        card.registrationBounds.left == pendingOpener.left && card.registrationBounds.right == pendingOpener.right &&
+        card.registrationBounds.top == pendingOpener.top && card.registrationBounds.bottom == pendingOpener.bottom).count() == 1) {
+      result.listOpenerClip = result.listOpenerClip.equals("both") ? "bottom" : "";
+      result.nearTopOpenerNeedsDate = null;
+    }
+    result.cards.clear();
+    result.cards.addAll(cards);
+    result.diagnostics.cards = Math.min(64, cards.size());
+    result.diagnostics.associatedControls = Math.min(64, cards.stream().mapToInt(card ->
+      (card.registrationBounds == null ? 0 : 1) + (card.activatedDetailBounds == null ? 0 : 1)).sum());
+    result.diagnostics.classifierUs += Math.max(0L, (System.nanoTime() - started - dateNanos) / 1_000L);
+    return result;
+  }
+
+  private static boolean sameListDateRow(TicketVisualDateGlyphRecognizer.DateRange first,
+    TicketVisualDateGlyphRecognizer.DateRange second) {
+    return first.anchor.equals(second.anchor) && Math.abs(first.centerY - second.centerY) <= 2;
+  }
+
+  private static boolean unmatchedWideOpener(Bounds opener, List<Card> cards) {
+    return opener.left >= 8 && opener.right <= SAMPLE_WIDTH - 8 &&
+      opener.right - opener.left >= SAMPLE_WIDTH * 2 / 3 && opener.bottom - opener.top <= MAX_LIST_OPENER_HEIGHT &&
+      cards.stream().noneMatch(card -> openerInsideCard(opener, card.bounds, card.dateCenterY));
+  }
+
+  private static boolean openerInsideCard(Bounds opener, Bounds card, int dateCenterY) {
+    return opener.top > dateCenterY && opener.top >= card.top && opener.bottom <= card.bottom + 12;
+  }
+
+  private static boolean clippedBottomCouldBeLatest(int top, List<Card> cards,
+      List<TicketVisualDateGlyphRecognizer.DateRange> dates, LocalDate today) {
+    Bounds fragment = new Bounds(8, top, SAMPLE_WIDTH - 8, LIST_CONTROL_END_ROW);
+    TicketVisualDateGlyphRecognizer.DateRange clipped = null;
+    LocalDate visibleLatest = null;
+    for (int i = 0; i < cards.size(); i++) {
+      Card card = cards.get(i);
+      TicketVisualDateGlyphRecognizer.DateRange date = dates.get(i);
+      if (card.latest) visibleLatest = date.from;
+      if (card.registrationBounds == null && openerInsideCard(fragment, card.bounds, card.dateCenterY)) {
+        if (clipped != null) return true;
+        clipped = date;
+      }
+    }
+    return clipped == null || !today.isBefore(clipped.from) && !today.isAfter(clipped.until) &&
+      (visibleLatest == null || !clipped.from.isBefore(visibleLatest));
+  }
+
   /** One complete validity pair, sampled directly from the same picture at twice probe scale. */
   static void applyDetailValidity(Result result, int[] validityBand, java.time.Instant capturedAt) {
     LocalDate today = capturedAt.atZone(ZoneId.of("Europe/Riga")).toLocalDate();
     result.detailValidityDay = today.toEpochDay();
+    if (result.diagnostics.dateWork == null) result.diagnostics.dateWork = new TicketVisualDateGlyphRecognizer.Work();
+    long started = System.nanoTime();
     List<TicketVisualDateGlyphRecognizer.DateRange> ranges =
-      TicketVisualDateGlyphRecognizer.recognize(validityBand, DETAIL_VALIDITY_WIDTH, DETAIL_VALIDITY_HEIGHT);
+      TicketVisualDateGlyphRecognizer.recognize(validityBand, DETAIL_VALIDITY_WIDTH, DETAIL_VALIDITY_HEIGHT, result.diagnostics.dateWork);
+    result.diagnostics.dateUs += (System.nanoTime() - started) / 1_000L;
+    result.diagnostics.dateRanges = Math.min(64, ranges.size());
     if (ranges.size() != 1) return;
     TicketVisualDateGlyphRecognizer.DateRange range = ranges.get(0);
     result.detailCardAnchor = range.anchor;
-    result.detailValidityCurrent = !today.isBefore(range.from) && !today.isAfter(range.until);
+    result.detailPastEnd = today.isAfter(range.until);
+    result.detailValidityCurrent = !today.isBefore(range.from) && !result.detailPastEnd;
   }
 
   /**
@@ -559,7 +861,7 @@ public final class TicketVisualActionClassifier {
     int start = -1;
     int left = SAMPLE_WIDTH;
     int right = -1;
-    for (int y = 8; y < 60; y++) {
+    for (int y = 8; y < HEADER_CONTROL_END_ROW; y++) {
       int rowLeft = SAMPLE_WIDTH;
       int rowRight = -1;
       int colored = 0;
@@ -597,16 +899,8 @@ public final class TicketVisualActionClassifier {
     // The current wordmark is entirely above the colored route strip. Keeping the search in
     // this narrow header band prevents route text/icons below it from merging into the mark.
     final int searchBottom = 22;
-    int[] luminances = new int[(searchRight - searchLeft) * (searchBottom - searchTop)];
-    int luminanceIndex = 0;
-    for (int y = searchTop; y < searchBottom; y++) {
-      for (int x = searchLeft; x < searchRight; x++) {
-        luminances[luminanceIndex++] = luminance(pixels[y * SAMPLE_WIDTH + x]);
-      }
-    }
-    Arrays.sort(luminances);
-    int background = luminances[luminances.length / 2];
-    boolean[] foreground = new boolean[SAMPLE_WIDTH * SAMPLE_HEIGHT];
+    int background = medianLuminance(pixels, SAMPLE_WIDTH, searchLeft, searchTop, searchRight, searchBottom);
+    boolean[] foreground = new boolean[SAMPLE_WIDTH * searchBottom];
     for (int y = searchTop; y < searchBottom; y++) {
       for (int x = searchLeft; x < searchRight; x++) {
         int pixel = pixels[y * SAMPLE_WIDTH + x];
@@ -699,11 +993,11 @@ public final class TicketVisualActionClassifier {
       int top = Math.max(38, date.centerY - 34);
       int bottom = Math.min(SAMPLE_HEIGHT - 24, date.centerY + 58);
       Bounds cardBounds = new Bounds(8, top, SAMPLE_WIDTH - 8, bottom);
-      Bounds registration = registrationBands.stream()
-        .filter(value -> value.top >= top && value.bottom <= bottom + 12)
-        .min(Comparator.comparingInt(value -> Math.abs(value.top - (date.centerY + 20))))
-        .orElse(null);
-      Bounds activatedDetail = detectActivatedDetailStatusBounds(
+      List<Bounds> openers = registrationBands.stream()
+        .filter(value -> openerInsideCard(value, cardBounds, date.centerY))
+        .limit(2).collect(java.util.stream.Collectors.toList());
+      Bounds registration = openers.size() == 1 ? openers.get(0) : null;
+      Bounds activatedDetail = openers.size() > 1 ? null : detectActivatedDetailStatusBounds(
         pixels,
         date.centerY,
         cardBounds,
@@ -714,7 +1008,11 @@ public final class TicketVisualActionClassifier {
         registration,
         activatedDetail,
         date.anchor,
-        false
+        false,
+        !today.isBefore(date.from) && !today.isAfter(date.until),
+        today.toEpochDay(),
+        today.isAfter(date.until),
+        date.centerY
       ));
     }
     LocalDate latestEligibleDate = null;
@@ -740,7 +1038,11 @@ public final class TicketVisualActionClassifier {
         selected.registrationBounds,
         selected.activatedDetailBounds,
         selected.anchor,
-        true
+        true,
+        selected.validityCurrent,
+        selected.validityDay,
+        selected.pastEnd,
+        selected.dateCenterY
       ));
     }
     return cards;
@@ -866,7 +1168,8 @@ public final class TicketVisualActionClassifier {
     int start = -1;
     int left = SAMPLE_WIDTH;
     int right = -1;
-    for (int y = 40; y < SAMPLE_HEIGHT - 28; y++) {
+    // The pinned tabs and navigation can cut a button off at either edge.
+    for (int y = LIST_CONTROL_FIRST_ROW; y < LIST_CONTROL_END_ROW; y++) {
       int rowLeft = SAMPLE_WIDTH;
       int rowRight = -1;
       int yellow = 0;
@@ -882,7 +1185,7 @@ public final class TicketVisualActionClassifier {
         left = Math.min(left, rowLeft);
         right = Math.max(right, rowRight);
       } else if (start >= 0) {
-        if (y - start >= 4) values.add(new Bounds(left, start, right + 1, y));
+        if (start > LIST_CONTROL_FIRST_ROW && y - start >= 4) values.add(new Bounds(left, start, right + 1, y));
         start = -1;
         left = SAMPLE_WIDTH;
         right = -1;
@@ -905,68 +1208,29 @@ public final class TicketVisualActionClassifier {
    * {@code tickets_time_empty} state. The caller still gates each direction by typed state and
    * command target.</p>
    */
-  private static EmptyTicketsDetection detectTicketsTabs(int[] pixels, boolean requireEmpty) {
+  private static EmptyTicketsDetection detectTicketsTabs(int[] pixels, boolean requireEmpty, int navBackground) {
     if (pixels == null || pixels.length != SAMPLE_WIDTH * SAMPLE_HEIGHT) return null;
 
-    int[] backgroundLuminances = new int[SAMPLE_WIDTH * 24];
-    int backgroundIndex = 0;
-    for (int y = 218; y < 242; y++) {
-      for (int x = 0; x < SAMPLE_WIDTH; x++) {
-        backgroundLuminances[backgroundIndex++] = luminance(pixels[y * SAMPLE_WIDTH + x]);
-      }
-    }
-    Arrays.sort(backgroundLuminances);
-    int background = requireEmpty
-      ? backgroundLuminances[backgroundLuminances.length / 2]
-      : navigationBackground(pixels);
+
 
     int selectedSingleUseRows = 0;
     int selectedTimeRows = 0;
     for (int y = 33; y <= 40; y++) {
-      int longestLeftRun = 0;
-      int longestLeftRunStart = -1;
-      int currentLeftRun = 0;
-      int currentLeftRunStart = -1;
-      for (int x = 5; x < 100; x++) {
-        if (isRegistrationColor(pixels[y * SAMPLE_WIDTH + x])) {
-          if (currentLeftRun == 0) currentLeftRunStart = x;
-          currentLeftRun += 1;
-          if (currentLeftRun > longestLeftRun) {
-            longestLeftRun = currentLeftRun;
-            longestLeftRunStart = currentLeftRunStart;
+      // Measure each continuous run across the row. Cutting a wide clipped opener at each
+      // tab boundary fabricates underlines that can invert the selected tab as the list scrolls.
+      int start = -1;
+      for (int x = 5; x <= SAMPLE_WIDTH - 5; x++) {
+        if (x < SAMPLE_WIDTH - 5 && isRegistrationColor(pixels[y * SAMPLE_WIDTH + x])) {
+          if (start < 0) start = x;
+        } else if (start >= 0) {
+          int width = x - start;
+          if (width >= 60 && width <= 95) {
+            if (start >= 8 && start <= 18 && x >= 90 && x <= 102) selectedSingleUseRows++;
+            if (start >= 90 && start <= 110 && x >= 175 && x <= 187) selectedTimeRows++;
           }
-        } else {
-          currentLeftRun = 0;
-          currentLeftRunStart = -1;
+          start = -1;
         }
       }
-      int longestLeftRunEnd = longestLeftRunStart + longestLeftRun;
-      if (longestLeftRun >= 60 && longestLeftRun <= 95 &&
-        longestLeftRunStart >= 8 && longestLeftRunStart <= 18 &&
-        longestLeftRunEnd >= 90 && longestLeftRunEnd <= 102
-      ) selectedSingleUseRows += 1;
-      int longestRightRun = 0;
-      int longestRightRunStart = -1;
-      int currentRightRun = 0;
-      int currentRightRunStart = -1;
-      for (int x = 90; x < SAMPLE_WIDTH - 5; x++) {
-        if (isRegistrationColor(pixels[y * SAMPLE_WIDTH + x])) {
-          if (currentRightRun == 0) currentRightRunStart = x;
-          currentRightRun += 1;
-          if (currentRightRun > longestRightRun) {
-            longestRightRun = currentRightRun;
-            longestRightRunStart = currentRightRunStart;
-          }
-        } else {
-          currentRightRun = 0;
-          currentRightRunStart = -1;
-        }
-      }
-      int longestRightRunEnd = longestRightRunStart + longestRightRun;
-      if (longestRightRun >= 60 && longestRightRun <= 95 &&
-        longestRightRunStart >= 90 && longestRightRunStart <= 110 &&
-        longestRightRunEnd >= 175 && longestRightRunEnd <= 187
-      ) selectedTimeRows += 1;
     }
     boolean singleUseSelected = selectedSingleUseRows >= 1 && selectedSingleUseRows <= 4;
     boolean timeTicketsSelected = selectedTimeRows >= 1 && selectedTimeRows <= 4;
@@ -974,6 +1238,8 @@ public final class TicketVisualActionClassifier {
       return null;
     }
 
+    int background = requireEmpty ? medianLuminance(pixels, SAMPLE_WIDTH, 0, 218, SAMPLE_WIDTH, 242)
+      : navBackground;
     int leftLabelPixels = 0;
     int leftLabelLeft = 100;
     int leftLabelTop = 34;
@@ -1190,12 +1456,11 @@ public final class TicketVisualActionClassifier {
    * The returned diagnostic is one bounded gate code with no pixels, text, coordinates, or ticket
    * data.</p>
    */
-  private static Bounds detectViviHome(int[] pixels) {
+  private static Bounds detectViviHome(int[] pixels, int navigationBackground) {
     if (pixels == null || pixels.length != SAMPLE_WIDTH * SAMPLE_HEIGHT) {
       return null;
     }
 
-    int navigationBackground = navigationBackground(pixels);
 
     NavigationGlyphStats selectedHome = navigationGlyphStats(pixels, navigationBackground, 258, 8, 38, true);
     if (!validHomeNavigationGlyph(selectedHome)) return null;
@@ -1328,12 +1593,11 @@ public final class TicketVisualActionClassifier {
    * This is the logout workflow's authority to inspect account controls, not generic Ticket tap
    * authority.</p>
    */
-  private static boolean detectViviProfile(int[] pixels) {
+  private static boolean detectViviProfile(int[] pixels, int navigationBackground) {
     if (pixels == null || pixels.length != SAMPLE_WIDTH * SAMPLE_HEIGHT) {
       return false;
     }
     int navigationTop = 262;
-    int navigationBackground = navigationBackground(pixels);
 
     NavigationGlyphStats selectedProfile = navigationGlyphStats(
       pixels,
@@ -1392,30 +1656,30 @@ public final class TicketVisualActionClassifier {
    */
   private static boolean detectViviOtherBottomTab(
     int[] pixels,
-    boolean ticketsSelected
+    boolean ticketsSelected,
+    int navigationBackground
   ) {
     if (pixels == null || pixels.length != SAMPLE_WIDTH * SAMPLE_HEIGHT) {
       return false;
     }
     int navigationTop = 262;
-    int navigationBackground = navigationBackground(pixels);
 
     NavigationGlyphStats home = navigationGlyphStats(
       pixels, navigationBackground, navigationTop, 8, 40, false
     );
+    if (!validHomeNavigationGlyph(home)) return false;
     NavigationGlyphStats tickets = navigationGlyphStats(
       pixels, navigationBackground, navigationTop, 46, 84, ticketsSelected
     );
+    if (!validTicketNavigationGlyph(tickets)) return false;
     NavigationGlyphStats profile = navigationGlyphStats(
       pixels, navigationBackground, navigationTop, 106, 140, false
     );
+    if (!validProfileNavigationGlyph(profile)) return false;
     NavigationGlyphStats menu = navigationGlyphStats(
       pixels, navigationBackground, navigationTop, 152, 186, !ticketsSelected
     );
-    if (!validHomeNavigationGlyph(home) || !validTicketNavigationGlyph(tickets) ||
-      !validProfileNavigationGlyph(profile) ||
-      !validMenuNavigationGlyph(pixels, menu, navigationBackground, navigationTop, !ticketsSelected)
-    ) return false;
+    if (!validMenuNavigationGlyph(pixels, menu, navigationBackground, navigationTop, !ticketsSelected)) return false;
 
     int selectedPeers = selectedNavigationPixels(pixels, navigationTop, 8, 40) +
       selectedNavigationPixels(pixels, navigationTop, 106, 140) +
@@ -1518,15 +1782,7 @@ public final class TicketVisualActionClassifier {
   }
 
   private static int navigationBackground(int[] pixels) {
-    int[] luminances = new int[SAMPLE_WIDTH * 22];
-    int index = 0;
-    for (int y = 262; y < 284; y++) {
-      for (int x = 0; x < SAMPLE_WIDTH; x++) {
-        luminances[index++] = luminance(pixels[y * SAMPLE_WIDTH + x]);
-      }
-    }
-    Arrays.sort(luminances);
-    return luminances[luminances.length / 2];
+    return medianLuminance(pixels, SAMPLE_WIDTH, 0, 262, SAMPLE_WIDTH, 284);
   }
 
   private static boolean isNeutralNavigationInk(int pixel, int navigationBackground) {
@@ -1603,15 +1859,7 @@ public final class TicketVisualActionClassifier {
     final int searchTop = 2;
     final int searchRight = SAMPLE_WIDTH - 2;
     final int searchBottom = 34;
-    int[] headerLuminance = new int[(searchRight - searchLeft) * (searchBottom - searchTop)];
-    int headerIndex = 0;
-    for (int y = searchTop; y < searchBottom; y++) {
-      for (int x = searchLeft; x < searchRight; x++) {
-        headerLuminance[headerIndex++] = luminance(pixels[y * SAMPLE_WIDTH + x]);
-      }
-    }
-    Arrays.sort(headerLuminance);
-    int backgroundLuminance = headerLuminance[headerLuminance.length / 2];
+    int backgroundLuminance = medianLuminance(pixels, SAMPLE_WIDTH, searchLeft, searchTop, searchRight, searchBottom);
 
     List<Bounds> closeGlyphs = new ArrayList<>();
     findDetailCloseComponents(
@@ -1675,26 +1923,24 @@ public final class TicketVisualActionClassifier {
     int searchRight,
     int searchBottom
   ) {
+    CloseTemplateSamples samples = new CloseTemplateSamples(pixels, searchLeft, searchTop, searchRight, searchBottom);
     int bestScore = 0;
     int bestX = -1;
     int bestY = -1;
     int competingScore = 0;
+    int[] scores = new int[10];
     for (int centerY = searchTop + 5; centerY < searchBottom - 5; centerY++) {
       for (int centerX = searchLeft + 5; centerX < searchRight - 5; centerX++) {
-        for (int polarity : new int[] {1, -1}) {
+        int center = centerY * SAMPLE_WIDTH + centerX;
+        for (int polarity = 1; polarity >= -1; polarity -= 2) {
+          if (samples.contrast(center, backgroundLuminance, polarity) < 10) continue;
           // The current ViVi header renders a compact 12-14 source-pixel X. After the
           // bounded two-stage action probe that is only a 5-7 pixel glyph, so include
           // the two smaller radii while retaining four-arm, centre, clear-axis and
           // unique-candidate proof.
-          for (int radius = 2; radius <= 9; radius++) {
-            int score = detailCloseTemplateScore(
-              pixels,
-              backgroundLuminance,
-              centerX,
-              centerY,
-              radius,
-              polarity
-            );
+          detailCloseTemplateScores(samples, backgroundLuminance, centerX, centerY, polarity, scores);
+          for (int radius = 2; radius < scores.length; radius++) {
+            int score = scores[radius];
             if (score <= 0) continue;
             if (score > bestScore) {
               if (bestX >= 0 && (Math.abs(centerX - bestX) > 5 || Math.abs(centerY - bestY) > 5)) {
@@ -1715,91 +1961,77 @@ public final class TicketVisualActionClassifier {
     return new Bounds(bestX - 1, bestY - 1, bestX + 2, bestY + 2);
   }
 
-  private static int detailCloseTemplateScore(
-    int[] pixels,
-    int backgroundLuminance,
-    int centerX,
-    int centerY,
-    int radius,
-    int polarity
-  ) {
-    // The template search intentionally considers centres close to the header edge, while the
-    // larger candidate radii can extend outside the 192x288 sample. Reject that candidate before
-    // any direct axis sample; clamping it would duplicate edge pixels and could manufacture an X.
-    if (pixels == null || pixels.length != SAMPLE_WIDTH * SAMPLE_HEIGHT || radius < 1 ||
-      centerX - radius < 0 || centerX + radius >= SAMPLE_WIDTH ||
-      centerY - radius < 0 || centerY + radius >= SAMPLE_HEIGHT) {
-      return 0;
-    }
-    int[] arms = new int[4];
-    int contrastScore = 0;
-    for (int step = 1; step <= radius; step++) {
-      int[][] points = {
-        {centerX - step, centerY - step},
-        {centerX + step, centerY - step},
-        {centerX - step, centerY + step},
-        {centerX + step, centerY + step},
-      };
-      for (int arm = 0; arm < points.length; arm++) {
-        int contrast = localDirectionalContrast(
-          pixels,
-          points[arm][0],
-          points[arm][1],
-          backgroundLuminance,
-          polarity
-        );
-        if (contrast >= 12) {
-          arms[arm] += 1;
-          contrastScore += Math.min(contrast, 48);
+  /** Header-local samples preserve the original clamped 3x3 contrast without repeated pixel work. */
+  private static final class CloseTemplateSamples {
+    final int[] luminance, minimum, maximum;
+    CloseTemplateSamples(int[] pixels, int left, int top, int right, int bottom) {
+      // The largest radius is nine; the last centre is six pixels inside the search edge.
+      int height = Math.min(SAMPLE_HEIGHT, bottom + 5);
+      luminance = new int[SAMPLE_WIDTH * height];
+      minimum = new int[luminance.length];
+      maximum = new int[luminance.length];
+      for (int i = 0; i < luminance.length; i++) luminance[i] = luminance(pixels[i]);
+      for (int y = Math.max(0, top - 4); y < Math.min(SAMPLE_HEIGHT, bottom + 4); y++) {
+        for (int x = Math.max(0, left - 4); x < Math.min(SAMPLE_WIDTH, right + 4); x++) {
+          int low = 255, high = 0;
+          for (int dy = -1; dy <= 1; dy++) {
+            int row = Math.max(0, Math.min(SAMPLE_HEIGHT - 1, y + dy)) * SAMPLE_WIDTH;
+            for (int dx = -1; dx <= 1; dx++) {
+              int light = luminance[row + Math.max(0, Math.min(SAMPLE_WIDTH - 1, x + dx))];
+              low = Math.min(low, light);
+              high = Math.max(high, light);
+            }
+          }
+          minimum[y * SAMPLE_WIDTH + x] = low;
+          maximum[y * SAMPLE_WIDTH + x] = high;
         }
       }
     }
-    int requiredArmSamples = Math.max(2, radius * 2 / 3);
-    for (int arm : arms) if (arm < requiredArmSamples) return 0;
-    if (localDirectionalContrast(
-      pixels, centerX, centerY, backgroundLuminance, polarity
-    ) < 10) return 0;
-
-    int clearAxisSamples = 0;
-    for (int distance : new int[] {Math.max(3, radius / 2), radius}) {
-      int[][] axisPoints = {
-        {centerX - distance, centerY},
-        {centerX + distance, centerY},
-        {centerX, centerY - distance},
-        {centerX, centerY + distance},
-      };
-      for (int[] point : axisPoints) {
-        int contrast = polarity * (
-          luminance(pixels[point[1] * SAMPLE_WIDTH + point[0]]) - backgroundLuminance
-        );
-        if (contrast < 12) clearAxisSamples += 1;
-      }
+    int contrast(int index, int background, int polarity) {
+      return polarity > 0 ? maximum[index] - background : background - minimum[index];
     }
-    if (clearAxisSamples < 6) return 0;
-    int balancePenalty = (Arrays.stream(arms).max().orElse(0) -
-      Arrays.stream(arms).min().orElse(0)) * 12;
-    return contrastScore - balancePenalty;
   }
 
-  private static int localDirectionalContrast(
-    int[] pixels,
-    int x,
-    int y,
+  private static void detailCloseTemplateScores(
+    CloseTemplateSamples samples,
     int backgroundLuminance,
-    int polarity
+    int centerX,
+    int centerY,
+    int polarity,
+    int[] scores
   ) {
-    int best = Integer.MIN_VALUE;
-    for (int offsetY = -1; offsetY <= 1; offsetY++) {
-      for (int offsetX = -1; offsetX <= 1; offsetX++) {
-        int sampleX = Math.max(0, Math.min(SAMPLE_WIDTH - 1, x + offsetX));
-        int sampleY = Math.max(0, Math.min(SAMPLE_HEIGHT - 1, y + offsetY));
-        int contrast = polarity * (
-          luminance(pixels[sampleY * SAMPLE_WIDTH + sampleX]) - backgroundLuminance
-        );
-        best = Math.max(best, contrast);
+    // Nested radii share the same four arms. Each radius keeps its own clear-axis test.
+    Arrays.fill(scores, 0);
+    int limit = Math.min(scores.length - 1, Math.min(Math.min(centerX, SAMPLE_WIDTH - centerX - 1),
+      Math.min(centerY, SAMPLE_HEIGHT - centerY - 1)));
+    int northWest = 0, northEast = 0, southWest = 0, southEast = 0;
+    int contrastScore = 0;
+    int center = centerY * SAMPLE_WIDTH + centerX;
+    for (int radius = 1; radius <= limit; radius++) {
+      int upper = (centerY - radius) * SAMPLE_WIDTH, lower = (centerY + radius) * SAMPLE_WIDTH;
+      int first = samples.contrast(upper + centerX - radius, backgroundLuminance, polarity);
+      int second = samples.contrast(upper + centerX + radius, backgroundLuminance, polarity);
+      int third = samples.contrast(lower + centerX - radius, backgroundLuminance, polarity);
+      int fourth = samples.contrast(lower + centerX + radius, backgroundLuminance, polarity);
+      if (first >= 12) { northWest++; contrastScore += Math.min(first, 48); }
+      if (second >= 12) { northEast++; contrastScore += Math.min(second, 48); }
+      if (third >= 12) { southWest++; contrastScore += Math.min(third, 48); }
+      if (fourth >= 12) { southEast++; contrastScore += Math.min(fourth, 48); }
+      int required = Math.max(2, radius * 2 / 3);
+      if (northWest < required || northEast < required || southWest < required || southEast < required) continue;
+      int clear = 0;
+      for (int pass = 0; pass < 2; pass++) {
+        int distance = pass == 0 ? Math.max(3, radius / 2) : radius;
+        if (polarity * (samples.luminance[center - distance] - backgroundLuminance) < 12) clear++;
+        if (polarity * (samples.luminance[center + distance] - backgroundLuminance) < 12) clear++;
+        if (polarity * (samples.luminance[center - distance * SAMPLE_WIDTH] - backgroundLuminance) < 12) clear++;
+        if (polarity * (samples.luminance[center + distance * SAMPLE_WIDTH] - backgroundLuminance) < 12) clear++;
       }
+      if (clear < 6) continue;
+      int strongest = Math.max(Math.max(northWest, northEast), Math.max(southWest, southEast));
+      int weakest = Math.min(Math.min(northWest, northEast), Math.min(southWest, southEast));
+      scores[radius] = contrastScore - (strongest - weakest) * 12;
     }
-    return best;
   }
 
   private static void findDetailCloseComponents(
@@ -1812,7 +2044,7 @@ public final class TicketVisualActionClassifier {
     int searchBottom,
     List<Bounds> closeGlyphs
   ) {
-    boolean[] foreground = new boolean[SAMPLE_WIDTH * SAMPLE_HEIGHT];
+    boolean[] foreground = new boolean[SAMPLE_WIDTH * searchBottom];
     for (int y = searchTop; y < searchBottom; y++) {
       for (int x = searchLeft; x < searchRight; x++) {
         int index = y * SAMPLE_WIDTH + x;
@@ -1853,41 +2085,56 @@ public final class TicketVisualActionClassifier {
   /** One bounded component walk; each detector retains its own color and shape proof. */
   private static List<PixelComponent> pixelComponents(boolean[] foreground, Bounds search, boolean diagonal) {
     List<PixelComponent> components = new ArrayList<>();
-    boolean[] visited = new boolean[foreground.length];
-    int[] queue = new int[(search.right - search.left) * (search.bottom - search.top)];
-    for (int y = search.top; y < search.bottom; y++) for (int x = search.left; x < search.right; x++) {
-      int seed = y * SAMPLE_WIDTH + x;
-      if (!foreground[seed] || visited[seed]) continue;
+    int width = search.right - search.left, height = search.bottom - search.top;
+    // An empty border clips the flood to the search rectangle. The caller retains its mask.
+    int stride = width + 2;
+    boolean[] remaining = new boolean[stride * (height + 2)];
+    for (int y = 0; y < height; y++) {
+      System.arraycopy(foreground, (search.top + y) * SAMPLE_WIDTH + search.left,
+        remaining, (y + 1) * stride + 1, width);
+    }
+    int[] points = new int[width * height];
+    int margin = diagonal ? 1 : 0;
+    for (int seed = stride + 1; seed < (height + 1) * stride; seed++) {
+      if (!remaining[seed]) continue;
       int head = 0;
-      int tail = 0;
-      int left = x;
-      int top = y;
-      int right = x + 1;
-      int bottom = y + 1;
-      queue[tail++] = seed;
-      visited[seed] = true;
+      int tail = takeForegroundRun(remaining, seed, points, 0);
+      int left = search.right, right = search.left, top = search.bottom, bottom = search.top;
       while (head < tail) {
-        int point = queue[head++];
-        int px = point % SAMPLE_WIDTH;
-        int py = point / SAMPLE_WIDTH;
-        left = Math.min(left, px);
-        top = Math.min(top, py);
-        right = Math.max(right, px + 1);
-        bottom = Math.max(bottom, py + 1);
-        for (int dy = -1; dy <= 1; dy++) for (int dx = -1; dx <= 1; dx++) {
-          if ((dx == 0 && dy == 0) || (!diagonal && dx != 0 && dy != 0)) continue;
-          int nx = px + dx;
-          int ny = py + dy;
-          if (nx < search.left || nx >= search.right || ny < search.top || ny >= search.bottom) continue;
-          int next = ny * SAMPLE_WIDTH + nx;
-          if (!foreground[next] || visited[next]) continue;
-          visited[next] = true;
-          queue[tail++] = next;
+        int start = head;
+        int first = points[head++], last = first;
+        while (head < tail && points[head] == last + 1) last = points[head++];
+        int row = first / stride;
+        int y = search.top + row - 1, x = search.left + first - row * stride - 1;
+        left = Math.min(left, x);
+        right = Math.max(right, x + last - first + 1);
+        top = Math.min(top, y);
+        bottom = Math.max(bottom, y + 1);
+        for (int offset = -stride; offset <= stride; offset += 2 * stride) {
+          int end = last + offset + margin;
+          for (int next = first + offset - margin; next <= end; next++) {
+            if (!remaining[next]) continue;
+            tail = takeForegroundRun(remaining, next, points, tail);
+            next = points[tail - 1];
+          }
         }
+        // Store the original absolute indices as each run leaves the queue.
+        int absolute = y * SAMPLE_WIDTH + x;
+        for (int i = start; i < head; i++) points[i] = absolute++;
       }
-      components.add(new PixelComponent(new Bounds(left, top, right, bottom), Arrays.copyOf(queue, tail)));
+      components.add(new PixelComponent(new Bounds(left, top, right, bottom), Arrays.copyOf(points, tail)));
     }
     return components;
+  }
+
+  private static int takeForegroundRun(boolean[] remaining, int seed, int[] points, int tail) {
+    int first = seed;
+    while (remaining[first - 1]) first--;
+    for (int point = first; remaining[point]; point++) {
+      remaining[point] = false;
+      points[tail++] = point;
+    }
+    return tail;
   }
 
   private static boolean looksLikeDetailCloseX(int[] component, int count, Bounds bounds) {
@@ -2027,20 +2274,20 @@ public final class TicketVisualActionClassifier {
   }
 
   private static int[] downsample(int[] source, int sourceWidth, int sourceHeight, int width, int height) {
+    // Both probe reductions use exact integer strides with the top-left sampling phase.
+    int columnStep = sourceWidth / width;
+    int rowStep = (sourceHeight / height) * sourceWidth;
     int[] output = new int[width * height];
-    for (int y = 0; y < height; y++) {
-      for (int x = 0; x < width; x++) {
-        int sourceX = Math.min(sourceWidth - 1, x * sourceWidth / width);
-        int sourceY = Math.min(sourceHeight - 1, y * sourceHeight / height);
-        output[y * width + x] = source[sourceY * sourceWidth + sourceX];
-      }
+    int index = 0;
+    for (int row = 0; row < source.length; row += rowStep) {
+      for (int x = 0; x < sourceWidth; x += columnStep) output[index++] = source[row + x];
     }
     return output;
   }
 
   /** Preserve thin neutral header controls from the native probe in both bounded corners. */
   private static int[] preserveProbeHeaderContrast(int[] probe, int[] geometryPixels) {
-    int[] output = geometryPixels.clone();
+    int[] output = Arrays.copyOf(geometryPixels, HEADER_CONTROL_END_ROW * SAMPLE_WIDTH);
     preserveProbeHeaderRegion(probe, output, 4, 2, SAMPLE_WIDTH / 2, 34);
     preserveProbeHeaderRegion(
       probe,
@@ -2061,18 +2308,13 @@ public final class TicketVisualActionClassifier {
     int right,
     int bottom
   ) {
-    int[] luminances = new int[(right - left) * 2 * (bottom - top) * 2];
-    int index = 0;
-    for (int y = top * 2; y < bottom * 2; y++) {
-      for (int x = left * 2; x < right * 2; x++) {
-        luminances[index++] = luminance(probe[y * PROBE_WIDTH + x]);
-      }
-    }
-    Arrays.sort(luminances);
-    int background = luminances[luminances.length / 2];
+    int background = medianLuminance(probe, PROBE_WIDTH, left * 2, top * 2, right * 2, bottom * 2);
     for (int y = top; y < bottom; y++) {
       for (int x = left; x < right; x++) {
         int strongest = output[y * SAMPLE_WIDTH + x];
+        int source = y * 2 * PROBE_WIDTH + x * 2;
+        if (probe[source + 1] == strongest && probe[source + PROBE_WIDTH] == strongest &&
+          probe[source + PROBE_WIDTH + 1] == strongest) continue;
         int strongestContrast = -1;
         for (int offsetY = 0; offsetY < 2; offsetY++) {
           for (int offsetX = 0; offsetX < 2; offsetX++) {
@@ -2116,6 +2358,21 @@ public final class TicketVisualActionClassifier {
     return isRegistrationColor(pixel) ||
       (red >= 165 && green >= 40 && green <= 150 && blue <= 120 &&
         red - green >= 50 && red - blue >= 50);
+  }
+
+  /** Exact upper median of the existing eight-bit samples, with fixed-size scratch space. */
+  private static int medianLuminance(int[] pixels, int stride, int left, int top, int right, int bottom) {
+    int[] counts = new int[256];
+    for (int y = top; y < bottom; y++) {
+      for (int i = y * stride + left, end = y * stride + right; i < end; i++) counts[luminance(pixels[i])]++;
+    }
+    int rank = (right - left) * (bottom - top) / 2;
+    int value = 0;
+    while (rank >= counts[value]) {
+      rank -= counts[value];
+      value++;
+    }
+    return value;
   }
 
   private static int luminance(int pixel) {

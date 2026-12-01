@@ -11,6 +11,7 @@ import {
 } from "spacetimedb";
 
 export default __t.row({
+  pauseMessage: __t.string(),
   id: __t.string().primaryKey(),
   ticketId: __t.string(),
   email: __t.string(),

@@ -22,7 +22,7 @@ Usage: $(basename "$0") --component NAME --artifact FILE [--artifact-id ID] [--f
 Builds a single-component release bundle for on-device staging via deploy_orchestrator_apk.sh --component-release-dir.
 
 Options:
-  --component NAME     component owner (dns|ssh|vpn|train_bot|satiksme_bot|site_notifier|subscription_bot)
+  --component NAME     component owner (ssh|vpn)
   --artifact FILE      release artifact file to publish for the component
   --artifact-id ID     override manifest artifact id
   --file-name NAME     override staged artifact file name
@@ -118,29 +118,14 @@ done
 [[ -f "${ARTIFACT}" ]] || { echo "Artifact file not found: ${ARTIFACT}" >&2; exit 1; }
 
 case "${COMPONENT}" in
-  dns)
-    DEFAULT_ARTIFACT_ID="adguardhome-rootfs"
-    ;;
   ssh)
     DEFAULT_ARTIFACT_ID="dropbear-bundle"
     ;;
   vpn)
     DEFAULT_ARTIFACT_ID="tailscale-bundle"
     ;;
-  train_bot)
-    DEFAULT_ARTIFACT_ID="train-bot-bundle"
-    ;;
-  satiksme_bot)
-    DEFAULT_ARTIFACT_ID="satiksme-bot-bundle"
-    ;;
-  site_notifier)
-    DEFAULT_ARTIFACT_ID="site-notifier-bundle"
-    ;;
-  subscription_bot)
-    DEFAULT_ARTIFACT_ID="subscription-bot-bundle"
-    ;;
   *)
-    echo "--component must be one of: dns|ssh|vpn|train_bot|satiksme_bot|site_notifier|subscription_bot" >&2
+    echo "--component must be one of: ssh|vpn; other phone workload releases are retired" >&2
     exit 2
     ;;
 esac

@@ -12,14 +12,13 @@ import java.util.zip.ZipOutputStream
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import lv.jolkins.pixelorchestrator.app.cpufrequency.CpuFrequencyPreferencesStore
-import lv.jolkins.pixelorchestrator.coreconfig.SecretRedactor
 import lv.jolkins.pixelorchestrator.coreconfig.StackConfigV1
 import lv.jolkins.pixelorchestrator.coreconfig.StackStateV1
-import lv.jolkins.pixelorchestrator.rootexec.RootExecutor
+import lv.jolkins.pixelorchestrator.deviceexec.DeviceExecutor
 
 class SupportBundleExporter(
   private val context: Context,
-  @Suppress("UNUSED_PARAMETER") rootExecutor: RootExecutor,
+  @Suppress("UNUSED_PARAMETER") deviceExecutor: DeviceExecutor,
   private val json: Json = Json { prettyPrint = true; encodeDefaults = true }
 ) : SupportBundleExporting {
 
@@ -35,12 +34,11 @@ class SupportBundleExporter(
     val timestamp = System.currentTimeMillis() / 1_000
     val target = File(bundleDir, "pixel-stack-support-$timestamp.zip")
     val temporary = File(bundleDir, "${target.name}.tmp")
-    val redactedConfig = SecretRedactor.redact(config, includeSecrets = false)
     val redactedState = redactState(state)
 
     try {
       ZipOutputStream(FileOutputStream(temporary)).use { zip ->
-        zip.putJson("config.json", json.encodeToString(redactedConfig))
+        zip.putJson("config.json", json.encodeToString(config))
         zip.putJson("state.json", json.encodeToString(redactedState))
         zip.putJson(
           "cpu-frequency-state.json",

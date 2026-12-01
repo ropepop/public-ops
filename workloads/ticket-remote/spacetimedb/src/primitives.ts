@@ -4,7 +4,7 @@ import type {Context} from './schema';
 export const I64_MIN=-(1n<<63n),I64_MAX=(1n<<63n)-1n;
 export const trim=(value:string)=>value.replace(/^\p{White_Space}+|\p{White_Space}+$/gu,'');
 export const cleanEmail=(value:string)=>trim(value).replace(/[A-Z]/g,c=>c.toLowerCase());
-export const cleanTicket=(value:string)=>trim(value)||'vivi-default';
+export const cleanTicket=(value:string)=>trim(value)||'example-service-10';
 const encoder=new TextEncoder();
 export const byteLength=(value:string)=>encoder.encode(value).length;
 export function digest(value:string){return Array.from(sha256(encoder.encode(value)),n=>n.toString(16).padStart(2,'0')).join('');}

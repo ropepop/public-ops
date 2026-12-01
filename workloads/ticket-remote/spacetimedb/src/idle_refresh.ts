@@ -3,11 +3,13 @@ import {db,tables,type Context} from './schema';
 import {TicketremoteIdleTicketRefresh,type TicketremoteTicketActionV3} from './types';
 import {requireService} from './auth';
 import {requireNewPhoneAdmission} from './maintenance';
+import {PREPARE_REGISTRATION,refreshSelection} from './activation_refresh';
+import {phoneControlRecoveryPending} from './phone_readiness';
 import {mutationLaneConflict,controlRequestInProgress} from './admission';
-import {pendingAction,finishActionWithoutCommand,actionCommandId} from './action_state';
+import {pendingAction,finishActionWithoutCommand,actionCommandId} from './action_records';
 import {insertStreamCommand} from './stream';
 import {updateCommandStatus} from './reconciliation';
-import {cleanTicket,cleanBackend,phoneId,actionId,parseMillis,saturatingI64,I64_MAX,I64_MIN,jsonObject,addMillis,now} from './primitives';
+import {cleanTicket,cleanBackend,phoneId,actionId,parseMillis,saturatingI64,I64_MAX,I64_MIN,jsonObject,parseJson,addMillis,now} from './primitives';
 
 const FIRST_IDLE=2400000n,REPEAT=1800000n,DELIVERY=120000n,TARGET='refresh_current_ticket';
 type IdleResult={target:string,status:string,interaction_revision:string,attempt_id:string,activation_revision:string};
@@ -19,7 +21,7 @@ function admissionBlocked(ctx:Context,ticket:string,backend:string){
   return ctx.db.ticketremote_stream_desired_state.id.find(phoneId(ticket,backend))?.coldRestartPhase==='asleep';
 }
 export function idleCancelledResultMatches(action:TicketremoteTicketActionV3,facts:IdleResult){
-  return action.target===TARGET&&action.status==='failed'&&['idle_refresh_viewer_returned','command_expired'].includes(action.reason)&&action.terminalFingerprint===undefined&&facts.target===TARGET&&(facts.status!=='succeeded'||action.reason==='command_expired')&&facts.interaction_revision===action.actionId&&!facts.attempt_id&&!facts.activation_revision;
+  return action.actionId.startsWith('idle-refresh-')&&action.target===TARGET&&action.status==='failed'&&['idle_refresh_viewer_returned','command_expired'].includes(action.reason)&&action.terminalFingerprint===undefined&&facts.target===TARGET&&(facts.status!=='succeeded'||action.reason==='command_expired')&&facts.interaction_revision===action.actionId&&!facts.attempt_id&&!facts.activation_revision;
 }
 export function idlePurgedResultMatches(request:string,facts:IdleResult,clock:string){
   const match=/^idle-refresh-([+]?[0-9]+)-([+-]?[0-9]+)$/.exec(request);if(!match)return false;const id=BigInt(match[1]),due=BigInt(match[2]);
@@ -32,7 +34,15 @@ export function reconcileIdleTicket(ctx:Context,ticket:string,clock:string){for(
 export function reconcileIdle(ctx:Context,ticket:string,backend:string,clock:string){
   const millis=parseMillis(clock),id=phoneId(ticket,backend),table=ctx.db.ticketremote_idle_ticket_refresh;
   if(!ctx.db.ticketremote_phone_backend.id.find(id)){table.phoneId.delete(id);return;}
-  const viewers=visibleUntil(ctx,ticket,backend,millis),previous=table.phoneId.find(id);
+  const previous=table.phoneId.find(id);
+  if(refreshSelection(ctx,ticket,backend,clock).dueMs){
+    if(previous){
+      table.phoneId.delete(id);
+      if(previous.actionId&&!previous.startedAt)updateCommandStatus(ctx,actionCommandId(ticket,backend,previous.actionId),'expired','command_expired',clock);
+    }
+    return;
+  }
+  const viewers=visibleUntil(ctx,ticket,backend,millis);
   if(!previous){replaceIdle(ctx,{scheduled_id:0n,scheduled_at:ScheduleAt.time(ctx.timestamp.microsSinceUnixEpoch),phoneId:id,ticketId:ticket,backendId:backend,idleSinceMs:viewers>0n?0n:millis,nextDueMs:viewers>0n?0n:saturatingI64(millis+FIRST_IDLE),viewerExpiresMs:viewers,actionId:'',startedAt:''});return;}
   const row={...previous};
   if(viewers>0n){
@@ -53,12 +63,25 @@ export const ticketremote_scheduled_idle_ticket_refresh=db.reducer({onSchedule:t
   if(ctx.connectionId!==null)throw new SenderError('internal role required');if(ctx.db.ticketremote_idle_ticket_refresh.phoneId.find(arg.phoneId)?.scheduled_id===arg.scheduled_id)reconcileIdle(ctx,arg.ticketId,arg.backendId,now(ctx));
 });
 export const ticketremote_begin_idle_ticket_refresh=db.reducer({ticketId:t.string(),backendId:t.string(),actionId:t.string(),sessionId:t.string()},(ctx,args)=>{
-  requireService(ctx);const ticket=cleanTicket(args.ticketId),backend=cleanBackend(args.backendId),clock=now(ctx),id=phoneId(ticket,backend);if(admissionBlocked(ctx,ticket,backend))throw new SenderError('idle_refresh_blocked');if(visibleUntil(ctx,ticket,backend,parseMillis(clock))>0n)throw new SenderError('idle_refresh_viewer_returned');
-  const table=ctx.db.ticketremote_idle_ticket_refresh,schedule=table.phoneId.find(id);if(!schedule)throw new SenderError('idle_refresh_not_scheduled');if(schedule.actionId!==args.actionId||!args.actionId)throw new SenderError('idle_refresh_superseded');if(schedule.startedAt)throw new SenderError('idle_refresh_already_started');
+  requireService(ctx);const ticket=cleanTicket(args.ticketId),backend=cleanBackend(args.backendId),clock=now(ctx),id=phoneId(ticket,backend);if(admissionBlocked(ctx,ticket,backend))throw new SenderError('idle_refresh_blocked');const selection=refreshSelection(ctx,ticket,backend,clock),renewal=!!selection.dueMs&&selection.actionId===args.actionId&&!!args.actionId;
+  if(!renewal&&visibleUntil(ctx,ticket,backend,parseMillis(clock))>0n)throw new SenderError('idle_refresh_viewer_returned');
+  const table=ctx.db.ticketremote_idle_ticket_refresh,idle=table.phoneId.find(id);
+  if(!renewal&&(!idle||selection.dueMs))throw new SenderError('idle_refresh_not_scheduled');
+  const schedule=renewal?selection:idle!;
+  if(schedule.actionId!==args.actionId||!args.actionId)throw new SenderError('idle_refresh_superseded');
+  if(schedule.startedAt)throw new SenderError('idle_refresh_already_started');
   if(!args.sessionId||ctx.db.ticketremote_phone_control_state.id.find(id)?.sessionId!==args.sessionId)throw new SenderError('phone_control_session_changed');
-  const action=ctx.db.ticketremote_ticket_action_v3.id.find(actionId(ticket,backend,args.actionId));if(!action)throw new SenderError('ticket_action_not_found');if(action.target!==TARGET||!['pending','running'].includes(action.status))throw new SenderError('idle_refresh_not_pending');
+  const action=ctx.db.ticketremote_ticket_action_v3.id.find(actionId(ticket,backend,args.actionId));if(!action)throw new SenderError('ticket_action_not_found');if(action.target!==(renewal?PREPARE_REGISTRATION:TARGET)||!['pending','running'].includes(action.status))throw new SenderError('idle_refresh_not_pending');
   const command=ctx.db.ticketremote_stream_command.id.find(actionCommandId(ticket,backend,args.actionId));if(!command)throw new SenderError('idle_refresh_command_missing');if(!['pending','dispatched'].includes(command.status)||parseMillis(command.expiresAt)<=parseMillis(clock))throw new SenderError('idle_refresh_command_expired');
   const another=['pending','running'].some(status=>Array.from(ctx.db.ticketremote_ticket_action_v3.ticketBackendStatus.filter([ticket,backend,status])).some(other=>other.actionId!==args.actionId)),reauth=['pending','running'].some(status=>Array.from(ctx.db.ticketremote_vivi_reauth_attempt.ticketBackendStatus.filter([ticket,backend,status])).length>0);
   if(another||controlRequestInProgress(ctx,ticket,clock)||reauth||ctx.db.ticketremote_ticket_action_v3_queued_intent.id.find(id))throw new SenderError('idle_refresh_phone_busy');
-  table.scheduled_id.update({...schedule,startedAt:clock});ctx.db.ticketremote_stream_command.id.update({...command,expiresAt:addMillis(now(ctx),600000n)});
+  let payloadJson=command.payloadJson;
+  if(renewal){
+    if(phoneControlRecoveryPending(ctx.db.ticketremote_phone_control_state.id.find(id)))throw new SenderError('ticket_action_recovery_pending');
+    ctx.db.ticketremote_activation_ticket_refresh.id.update({...selection,startedAt:clock});
+    ctx.db.ticketremote_ticket_action_v3.id.update({...action,expiresAt:addMillis(clock,21600000n)});
+    const payload=parseJson(command.payloadJson) as Record<string,unknown>;
+    payloadJson=jsonObject({...payload,activationRefreshClaimedAt:clock});
+  }else table.scheduled_id.update({...idle!,startedAt:clock});
+  ctx.db.ticketremote_stream_command.id.update({...command,payloadJson,expiresAt:addMillis(clock,600000n)});
 });

@@ -563,7 +563,7 @@ func framing(path string, r response, telegram bool) {
 		require(h(r, "x-frame-options") == "", path+" blocks Telegram Web with X-Frame-Options")
 		require(len(sources) > 0, path+" CSP does not allow Telegram Web framing")
 		for _, source := range sources {
-			require(member("https://web.telegram.org", source...) && !member("'none'", source...), path+" has a conflicting frame-ancestors policy")
+			require(member("https://example.invalid", source...) && !member("'none'", source...), path+" has a conflicting frame-ancestors policy")
 		}
 	} else {
 		require(strings.EqualFold(h(r, "x-frame-options"), "deny"), path+" unexpected X-Frame-Options")

@@ -9,8 +9,9 @@ import {
 
 const SATIKSMEBOT_DB_PREFIX = 'satiksmebot_';
 const SATIKSMEBOT_SCHEMA_MODULE = 'satiksme-bot';
-const SATIKSMEBOT_SCHEMA_VERSION = '2026-05-11-public-direct-privacy-v2';
+const SATIKSMEBOT_SCHEMA_VERSION = '2026-11-08-grounded-locations-v4';
 const VISIBLE_SIGHTING_WINDOW_MS = 24 * 60 * 60 * 1000;
+const REPORT_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 const USER_SIGHTING_WINDOW_MS = 30 * 60 * 1000;
 const INCIDENT_LOOKBACK_MS = 24 * 60 * 60 * 1000;
 const REPORT_DEDUPE_WINDOW_MS = 90 * 1000;
@@ -24,7 +25,7 @@ const COMMENT_ACTION_LIMIT = 10;
 const INCIDENT_COMMENT_ACTION_LIMIT = 50;
 const PUBLIC_INCIDENT_ACTOR_LABEL = 'anonīmi';
 const DEFAULT_AREA_RADIUS_METERS = 100;
-const MAX_AREA_RADIUS_METERS = 500;
+const MAX_AREA_RADIUS_METERS = 2000;
 
 function named(suffix: string): string {
   return `${SATIKSMEBOT_DB_PREFIX}${suffix}`;
@@ -132,6 +133,7 @@ const satiksmebot_stop_sighting = table(
     userId: t.string().index(),
     hidden: t.bool(),
     createdAt: t.string().index(),
+    recordedAt: t.string().default(' '),
   }
 );
 
@@ -153,6 +155,7 @@ const satiksmebot_vehicle_sighting = table(
     createdAt: t.string().index(),
     // SDK 2.1 omits empty-string defaults; readers trim this migration sentinel.
     publicVehicleId: t.string().default(' '),
+    recordedAt: t.string().default(' '),
   }
 );
 
@@ -169,6 +172,7 @@ const satiksmebot_area_report = table(
     scopeKey: t.string().index(),
     hidden: t.bool(),
     createdAt: t.string().index(),
+    recordedAt: t.string().default(' '),
   }
 );
 
@@ -197,6 +201,7 @@ const satiksmebot_incident_vote_event = table(
     value: t.string(),
     source: t.string().index(),
     createdAt: t.string().index(),
+    recordedAt: t.string().default(' '),
   }
 );
 
@@ -267,6 +272,29 @@ const satiksmebot_chat_analyzer_message = table(
     appliedTargetKey: t.string().index(),
     lastError: t.string(),
     processedAt: t.string().index(),
+    nextAnalysisAt: t.string().default(' '),
+  }
+);
+
+const analyzerVehicleRequest = t.object('SatiksmeAnalyzerVehicleRequest', {
+  publicVehicleId: t.string(), latitude: t.option(t.number()), longitude: t.option(t.number()),
+  stopId: t.string(), mode: t.string(), routeLabel: t.string(), direction: t.string(),
+  destination: t.string(), departureSeconds: t.u32(), liveRowId: t.string(),
+});
+const analyzerAreaRequest = t.object('SatiksmeAnalyzerAreaRequest', {
+  latitude: t.number(), longitude: t.number(), radiusMeters: t.u32(), description: t.string(),
+});
+const analyzerActionRequest = t.object('SatiksmeAnalyzerActionRequest', {
+  action: t.string(), targetType: t.string(), confidence: t.number(), stopId: t.string(), incidentId: t.string(), vehicleSnapshotAt: t.string(),
+  vehicle: t.option(analyzerVehicleRequest), area: t.option(analyzerAreaRequest),
+});
+const satiksmebot_chat_analyzer_action = table(
+  { name: named('chat_analyzer_action') },
+  {
+    id: t.string().primaryKey(), primaryMessageId: t.string().index(), signalIndex: t.u32(),
+    sourceMessageIds: t.array(t.string()), batchId: t.string().index(), state: t.string().index(),
+    request: t.option(analyzerActionRequest), dependsOnActionId: t.string(), targetKey: t.string().index(),
+    observedAt: t.string(), acceptedAt: t.string().index(), completedAt: t.string(), incidentId: t.string(), lastError: t.string(),
   }
 );
 
@@ -463,6 +491,7 @@ const spacetimedb: any = schema(
     satiksmebot_report_dedupe,
     satiksmebot_chat_analyzer_checkpoint,
     satiksmebot_chat_analyzer_message,
+    satiksmebot_chat_analyzer_action,
     satiksmebot_chat_analyzer_batch,
     satiksmebot_chat_analyzer_batch_message,
     satiksmebot_public_stop_sighting,
@@ -734,7 +763,8 @@ function normalizeAreaRadius(value: unknown): number {
   if (!Number.isFinite(parsed) || parsed <= 0) {
     return DEFAULT_AREA_RADIUS_METERS;
   }
-  return Math.min(Math.floor(parsed), MAX_AREA_RADIUS_METERS);
+  if (!Number.isSafeInteger(parsed) || parsed > MAX_AREA_RADIUS_METERS) throw new SenderError('area radius exceeds supported limit');
+  return parsed;
 }
 
 function roundCoordinate(value: number): number {
@@ -766,9 +796,16 @@ function savePublicVehicleReportPosition(tx: any, incidentId: string, location: 
   tx.db.satiksmebot_public_vehicle_report_position.insert({ id: incidentId, ...location });
 }
 
-function publicAreaRadius(value: unknown): number {
+function publicAreaCircle(latitude: number, longitude: number, value: unknown) {
   const radius = normalizeAreaRadius(value);
-  return radius < 250 ? 250 : radius;
+  const lat = publicAreaCoordinate(latitude);
+  const lon = publicAreaCoordinate(longitude);
+  const radians = Math.PI / 180;
+  const dlat = (lat - latitude) * radians;
+  const dlon = (lon - longitude) * radians;
+  const h = Math.sin(dlat / 2) ** 2 + Math.cos(latitude * radians) * Math.cos(lat * radians) * Math.sin(dlon / 2) ** 2;
+  const shift = 2 * 6371000 * Math.asin(Math.sqrt(Math.min(1, h)));
+  return { latitude: lat, longitude: lon, radiusMeters: Math.max(250, Math.ceil(radius + shift)) };
 }
 
 function publicAreaContext(row: any) {
@@ -777,15 +814,12 @@ function publicAreaContext(row: any) {
   }
   const latitude = Number(row.latitude);
   const longitude = Number(row.longitude);
-  const radiusMeters = publicAreaRadius(row.radiusMeters);
-  if (!validCoordinate(latitude, -90, 90) || !validCoordinate(longitude, -180, 180) || radiusMeters <= 0) {
+  if (!validCoordinate(latitude, -90, 90) || !validCoordinate(longitude, -180, 180)) {
     return undefined;
   }
   return {
     scopeKey: '',
-    latitude: publicAreaCoordinate(latitude),
-    longitude: publicAreaCoordinate(longitude),
-    radiusMeters,
+    ...publicAreaCircle(latitude, longitude, row.radiusMeters),
     description: asString(row.description).trim(),
   };
 }
@@ -826,7 +860,7 @@ function trimIncidentSlug(value: string): string {
   return clean || 'area';
 }
 
-function normalizeAreaReportInput(payload: any) {
+function normalizeAreaReportFields(payload: any) {
   const latitude = roundCoordinate(Number(payload?.latitude));
   const longitude = roundCoordinate(Number(payload?.longitude));
   const description = asString(payload?.description).trim().replace(/\s+/g, ' ');
@@ -847,12 +881,27 @@ function normalizeAreaReportInput(payload: any) {
   };
 }
 
+function normalizeAreaReportInput(payload: any) {
+  const fields = normalizeAreaReportFields(payload);
+  const circle = publicAreaCircle(Number(payload.latitude), Number(payload.longitude), fields.radiusMeters);
+  if (circle.radiusMeters > MAX_AREA_RADIUS_METERS) throw new SenderError('supported area exceeds limit after public rounding');
+  return { ...fields, ...circle };
+}
+
 function areaScopeKey(payload: any): string {
-  const normalized = normalizeAreaReportInput(payload);
+  const normalized = normalizeAreaReportFields(payload);
   const latCell = Math.round(normalized.latitude * 1000);
   const lonCell = Math.round(normalized.longitude * 1000);
   const slug = trimIncidentSlug(sanitizeIncidentKey(normalized.description));
   return `${latCell}:${lonCell}:${normalized.radiusMeters}:${slug}`;
+}
+
+function ensureAreaPublicIDAvailable(tx: any, logicalScopeKey: string): void {
+  const incidentId = areaIncidentID(logicalScopeKey);
+  for (const row of tx.db.satiksmebot_area_report.iter()) {
+    const existingScope = areaScopeKey(row);
+    if (areaIncidentID(existingScope) === incidentId && existingScope !== logicalScopeKey) throw new SenderError('opaque area incident collision');
+  }
 }
 
 function stopIncidentLabel(): string {
@@ -1229,6 +1278,7 @@ function sanitizeStopSighting(tx: any, item: any): any {
     stableId,
     userId,
     hidden: item?.hidden === true,
+    recordedAt: asString(item?.recordedAt).trim() || trimOptional(asString(item?.createdAt)) || nowISO(tx),
     createdAt: trimOptional(asString(item?.createdAt)) || new Date().toISOString(),
   };
 }
@@ -1250,6 +1300,7 @@ function sanitizeVehicleSighting(tx: any, item: any): any {
     liveRowId: asString(item?.liveRowId).trim(),
     scopeKey: asString(item?.scopeKey).trim(),
     hidden: item?.hidden === true,
+    recordedAt: asString(item?.recordedAt).trim() || trimOptional(asString(item?.createdAt)) || nowISO(tx),
     createdAt: trimOptional(asString(item?.createdAt)) || new Date().toISOString(),
   };
   payload.scopeKey = payload.scopeKey || opaqueVehicleScopeKey(vehicleScopeKey(payload));
@@ -1270,6 +1321,7 @@ function sanitizeAreaReport(tx: any, item: any): any {
     description: normalized.description,
     scopeKey: asString(item?.scopeKey).trim(),
     hidden: item?.hidden === true,
+    recordedAt: asString(item?.recordedAt).trim() || trimOptional(asString(item?.createdAt)) || nowISO(tx),
     createdAt: trimOptional(asString(item?.createdAt)) || new Date().toISOString(),
   };
   payload.scopeKey = payload.scopeKey || areaScopeKey(payload);
@@ -1398,7 +1450,7 @@ function numericValue(value: unknown): number {
 
 function sanitizeChatAnalyzerStatus(value: string): string {
   const status = value.trim() || 'pending';
-  if (['pending', 'applied', 'ignored', 'uncertain', 'failed', 'dry_run'].includes(status)) {
+  if (['pending', 'pending_analysis', 'analyzed', 'applied', 'ignored', 'uncertain', 'failed', 'dry_run'].includes(status)) {
     return status;
   }
   throw new SenderError('invalid chat analyzer status');
@@ -1436,6 +1488,8 @@ function sanitizeChatAnalyzerMessage(tx: any, item: any): any {
   if (processedAt && !parseISO(processedAt)) {
     throw new SenderError('chat analyzer processedAt is invalid');
   }
+  const nextAnalysisAt = asString(item?.nextAnalysisAt).trim();
+  if (nextAnalysisAt && !parseISO(nextAnalysisAt)) throw new SenderError('chat analyzer nextAnalysisAt is invalid');
   return {
     id,
     chatId,
@@ -1454,6 +1508,7 @@ function sanitizeChatAnalyzerMessage(tx: any, item: any): any {
     appliedTargetKey: asString(item?.appliedTargetKey).trim(),
     lastError: asString(item?.lastError),
     processedAt,
+    nextAnalysisAt,
   };
 }
 
@@ -1494,14 +1549,14 @@ function chatAnalyzerMessageRowToJSON(row: any) {
   return {
     id: asString(row.id).trim(),
     chatId: asString(row.chatId).trim(),
-    messageId: numericValue(row.messageId),
-    senderId: numericValue(row.senderId),
+    messageId: asString(row.messageId),
+    senderId: asString(row.senderId),
     senderStableId: asString(row.senderStableId).trim(),
     senderNickname: asString(row.senderNickname).trim(),
     text: asString(row.text),
     messageDate: asString(row.messageDate).trim(),
     receivedAt: asString(row.receivedAt).trim(),
-    replyToMessageId: numericValue(row.replyToMessageId),
+    replyToMessageId: asString(row.replyToMessageId),
     status: asString(row.status).trim(),
     attempts: Number(row.attempts) || 0,
     analysisJson: asString(row.analysisJson),
@@ -1509,6 +1564,7 @@ function chatAnalyzerMessageRowToJSON(row: any) {
     appliedTargetKey: asString(row.appliedTargetKey).trim(),
     lastError: asString(row.lastError),
     processedAt: asString(row.processedAt).trim(),
+    nextAnalysisAt: asString(row.nextAnalysisAt).trim(),
   };
 }
 
@@ -1548,19 +1604,19 @@ function currentIncidentVote(tx: any, incidentId: string, stableId: string): any
 function countMapReportsForStableIdSince(tx: any, stableId: string, sinceMs: number): number {
   let count = 0;
   for (const row of rowsFrom(tx.db.satiksmebot_stop_sighting.stableId.filter(stableId.trim()))) {
-    const createdMs = parseISO(asString(row.createdAt))?.getTime() || 0;
+    const createdMs = parseISO(asString(row.recordedAt).trim() || asString(row.createdAt))?.getTime() || 0;
     if (row.hidden !== true && createdMs >= sinceMs) {
       count += 1;
     }
   }
   for (const row of rowsFrom(tx.db.satiksmebot_vehicle_sighting.stableId.filter(stableId.trim()))) {
-    const createdMs = parseISO(asString(row.createdAt))?.getTime() || 0;
+    const createdMs = parseISO(asString(row.recordedAt).trim() || asString(row.createdAt))?.getTime() || 0;
     if (row.hidden !== true && createdMs >= sinceMs) {
       count += 1;
     }
   }
   for (const row of rowsFrom(tx.db.satiksmebot_area_report.stableId.filter(stableId.trim()))) {
-    const createdMs = parseISO(asString(row.createdAt))?.getTime() || 0;
+    const createdMs = parseISO(asString(row.recordedAt).trim() || asString(row.createdAt))?.getTime() || 0;
     if (row.hidden !== true && createdMs >= sinceMs) {
       count += 1;
     }
@@ -1571,7 +1627,7 @@ function countMapReportsForStableIdSince(tx: any, stableId: string, sinceMs: num
 function countIncidentVoteEventsForStableIdSince(tx: any, stableId: string, source: string, sinceMs: number): number {
   let count = 0;
   for (const row of rowsFrom(tx.db.satiksmebot_incident_vote_event.stableId.filter(stableId.trim()))) {
-    const createdMs = parseISO(asString(row.createdAt))?.getTime() || 0;
+    const createdMs = parseISO(asString(row.recordedAt).trim() || asString(row.createdAt))?.getTime() || 0;
     if (asString(row.source).trim() === source && createdMs >= sinceMs) {
       count += 1;
     }
@@ -1621,7 +1677,10 @@ function sameVoteCooldownSeconds(tx: any, incidentId: string, stableId: string, 
   if (!current || asString(current.value).trim().toUpperCase() !== asString(value).trim().toUpperCase()) {
     return 0;
   }
-  const updatedMs = parseISO(asString(current.updatedAt))?.getTime() || 0;
+  const matchingEvents = rowsFrom(tx.db.satiksmebot_incident_vote_event.stableId.filter(stableId.trim()))
+    .filter(event => event.incidentId === incidentId.trim() && event.value === current.value && event.createdAt === current.updatedAt);
+  const updatedMs = Math.max(parseISO(asString(current.updatedAt))?.getTime() || 0,
+    ...matchingEvents.map(event => parseISO(asString(event.recordedAt).trim() || event.createdAt)?.getTime() || 0));
   const remainingMs = SAME_VOTE_WINDOW_MS - (nowDate(tx).getTime() - updatedMs);
   return remainingMs > 0 ? Math.ceil(remainingMs / 1000) : 0;
 }
@@ -1678,6 +1737,8 @@ function claimReportDedupe(tx: any, reportKind: string, stableId: string, scopeK
 function recordIncidentVoteAction(tx: any, voteItem: any, eventItem: any): any {
   const nextVote = sanitizeIncidentVote(tx, voteItem);
   const nextEvent = sanitizeIncidentVoteEvent(tx, eventItem);
+  const previousEvent = tx.db.satiksmebot_incident_vote_event.id.find(nextEvent.id);
+  nextEvent.recordedAt = previousEvent ? asString(previousEvent.recordedAt).trim() || previousEvent.createdAt : nowISO(tx);
   tx.db.satiksmebot_incident_vote.id.delete(nextVote.id);
   tx.db.satiksmebot_incident_vote.insert(nextVote);
   tx.db.satiksmebot_incident_vote_event.id.delete(nextEvent.id);
@@ -2295,7 +2356,7 @@ function submitStopReportImpl(tx: any, stopId: string, bundleVersion: string, bu
     hidden: reporter.smoke === true,
     createdAt,
   };
-  tx.db.satiksmebot_stop_sighting.insert(sighting);
+  tx.db.satiksmebot_stop_sighting.insert({ ...sighting, recordedAt: nowISO(tx) });
   if (sighting.hidden !== true) {
     recordReporterIncidentVote(tx, reporter, incidentId, 'ONGOING', 'map_report', sighting.id, createdAt);
     enqueueReportNotification(tx, 'stop', sighting);
@@ -2348,7 +2409,7 @@ function submitVehicleReportImpl(tx: any, payload: any, bundleVersion: string, b
     hidden: reporter.smoke === true,
     createdAt,
   };
-  tx.db.satiksmebot_vehicle_sighting.insert(sighting);
+  tx.db.satiksmebot_vehicle_sighting.insert({ ...sighting, recordedAt: nowISO(tx) });
   if (sighting.hidden !== true) {
     recordReporterIncidentVote(tx, reporter, incidentId, 'ONGOING', 'map_report', sighting.id, createdAt);
     if (location) {
@@ -2395,7 +2456,7 @@ function submitAreaReportImpl(tx: any, payload: any, bundleVersion: string, bund
     hidden: reporter.smoke === true,
     createdAt,
   };
-  tx.db.satiksmebot_area_report.insert(report);
+  tx.db.satiksmebot_area_report.insert({ ...report, recordedAt: nowISO(tx) });
   if (report.hidden !== true) {
     recordReporterIncidentVote(tx, reporter, incidentId, 'ONGOING', 'map_report', report.id, createdAt);
   }
@@ -2448,7 +2509,7 @@ function recordServiceStopSightingWithVotePayload(tx: any, sightingJson: string,
     }
   }
   tx.db.satiksmebot_stop_sighting.id.delete(sighting.id);
-  tx.db.satiksmebot_stop_sighting.insert(sighting);
+  tx.db.satiksmebot_stop_sighting.insert({ ...sighting, recordedAt: nowISO(tx) });
   if (sighting.hidden !== true) {
     recordIncidentVoteAction(tx, vote, event);
     enqueueReportNotification(tx, 'stop', sighting);
@@ -2469,6 +2530,7 @@ function recordServiceVehicleSightingWithVotePayload(tx: any, sightingJson: stri
   if (tx.db.satiksmebot_vehicle_sighting.id.find(sighting.id)) {
     return { deduped: true, reason: 'idempotent_replay' };
   }
+  ensureVehiclePublicIDAvailable(tx, vehicleLogicalScopeKey(sighting));
   if (sighting.hidden !== true) {
     const stableId = asString(sighting.stableId).trim();
     const scopeKey = asString(sighting.scopeKey).trim();
@@ -2488,7 +2550,7 @@ function recordServiceVehicleSightingWithVotePayload(tx: any, sightingJson: stri
     }
   }
   tx.db.satiksmebot_vehicle_sighting.id.delete(sighting.id);
-  tx.db.satiksmebot_vehicle_sighting.insert(sighting);
+  tx.db.satiksmebot_vehicle_sighting.insert({ ...sighting, recordedAt: nowISO(tx) });
   if (sighting.hidden !== true) {
     recordIncidentVoteAction(tx, vote, event);
     if (location) {
@@ -2508,6 +2570,7 @@ function recordServiceAreaReportWithVotePayload(tx: any, reportJson: string, vot
   if (tx.db.satiksmebot_area_report.id.find(report.id)) {
     return { deduped: true, reason: 'idempotent_replay' };
   }
+  ensureAreaPublicIDAvailable(tx, areaScopeKey(report));
   if (report.hidden !== true) {
     const stableId = asString(report.stableId).trim();
     const scopeKey = asString(report.scopeKey).trim();
@@ -2527,7 +2590,7 @@ function recordServiceAreaReportWithVotePayload(tx: any, reportJson: string, vot
     }
   }
   tx.db.satiksmebot_area_report.id.delete(report.id);
-  tx.db.satiksmebot_area_report.insert(report);
+  tx.db.satiksmebot_area_report.insert({ ...report, recordedAt: nowISO(tx) });
   if (report.hidden !== true) {
     recordIncidentVoteAction(tx, vote, event);
     if (event.source === 'map_report') enqueueReportNotification(tx, 'area', report);
@@ -3329,6 +3392,8 @@ export const servicePutStopSighting = spacetimedb.reducer(
     requireServiceRole(tx);
     const next = sanitizeStopSighting(tx, parseJSON(sightingJson, 'invalid stop sighting'));
     const affected = reportProjectionIDs('stop', next, tx.db.satiksmebot_stop_sighting.id.find(next.id));
+    const existing = tx.db.satiksmebot_stop_sighting.id.find(next.id);
+    next.recordedAt = existing ? asString(existing.recordedAt).trim() || existing.createdAt : nowISO(tx);
     tx.db.satiksmebot_stop_sighting.id.delete(next.id);
     tx.db.satiksmebot_stop_sighting.insert(next);
     refreshPublicProjections(tx, affected);
@@ -3375,6 +3440,8 @@ export const servicePutVehicleSighting = spacetimedb.reducer(
     requireServiceRole(tx);
     const next = sanitizeVehicleSighting(tx, parseJSON(sightingJson, 'invalid vehicle sighting'));
     const affected = reportProjectionIDs('vehicle', next, tx.db.satiksmebot_vehicle_sighting.id.find(next.id));
+    const existing = tx.db.satiksmebot_vehicle_sighting.id.find(next.id);
+    next.recordedAt = existing ? asString(existing.recordedAt).trim() || existing.createdAt : nowISO(tx);
     tx.db.satiksmebot_vehicle_sighting.id.delete(next.id);
     tx.db.satiksmebot_vehicle_sighting.insert(next);
     refreshPublicProjections(tx, affected);
@@ -3421,6 +3488,8 @@ export const servicePutAreaReport = spacetimedb.reducer(
     requireServiceRole(tx);
     const next = sanitizeAreaReport(tx, parseJSON(reportJson, 'invalid area report'));
     const affected = reportProjectionIDs('area', next, tx.db.satiksmebot_area_report.id.find(next.id));
+    const existing = tx.db.satiksmebot_area_report.id.find(next.id);
+    next.recordedAt = existing ? asString(existing.recordedAt).trim() || existing.createdAt : nowISO(tx);
     tx.db.satiksmebot_area_report.id.delete(next.id);
     tx.db.satiksmebot_area_report.insert(next);
     refreshPublicProjections(tx, affected);
@@ -3722,7 +3791,16 @@ export const serviceListPendingChatAnalyzerMessages = spacetimedb.procedure(
   (ctx, { limit }) => ctx.withTx((tx) => {
     requireServiceRole(tx);
     const max = Number(limit) > 0 ? Number(limit) : 25;
-    const messages = rowsFrom(tx.db.satiksmebot_chat_analyzer_message.status.filter('pending'))
+    const pending = rowsFrom(tx.db.satiksmebot_chat_analyzer_message.status.filter('pending_analysis'));
+    const now = nowDate(tx).getTime();
+    let nextRetryAt = '';
+    for (const row of pending) {
+      const at = asString(row.nextAnalysisAt).trim();
+      const time = parseISO(at)?.getTime() ?? Infinity;
+      if (time > now && Number.isFinite(time) && (!nextRetryAt || time < parseISO(nextRetryAt)!.getTime())) nextRetryAt = at;
+    }
+    const messages = pending
+      .filter(row => analyzerMessageDue(row, now))
       .sort((left, right) => {
         const received = compareTimeAscending(asString(left.receivedAt), asString(right.receivedAt));
         if (received !== 0) {
@@ -3732,7 +3810,7 @@ export const serviceListPendingChatAnalyzerMessages = spacetimedb.procedure(
       })
       .slice(0, max)
       .map(chatAnalyzerMessageRowToJSON);
-    return serialize({ messages });
+    return serialize({ messages, nextRetryAt });
   })
 );
 
@@ -3754,7 +3832,7 @@ export const serviceMarkChatAnalyzerMessageProcessed = spacetimedb.reducer(
     tx.db.satiksmebot_chat_analyzer_message.insert({
       ...existing,
       status: cleanStatus,
-      attempts: (Number(existing.attempts) || 0) + 1,
+      attempts: (Number(existing.attempts) || 0) + (existing.status === 'pending' ? 1 : 0),
       analysisJson: asString(analysisJson),
       appliedActionId: asString(appliedActionId).trim(),
       appliedTargetKey: asString(appliedTargetKey).trim(),
@@ -3788,36 +3866,372 @@ export const serviceSaveChatAnalyzerBatch = spacetimedb.reducer(
   }
 );
 
-export const serviceCountChatAnalyzerMessagesBySenderSince = spacetimedb.procedure(
-  { name: named('service_count_chat_analyzer_messages_by_sender_since') },
-  { chatId: t.string(), senderId: t.string(), sinceIso: t.string() },
-  t.string(),
-  (ctx, { chatId, senderId, sinceIso }) => ctx.withTx((tx) => {
+function saveAnalyzerMessage(tx: any, row: any): void {
+  tx.db.satiksmebot_chat_analyzer_message.id.delete(row.id);
+  tx.db.satiksmebot_chat_analyzer_message.insert(row);
+}
+
+function analyzerMessageDue(row: any, now: number): boolean {
+  const deadline = asString(row.nextAnalysisAt).trim();
+  return !deadline || (parseISO(deadline)?.getTime() ?? Infinity) <= now;
+}
+
+function saveAnalyzerAction(tx: any, row: any): any {
+  tx.db.satiksmebot_chat_analyzer_action.id.delete(row.id);
+  tx.db.satiksmebot_chat_analyzer_action.insert(row);
+  return row;
+}
+
+function analyzerActionProof(tx: any, id: string): any | undefined {
+  const event = tx.db.satiksmebot_incident_vote_event.id.find(id);
+  if (event) return { incidentId: event.incidentId, completedAt: asString(event.recordedAt).trim() || event.createdAt };
+  const stop = tx.db.satiksmebot_stop_sighting.id.find(id);
+  if (stop) return { incidentId: stopIncidentID(stop.stopId), completedAt: asString(stop.recordedAt).trim() || stop.createdAt };
+  const vehicle = tx.db.satiksmebot_vehicle_sighting.id.find(id);
+  if (vehicle) return { incidentId: vehicleIncidentID(vehicle.scopeKey), completedAt: asString(vehicle.recordedAt).trim() || vehicle.createdAt };
+  const area = tx.db.satiksmebot_area_report.id.find(id);
+  return area ? { incidentId: areaIncidentID(area.scopeKey), completedAt: asString(area.recordedAt).trim() || area.createdAt } : undefined;
+}
+
+export const servicePrepareChatAnalyzerWork = spacetimedb.procedure(
+  { name: named('service_prepare_chat_analyzer_work') }, { limit: t.u32() }, t.string(),
+  (ctx, { limit }) => ctx.withTx((tx) => {
     requireServiceRole(tx);
-    const cleanChatId = asString(chatId).trim();
-    const cleanSenderId = numericString(senderId);
-    const sinceMs = parseISO(sinceIso)?.getTime() || 0;
-    const count = rowsFrom(tx.db.satiksmebot_chat_analyzer_message.senderId.filter(cleanSenderId))
-      .filter((row) => asString(row.chatId).trim() === cleanChatId)
-      .filter((row) => (parseISO(asString(row.receivedAt))?.getTime() || 0) >= sinceMs)
-      .length;
-    return serialize({ count });
+    const max = Math.max(1, Math.min(Number(limit) || 100, 5000));
+    const legacy = rowsFrom(tx.db.satiksmebot_chat_analyzer_message.status.filter('pending'));
+    const claims = new Map<string, any[]>();
+    for (const row of legacy) {
+      const id = asString(row.appliedActionId).trim();
+      if (id) claims.set(id, [...(claims.get(id) || []), row]);
+    }
+    // Legacy requests were never frozen. Missing proof must remain unresolved, even when stale.
+    for (const [id, sources] of [...claims].slice(0, max)) {
+      let action = tx.db.satiksmebot_chat_analyzer_action.id.find(id);
+      if (!action) {
+        const primary = sources.slice().sort((a, b) => a.id.localeCompare(b.id))[0];
+        action = saveAnalyzerAction(tx, {
+          id, primaryMessageId: primary.id, signalIndex: 0, sourceMessageIds: sources.map(row => row.id),
+          batchId: '', state: 'legacy_unresolved', request: undefined, dependsOnActionId: '',
+          targetKey: primary.appliedTargetKey, observedAt: primary.messageDate, acceptedAt: nowISO(tx),
+          completedAt: '', incidentId: '', lastError: 'legacy request outcome requires exact evidence',
+        });
+      }
+      for (const row of sources) saveAnalyzerMessage(tx, { ...row, status: 'analyzed' });
+    }
+    for (const row of legacy.filter(row => !asString(row.appliedActionId).trim()).slice(0, max)) {
+      let logical = Number(row.attempts) || 0;
+      try {
+        const marker = JSON.parse(row.analysisJson || '{}').processingAttempt;
+        if (Number.isSafeInteger(marker) && marker > 0) logical = marker;
+      } catch (_) { /* Legacy diagnostics may contain plain text. */ }
+      saveAnalyzerMessage(tx, { ...row, status: 'pending_analysis', attempts: logical });
+    }
+    for (const row of rowsFrom(tx.db.satiksmebot_chat_analyzer_action.state.filter('legacy_unresolved'))) {
+      const proof = analyzerActionProof(tx, row.id);
+      if (proof) saveAnalyzerAction(tx, { ...row, state: 'applied', ...proof, lastError: '' });
+    }
+    const actions = rowsFrom(tx.db.satiksmebot_chat_analyzer_action.state.filter('ready'))
+      .sort((a, b) => Number(a.request?.targetType === 'incident') - Number(b.request?.targetType === 'incident')
+        || a.acceptedAt.localeCompare(b.acceptedAt) || a.id.localeCompare(b.id)).slice(0, max);
+    return serialize({ actions });
   })
 );
 
-export const serviceCountChatAnalyzerAppliedByTargetSince = spacetimedb.procedure(
-  { name: named('service_count_chat_analyzer_applied_by_target_since') },
-  { targetKey: t.string(), sinceIso: t.string() },
-  t.string(),
-  (ctx, { targetKey, sinceIso }) => ctx.withTx((tx) => {
+function analyzerMessageIDs(raw: string): string[] {
+  const ids = parseJSON(raw, 'invalid analyzer source IDs');
+  if (!Array.isArray(ids) || ids.length > 5000 || ids.some(id => typeof id !== 'string' || !id.trim())) throw new SenderError('invalid analyzer source IDs');
+  return [...new Set(ids)];
+}
+
+export const serviceChatAnalyzerContext = spacetimedb.procedure(
+  { name: named('service_chat_analyzer_context') }, { sourceIdsJson: t.string() }, t.string(),
+  (ctx, { sourceIdsJson }) => ctx.withTx((tx) => {
     requireServiceRole(tx);
-    const cleanTargetKey = asString(targetKey).trim();
-    const sinceMs = parseISO(sinceIso)?.getTime() || 0;
-    const count = rowsFrom(tx.db.satiksmebot_chat_analyzer_message.appliedTargetKey.filter(cleanTargetKey))
-      .filter((row) => asString(row.status).trim() === 'applied')
-      .filter((row) => (parseISO(asString(row.processedAt))?.getTime() || 0) >= sinceMs)
-      .length;
-    return serialize({ count });
+    const sourceIDs = new Set(analyzerMessageIDs(sourceIdsJson));
+    const sources = [...sourceIDs].map(id => tx.db.satiksmebot_chat_analyzer_message.id.find(id));
+    if (sources.some(row => !row)) throw new SenderError('analyzer source missing');
+    const context = new Map<string, any>();
+    const chats = new Set(sources.map(row => row.chatId));
+    for (const chatId of chats) {
+      const first = sources.filter(row => row.chatId === chatId).sort((a, b) => (parseISO(a.messageDate)!.getTime() - parseISO(b.messageDate)!.getTime()) || numericValue(a.messageId) - numericValue(b.messageId))[0];
+      const firstMs = parseISO(first.messageDate)!.getTime();
+      // SDK2.1 single-column indexes only scan exact points, including Range values.
+      const previous = rowsFrom(tx.db.satiksmebot_chat_analyzer_message.chatId.filter(chatId))
+        .filter(row => {
+          const at = parseISO(row.messageDate)?.getTime() || 0;
+          return row.chatId === chatId && !sourceIDs.has(row.id) && at >= firstMs - 30 * 60 * 1000
+            && (at < firstMs || at === firstMs && numericValue(row.messageId) < numericValue(first.messageId));
+        })
+        .sort((a, b) => (parseISO(b.messageDate)!.getTime() - parseISO(a.messageDate)!.getTime()) || numericValue(b.messageId) - numericValue(a.messageId)).slice(0, 20);
+      for (const row of previous) context.set(row.id, row);
+    }
+    for (const source of sources) {
+      let parent = source;
+      for (let depth = 0; depth < 3 && numericValue(parent.replyToMessageId) > 0; depth++) {
+        parent = tx.db.satiksmebot_chat_analyzer_message.id.find(`${source.chatId}:${parent.replyToMessageId}`);
+        if (!parent || parent.chatId !== source.chatId || parent.id === source.id) break;
+        if (!sourceIDs.has(parent.id)) context.set(parent.id, parent);
+      }
+    }
+    const messages = [...context.values()].sort((a, b) => a.messageDate.localeCompare(b.messageDate) || a.id.localeCompare(b.id)).map(row => {
+      const actions = rowsFrom(tx.db.satiksmebot_chat_analyzer_action.primaryMessageId.filter(row.id));
+      const incidentIds = new Set(actions.filter(action => action.state === 'applied').map(action => action.incidentId));
+      if (row.appliedActionId) { const proof = analyzerActionProof(tx, row.appliedActionId); if (proof) incidentIds.add(proof.incidentId); }
+      return { ...chatAnalyzerMessageRowToJSON(row), contextOnly: true, incidentIds: [...incidentIds] };
+    });
+    return serialize({ messages });
+  })
+);
+
+export const serviceBeginChatAnalyzerAnalysis = spacetimedb.procedure(
+  { name: named('service_begin_chat_analyzer_analysis') }, { sourceIdsJson: t.string() }, t.string(),
+  (ctx, { sourceIdsJson }) => ctx.withTx((tx) => {
+    requireServiceRole(tx);
+    const sources = analyzerMessageIDs(sourceIdsJson).map(id => tx.db.satiksmebot_chat_analyzer_message.id.find(id));
+    if (sources.some(row => !row)) throw new SenderError('analyzer source missing');
+    const messages = sources.filter(row => row.status === 'pending_analysis' && analyzerMessageDue(row, nowDate(tx).getTime()))
+      .map(row => ({ ...row, attempts: Number(row.attempts) + 1, processedAt: nowISO(tx), lastError: '' }));
+    for (const row of messages) saveAnalyzerMessage(tx, row);
+    return serialize({ messages: messages.map(row => {
+      // Derive the separate allowance from durable history; do not change stored message rows.
+      const batches = new Set(rowsFrom(tx.db.satiksmebot_chat_analyzer_batch_message.chatMessageId.filter(row.id)).map(link => link.batchId));
+      const unreadableAttempts = [...batches].filter(id => {
+        const batch = tx.db.satiksmebot_chat_analyzer_batch.id.find(id);
+        return batch?.status === 'failed' && batch.lastError === 'model_output_invalid';
+      }).length;
+      return { ...chatAnalyzerMessageRowToJSON(row), unreadableAttempts };
+    }) });
+  })
+);
+
+function analyzerPlanSources(tx: any, plan: any): any[] {
+  if (!Array.isArray(plan.sources) || !plan.sources.length || plan.sources.length > 5000) throw new SenderError('analyzer plan sources required');
+  const ids = new Set<string>();
+  const sources = plan.sources.map(source => {
+    const id = asString(source.id).trim();
+    if (!id || ids.has(id)) throw new SenderError('duplicate or missing analyzer source');
+    ids.add(id);
+    const row = tx.db.satiksmebot_chat_analyzer_message.id.find(id);
+    if (!row || !['pending_analysis', 'analyzed', 'failed'].includes(row.status)
+      || !Number.isSafeInteger(source.attempt) || Number(row.attempts) !== source.attempt) throw new SenderError('analyzer interpretation changed');
+    const nextAnalysisAt = asString(source.nextAnalysisAt).trim();
+    if (nextAnalysisAt && !parseISO(nextAnalysisAt)) throw new SenderError('analyzer nextAnalysisAt is invalid');
+    return { ...row, analysisJson: asString(source.analysisJson), lastError: asString(source.lastError), nextAnalysisAt };
+  });
+  if (sources.some(row => row.status !== sources[0].status)) throw new SenderError('analyzer source states differ');
+  return sources;
+}
+
+function analyzerBatchLinks(tx: any, batch: any, sources: any[], contextIDs: string[]): void {
+  for (const id of [...sources.map(row => row.id), ...contextIDs]) {
+    const row = tx.db.satiksmebot_chat_analyzer_message.id.find(id);
+    if (!row) throw new SenderError('analyzer context missing');
+    const linkID = `${batch.id}:${id}`;
+    tx.db.satiksmebot_chat_analyzer_batch_message.id.delete(linkID);
+    tx.db.satiksmebot_chat_analyzer_batch_message.insert({ id: linkID, batchId: batch.id, chatMessageId: id, messageId: row.messageId, status: row.status, processedAt: nowISO(tx) });
+  }
+  tx.db.satiksmebot_chat_analyzer_batch.id.delete(batch.id);
+  tx.db.satiksmebot_chat_analyzer_batch.insert(batch);
+}
+
+function analyzerRequest(payload: any): any {
+  const action = asString(payload?.action).trim();
+  const targetType = asString(payload?.targetType).trim();
+  const confidence = Number(payload?.confidence);
+  if (!['sighting', 'notice', 'confirmation', 'denial', 'cleared'].includes(action)
+    || !['stop', 'vehicle', 'area', 'incident'].includes(targetType)
+    || !Number.isFinite(confidence) || confidence < 0 || confidence > 1) throw new SenderError('invalid analyzer action request');
+  const vehicle = payload?.vehicle ? {
+    publicVehicleId: normalizePublicVehicleID(payload.vehicle.publicVehicleId),
+    latitude: payload.vehicle.latitude ?? undefined, longitude: payload.vehicle.longitude ?? undefined,
+    stopId: asString(payload.vehicle.stopId), mode: asString(payload.vehicle.mode), routeLabel: asString(payload.vehicle.routeLabel),
+    direction: asString(payload.vehicle.direction), destination: asString(payload.vehicle.destination),
+    departureSeconds: asInt(payload.vehicle.departureSeconds), liveRowId: asString(payload.vehicle.liveRowId),
+  } : undefined;
+  const area = payload?.area ? normalizeAreaReportInput(payload.area) : undefined;
+  if (targetType === 'vehicle' && !vehicle || targetType === 'area' && !area) throw new SenderError('analyzer target payload missing');
+  return { action, targetType, confidence, stopId: asString(payload?.stopId), incidentId: asString(payload?.incidentId), vehicleSnapshotAt: asString(payload?.vehicleSnapshotAt), vehicle, area };
+}
+
+export const serviceAcceptChatAnalyzerPlan = spacetimedb.procedure(
+  { name: named('service_accept_chat_analyzer_plan') }, { planJson: t.string() }, t.string(),
+  (ctx, { planJson }) => ctx.withTx((tx) => {
+    requireServiceRole(tx);
+    const plan = parseJSON(planJson, 'invalid analyzer plan');
+    const batch = sanitizeChatAnalyzerBatch(plan.batch);
+    const sources = analyzerPlanSources(tx, plan);
+    if (sources.some(row => row.status === 'failed') || plan.sources.some(source => asString(source.status).trim())) throw new SenderError('failed analyzer sources cannot be accepted');
+    if (sources[0].status === 'analyzed') return serialize({ accepted: true });
+    const sourceIDs = new Set(sources.map(row => row.id));
+    if (!Array.isArray(plan.actions) || plan.actions.length > 10000) throw new SenderError('invalid analyzer actions');
+    const ids = new Set<string>();
+    const signals = new Set<string>();
+    for (const item of plan.actions) {
+      const id = asString(item.id).trim();
+      const signalIndex = Number(item.signalIndex);
+      const primaryMessageId = asString(item.primaryMessageId);
+      const signal = `${primaryMessageId}/${signalIndex}`;
+      if (!/^chat-action-[0-9a-f]{24}$/.test(id) || ids.has(id) || signals.has(signal)
+        || !Number.isSafeInteger(signalIndex) || signalIndex < 1 || !sourceIDs.has(primaryMessageId)
+        || !Array.isArray(item.sourceMessageIds) || !item.sourceMessageIds.includes(primaryMessageId)
+        || item.sourceMessageIds.some(source => !sourceIDs.has(source))) throw new SenderError('invalid analyzer action ownership');
+      ids.add(id); signals.add(signal);
+    }
+    for (const item of plan.actions) {
+      const existing = tx.db.satiksmebot_chat_analyzer_action.id.find(item.id);
+      if (existing) {
+        if (existing.primaryMessageId !== item.primaryMessageId || existing.signalIndex !== item.signalIndex) throw new SenderError('analyzer action identity collision');
+        continue;
+      }
+      const request = analyzerRequest(item.request);
+      const primary = sources.find(row => row.id === item.primaryMessageId);
+      const dependency = asString(item.dependsOnActionId);
+      if (dependency && (!ids.has(dependency) || dependency === item.id || request.targetType !== 'incident'
+        || plan.actions.find(other => other.id === dependency)?.request?.targetType === 'incident')) throw new SenderError('invalid analyzer report dependency');
+      saveAnalyzerAction(tx, {
+        id: item.id, primaryMessageId: primary.id, signalIndex: item.signalIndex, sourceMessageIds: [...new Set(item.sourceMessageIds)],
+        batchId: batch.id, state: batch.dryRun ? 'skipped' : 'ready', request, dependsOnActionId: dependency,
+        targetKey: asString(item.targetKey), observedAt: primary.messageDate, acceptedAt: nowISO(tx),
+        completedAt: batch.dryRun ? nowISO(tx) : '', incidentId: '', lastError: batch.dryRun ? 'dry_run' : '',
+      });
+    }
+    for (const row of sources) saveAnalyzerMessage(tx, { ...row, status: 'analyzed', nextAnalysisAt: '' });
+    analyzerBatchLinks(tx, batch, sources, Array.isArray(plan.contextIds) ? plan.contextIds : []);
+    return serialize({ accepted: true });
+  })
+);
+
+export const serviceFailChatAnalyzerAnalysis = spacetimedb.reducer(
+  { name: named('service_fail_chat_analyzer_analysis') }, { failureJson: t.string() },
+  (ctx, { failureJson }) => {
+    requireServiceRole(ctx);
+    const plan = parseJSON(failureJson, 'invalid analyzer failure');
+    const batch = sanitizeChatAnalyzerBatch(plan.batch);
+    const sources = analyzerPlanSources(ctx, plan);
+    const statuses = plan.sources.map(source => asString(source.status).trim() || 'pending_analysis');
+    if (statuses.some(status => !['pending_analysis', 'failed'].includes(status) || status !== statuses[0])
+      || statuses[0] === 'failed' && sources.some(row => row.nextAnalysisAt)) throw new SenderError('invalid analyzer failure status');
+    if (sources[0].status === 'analyzed') {
+      if (statuses[0] === 'failed') throw new SenderError('analyzer interpretation already completed');
+      return;
+    }
+    if (sources[0].status === 'failed') {
+      if (statuses[0] !== 'failed' || sources.some(row => {
+        const saved = ctx.db.satiksmebot_chat_analyzer_message.id.find(row.id);
+        return saved.analysisJson !== row.analysisJson || saved.lastError !== row.lastError || asString(saved.nextAnalysisAt).trim() !== row.nextAnalysisAt;
+      })) throw new SenderError('analyzer failure changed');
+      return;
+    }
+    for (const row of sources) saveAnalyzerMessage(ctx, { ...row, status: statuses[0] });
+    analyzerBatchLinks(ctx, batch, sources, []);
+  }
+);
+
+function applyAnalyzerAction(tx: any, id: string, maxAgeSeconds: number, dedupeSeconds: number, minConfidence: number, vehicleValidationJson = ''): any {
+  let row = tx.db.satiksmebot_chat_analyzer_action.id.find(id);
+  if (!row) throw new SenderError('analyzer action missing');
+  if (row.state === 'applied' || row.state === 'skipped') return row;
+  if (row.state === 'legacy_unresolved') {
+    const proof = analyzerActionProof(tx, row.id);
+    return proof ? saveAnalyzerAction(tx, { ...row, state: 'applied', ...proof, lastError: '' }) : row;
+  }
+  const skip = (reason: string) => saveAnalyzerAction(tx, { ...row, state: 'skipped', completedAt: nowISO(tx), lastError: reason });
+  const request = row.request;
+  if (!request) throw new SenderError('accepted analyzer request missing');
+  const sources = row.sourceMessageIds.map(source => tx.db.satiksmebot_chat_analyzer_message.id.find(source));
+  const primary = tx.db.satiksmebot_chat_analyzer_message.id.find(row.primaryMessageId);
+  if (!primary || sources.some(source => !source)) throw new SenderError('accepted analyzer source missing');
+  const nowMs = nowDate(tx).getTime();
+  if (sources.some(source => {
+    const date = parseISO(source.messageDate)?.getTime();
+    return date === undefined || date > nowMs + 60000 || maxAgeSeconds > 0 && date < nowMs - maxAgeSeconds * 1000;
+  })) return skip('source_expired');
+  if (!/^[1-9][0-9]*$/.test(primary.senderId)) return skip('invalid_reporter');
+  if (request.targetType === 'vehicle') {
+    // A missing live feed defers ready work; terminal replay returned before this check.
+    if (!vehicleValidationJson) return row;
+    const current = parseJSON(vehicleValidationJson, 'invalid current vehicle validation');
+    const checkedMs = parseISO(asString(current.checkedAt))?.getTime() || 0;
+    if (checkedMs < nowMs - 30000 || checkedMs > nowMs + 60000) return row;
+    if (!current.publicVehicleId) return skip('vehicle_no_longer_current');
+    const updatedMs = parseISO(asString(current.updatedAt))?.getTime() || 0;
+    if (updatedMs < nowMs - 5 * 60 * 1000 || updatedMs > nowMs + 60000) return row;
+    const vehicle = request.vehicle;
+    if (!vehicle || current.publicVehicleId !== vehicle.publicVehicleId || current.mode !== vehicle.mode
+      || current.routeLabel !== vehicle.routeLabel || current.direction !== vehicle.direction) return skip('vehicle_target_changed');
+    const snapshotMs = parseISO(request.vehicleSnapshotAt)?.getTime() || 0;
+    if (snapshotMs <= 0 || snapshotMs > nowMs + 60000) return skip('vehicle_snapshot_unknown');
+  }
+
+  const clear = request.action === 'denial' || request.action === 'cleared';
+  const threshold = request.targetType === 'area' ? Math.min(minConfidence || 0.82, 0.8)
+    : clear ? Math.max(minConfidence || 0.82, row.dependsOnActionId ? 0.9 : 0.94) : minConfidence || 0.82;
+  if (request.confidence < threshold) return skip('low_confidence');
+  let incidentId = request.incidentId;
+  if (row.dependsOnActionId) {
+    const parent = tx.db.satiksmebot_chat_analyzer_action.id.find(row.dependsOnActionId);
+    if (!parent || parent.state === 'skipped') return skip('report_dependency_skipped');
+    if (parent.state !== 'applied') return row;
+    incidentId = parent.incidentId;
+  }
+  if (row.targetKey) {
+    const cutoff = nowMs - 5 * 60 * 1000;
+    if (rowsFrom(tx.db.satiksmebot_chat_analyzer_action.targetKey.filter(row.targetKey)).some(other => other.id !== row.id && other.state === 'applied' && (parseISO(other.completedAt)?.getTime() || 0) >= cutoff)
+      || rowsFrom(tx.db.satiksmebot_chat_analyzer_message.appliedTargetKey.filter(row.targetKey)).some(other => other.status === 'applied' && (parseISO(other.processedAt)?.getTime() || 0) >= cutoff)) return skip('target_duplicate_window');
+  }
+  const reporter = { stableId: `telegram:${primary.senderId}`, userId: primary.senderId };
+  const value = clear ? 'CLEARED' : 'ONGOING';
+  if (request.targetType === 'incident') {
+    const incident = tx.db.satiksmebot_public_incident.id.find(incidentId);
+    if (!incident || (parseISO(incident.lastReportAt)?.getTime() || 0) < nowMs - INCIDENT_LOOKBACK_MS) return skip('incident_not_active');
+    const existingVote = currentIncidentVote(tx, incidentId, reporter.stableId);
+    if (existingVote && (parseISO(existingVote.updatedAt)?.getTime() || 0) > (parseISO(row.observedAt)?.getTime() || 0)) return skip('observation_superseded');
+    if (sameVoteCooldownSeconds(tx, incidentId, reporter.stableId, value) > 0) return skip('same_vote');
+    if (countPublicVoteActionsForStableIdSince(tx, reporter.stableId, nowMs - VOTE_ACTION_WINDOW_MS) >= VOTE_ACTION_LIMIT) return skip('vote_action_limit');
+    recordReporterIncidentVote(tx, reporter, incidentId, value, 'telegram_chat', row.id, row.observedAt);
+    refreshPublicProjections(tx, new Set([incidentId]));
+  } else {
+    if (clear) return skip('invalid_report_action');
+    let payload: any = { id: row.id, ...reporter, hidden: false, createdAt: row.observedAt };
+    if (request.targetType === 'stop') {
+      if (!stopCatalogRow(tx, request.stopId)) return skip('stop_not_in_current_catalog');
+      payload.stopId = request.stopId;
+      incidentId = stopIncidentID(request.stopId);
+    } else if (request.targetType === 'vehicle') {
+      const vehicle = request.vehicle;
+      if (!vehicle) throw new SenderError('accepted analyzer vehicle missing');
+      payload = { ...payload, ...vehicle, stopId: '', scopeKey: opaqueVehicleScopeKey(vehicleScopeKey(vehicle)) };
+      if (vehicle.publicVehicleId && vehicle.latitude !== undefined && vehicle.longitude !== undefined
+        && publicTimestamp(request.vehicleSnapshotAt) === publicTimestamp(row.observedAt)) {
+        payload.sightingLocation = normalizePublicVehicleReportLocation(vehicle, request.vehicleSnapshotAt);
+      }
+      incidentId = vehicleIncidentID(payload.scopeKey);
+    } else {
+      if (!request.area) throw new SenderError('accepted analyzer area missing');
+      payload = { ...payload, ...normalizeAreaReportInput(request.area) };
+      payload.scopeKey = areaScopeKey(payload);
+      incidentId = areaIncidentID(payload.scopeKey);
+    }
+    const previous = currentIncidentVote(tx, incidentId, reporter.stableId);
+    if (previous && (parseISO(previous.updatedAt)?.getTime() || 0) > (parseISO(row.observedAt)?.getTime() || 0)) return skip('observation_superseded');
+    const vote = { ...reporter, incidentId, value, createdAt: previous?.createdAt || row.observedAt, updatedAt: row.observedAt };
+    const event = { ...reporter, id: row.id, incidentId, value, source: 'telegram_chat', createdAt: row.observedAt };
+    const result = request.targetType === 'stop'
+      ? recordServiceStopSightingWithVotePayload(tx, serialize(payload), serialize(vote), serialize(event), dedupeSeconds)
+      : request.targetType === 'vehicle'
+        ? recordServiceVehicleSightingWithVotePayload(tx, serialize(payload), serialize(vote), serialize(event), dedupeSeconds)
+        : recordServiceAreaReportWithVotePayload(tx, serialize(payload), serialize(vote), serialize(event), dedupeSeconds);
+    if (result.deduped && result.reason !== 'idempotent_replay') return skip(result.reason);
+  }
+  return saveAnalyzerAction(tx, { ...row, state: 'applied', incidentId, completedAt: nowISO(tx), lastError: '' });
+}
+
+export const serviceApplyChatAnalyzerAction = spacetimedb.procedure(
+  { name: named('service_apply_chat_analyzer_action') },
+  { id: t.string(), maxAgeSeconds: t.u32(), dedupeSeconds: t.u32(), minConfidence: t.number(), vehicleValidationJson: t.string() }, t.string(),
+  (ctx, args) => ctx.withTx((tx) => {
+    requireServiceRole(tx);
+    return serialize({ action: applyAnalyzerAction(tx, args.id, args.maxAgeSeconds, args.dedupeSeconds, args.minConfidence, args.vehicleValidationJson) });
   })
 );
 
@@ -3828,13 +4242,34 @@ export const serviceCleanupExpiredState = spacetimedb.procedure(
   (ctx, { nowIso, cutoffIso }) => ctx.withTx((tx) => {
     requireServiceRole(tx);
     const cutoffMs = parseISO(cutoffIso)?.getTime() || 0;
+    const cleanupNowMs = parseISO(asString(nowIso))?.getTime() || nowDate(tx).getTime();
+    const reportCutoffMs = cleanupNowMs - REPORT_RETENTION_MS;
+    const pendingClaims = rowsFrom(tx.db.satiksmebot_chat_analyzer_message.iter())
+      .filter(row => row.status === 'pending' && asString(row.appliedActionId).trim());
+    const unfinishedActions = [...rowsFrom(tx.db.satiksmebot_chat_analyzer_action.state.filter('ready')),
+      ...rowsFrom(tx.db.satiksmebot_chat_analyzer_action.state.filter('legacy_unresolved'))];
+    const protectedActionIDs = new Set([...pendingClaims.map(row => asString(row.appliedActionId).trim()), ...unfinishedActions.map(row => row.id)]);
+    const claimedSourceIDs = new Set([...pendingClaims.map(row => row.id), ...unfinishedActions.flatMap(row => row.sourceMessageIds)]);
+    const analyzerLinks = rowsFrom(tx.db.satiksmebot_chat_analyzer_batch_message.iter());
+    const claimedBatchIDs = new Set([...analyzerLinks.filter(link => claimedSourceIDs.has(link.chatMessageId)).map(link => link.batchId),
+      ...unfinishedActions.map(row => row.batchId).filter(Boolean)]);
+    const protectedContextIDs = new Set(analyzerLinks.filter(link => claimedBatchIDs.has(link.batchId)).map(link => link.chatMessageId));
+    const protectedVoteIDs = new Set<string>();
+    // Keep exact pending-claim proof and current votes whose commit-time cooldown
+    // still applies. Public projections continue to expire by observation time.
+    for (const event of tx.db.satiksmebot_incident_vote_event.iter()) {
+      const recordedMs = parseISO(asString(event.recordedAt).trim() || event.createdAt)?.getTime() || 0;
+      if (!protectedActionIDs.has(event.id) && recordedMs <= cleanupNowMs - SAME_VOTE_WINDOW_MS) continue;
+      const vote = tx.db.satiksmebot_incident_vote.id.find(`${event.incidentId}|${event.stableId}`);
+      if (vote && vote.value === event.value && vote.updatedAt === event.createdAt) protectedVoteIDs.add(vote.id);
+    }
     const affected = new Set<string>();
     let stopDeleted = 0;
     let vehicleDeleted = 0;
     let areaDeleted = 0;
     for (const row of rowsFrom(tx.db.satiksmebot_stop_sighting.iter())) {
       const createdMs = parseISO(asString(row.createdAt))?.getTime() || 0;
-      if (createdMs < cutoffMs) {
+      if (createdMs < reportCutoffMs && !protectedActionIDs.has(row.id)) {
         for (const id of reportProjectionIDs('stop', row)) affected.add(id);
         tx.db.satiksmebot_stop_sighting.id.delete(row.id);
         stopDeleted += 1;
@@ -3842,13 +4277,13 @@ export const serviceCleanupExpiredState = spacetimedb.procedure(
     }
     for (const row of rowsFrom(tx.db.satiksmebot_vehicle_sighting.iter())) {
       const createdMs = parseISO(asString(row.createdAt))?.getTime() || 0;
-      if (createdMs < cutoffMs) {
+      if (createdMs < reportCutoffMs && !protectedActionIDs.has(row.id)) {
         for (const id of reportProjectionIDs('vehicle', row)) affected.add(id);
         tx.db.satiksmebot_vehicle_sighting.id.delete(row.id);
         vehicleDeleted += 1;
       }
     }
-    const positionCutoffMs = (parseISO(asString(nowIso))?.getTime() || nowDate(tx).getTime()) - INCIDENT_LOOKBACK_MS;
+    const positionCutoffMs = cleanupNowMs - INCIDENT_LOOKBACK_MS;
     for (const row of rowsFrom(tx.db.satiksmebot_public_vehicle_report_position.iter())) {
       if ((parseISO(asString(row.reportedAt))?.getTime() || 0) <= positionCutoffMs) {
         tx.db.satiksmebot_public_vehicle_report_position.id.delete(row.id);
@@ -3856,7 +4291,7 @@ export const serviceCleanupExpiredState = spacetimedb.procedure(
     }
     for (const row of rowsFrom(tx.db.satiksmebot_area_report.iter())) {
       const createdMs = parseISO(asString(row.createdAt))?.getTime() || 0;
-      if (createdMs < cutoffMs) {
+      if (createdMs < reportCutoffMs && !protectedActionIDs.has(row.id)) {
         for (const id of reportProjectionIDs('area', row)) affected.add(id);
         tx.db.satiksmebot_area_report.id.delete(row.id);
         areaDeleted += 1;
@@ -3864,14 +4299,14 @@ export const serviceCleanupExpiredState = spacetimedb.procedure(
     }
     for (const row of rowsFrom(tx.db.satiksmebot_incident_vote.iter())) {
       const updatedMs = parseISO(asString(row.updatedAt))?.getTime() || 0;
-      if (updatedMs < cutoffMs) {
+      if (updatedMs < cutoffMs && !protectedVoteIDs.has(row.id)) {
         affected.add(row.incidentId);
         tx.db.satiksmebot_incident_vote.id.delete(row.id);
       }
     }
     for (const row of rowsFrom(tx.db.satiksmebot_incident_vote_event.iter())) {
-      const createdMs = parseISO(asString(row.createdAt))?.getTime() || 0;
-      if (createdMs < cutoffMs) {
+      const createdMs = Math.max(parseISO(asString(row.createdAt))?.getTime() || 0, parseISO(asString(row.recordedAt).trim())?.getTime() || 0);
+      if (createdMs < cutoffMs && !protectedActionIDs.has(row.id)) {
         affected.add(row.incidentId);
         tx.db.satiksmebot_incident_vote_event.id.delete(row.id);
       }
@@ -3891,11 +4326,11 @@ export const serviceCleanupExpiredState = spacetimedb.procedure(
     }
     for (const row of rowsFrom(tx.db.satiksmebot_chat_analyzer_message.iter())) {
       const receivedMs = parseISO(asString(row.receivedAt))?.getTime() || 0;
-      if (receivedMs < cutoffMs && row.status !== 'pending') {
+      if (receivedMs < cutoffMs && !['pending', 'pending_analysis'].includes(row.status) && !claimedSourceIDs.has(row.id) && !protectedContextIDs.has(row.id)) {
         tx.db.satiksmebot_chat_analyzer_message.id.delete(row.id);
       }
     }
-    const pendingLink = (link: any) => tx.db.satiksmebot_chat_analyzer_message.id.find(link.chatMessageId)?.status === 'pending';
+    const pendingLink = (link: any) => claimedBatchIDs.has(link.batchId) || ['pending', 'pending_analysis'].includes(tx.db.satiksmebot_chat_analyzer_message.id.find(link.chatMessageId)?.status);
     for (const batch of rowsFrom(tx.db.satiksmebot_chat_analyzer_batch.iter())) {
       if (!['completed', 'failed'].includes(batch.status) || (parseISO(batch.finishedAt || batch.startedAt)?.getTime() || 0) >= cutoffMs) continue;
       const links = rowsFrom(tx.db.satiksmebot_chat_analyzer_batch_message.batchId.filter(batch.id));
@@ -3908,6 +4343,11 @@ export const serviceCleanupExpiredState = spacetimedb.procedure(
         && (parseISO(link.processedAt)?.getTime() || 0) < cutoffMs && !pendingLink(link)) {
         tx.db.satiksmebot_chat_analyzer_batch_message.id.delete(link.id);
       }
+    }
+    // Minimal terminal receipts are permanent; chat text and frozen positions are not.
+    for (const action of rowsFrom(tx.db.satiksmebot_chat_analyzer_action.iter())) {
+      if (!['applied', 'skipped'].includes(action.state) || (parseISO(action.completedAt)?.getTime() || 0) >= cutoffMs) continue;
+      if (action.request || action.sourceMessageIds.length) saveAnalyzerAction(tx, { ...action, request: undefined, sourceMessageIds: [], batchId: '' });
     }
     refreshPublicProjections(tx, affected);
     return serialize({

@@ -6,8 +6,8 @@ import (
 	"os"
 	"strings"
 
-	"github.com/ropepop/ops/workloads/train-bot/internal/domain"
-	"github.com/ropepop/ops/workloads/train-bot/internal/scrape"
+	"github.com/exampleowner/ops/workloads/train-bot/internal/domain"
+	"github.com/exampleowner/ops/workloads/train-bot/internal/scrape"
 )
 
 func LoadSnapshotFile(path string, expectedServiceDate string) (string, []domain.TrainInstance, map[string][]domain.TrainStop, error) {

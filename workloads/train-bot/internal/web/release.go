@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	appversion "github.com/ropepop/ops/workloads/train-bot/internal/version"
+	appversion "github.com/exampleowner/ops/workloads/train-bot/internal/version"
 )
 
 type releaseInfo struct {

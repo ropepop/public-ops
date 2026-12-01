@@ -11,8 +11,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/ropepop/ops/workloads/ticket-remote/internal/config"
-	"github.com/ropepop/ops/workloads/ticket-remote/internal/phone"
+	"github.com/exampleowner/ops/workloads/ticket-remote/internal/config"
+	"github.com/exampleowner/ops/workloads/ticket-remote/internal/phone"
 )
 
 func form(req *requestContext) bool {
@@ -48,7 +48,7 @@ func input(req *requestContext, limit int64, names []string) (map[string]any, er
 	}
 	strict := names != nil
 	if names == nil {
-		names = []string{"action", "email", "role", "backendId", "operationId"}
+		names = []string{"action", "email", "role", "message", "backendId", "operationId"}
 	}
 	raw, err := req.prefixBytes(limit)
 	if err != nil {
@@ -159,13 +159,6 @@ func (a *App) health(s Snapshot) *Response {
 	s = redactStatistics(a.withActiveBackend(s))
 	delete(s, "memberHDRBoosts")
 	delete(s, "memberHDRPreferences")
-	p := object(s["phone"])
-	if raw := strings.TrimSpace(text(p, "healthJson")); raw != "" {
-		if value, err := decodeJSON([]byte(raw)); err == nil {
-			redactHealth(value)
-			p["healthJson"] = string(scriptJSON(value))
-		}
-	}
 	valid := text(object(s["ticket"]), "id") != ""
 	reasons := []string{}
 	if s["stateBackend"] == "memory" {
@@ -204,7 +197,7 @@ func redactHealth(value any) {
 	}
 }
 func (a *App) members(req *requestContext, m *Member) *Response {
-	reducer, email, role := "", "", ""
+	reducer, email, role, pauseMessage := "", "", "", ""
 	switch req.r.Method {
 	case http.MethodPost:
 		value, err := input(req, 1<<63-1, nil)
@@ -214,7 +207,8 @@ func (a *App) members(req *requestContext, m *Member) *Response {
 		email = normalizeEmail(text(value, "email"))
 		switch strings.ToLower(strings.TrimSpace(text(value, "action"))) {
 		case "remove":
-			reducer = "remove-member"
+			reducer = "pause-member-with-message"
+			pauseMessage = text(value, "message")
 		case "delete":
 			reducer = "delete-member"
 		default:
@@ -230,19 +224,22 @@ func (a *App) members(req *requestContext, m *Member) *Response {
 		return empty(405)
 	}
 	event := "member_upsert"
-	if reducer == "remove-member" {
+	if reducer == "remove-member" || reducer == "pause-member-with-message" {
 		event = "member_remove"
 	} else if reducer == "delete-member" {
 		event = "member_delete"
 	}
 	value := map[string]any{"ticketId": a.cfg.TicketID, "actorEmail": normalizeEmail(m.identity.Email), "email": email, "nowArg": time.Now().UTC()}
+	if reducer == "pause-member-with-message" {
+		value["message"] = pauseMessage
+	}
 	if reducer == "upsert-member" {
 		value["role"] = role
 	}
 	_, err := a.store.Reducer(req.r.Context(), reducer, value)
 	var s Snapshot
 	if err == nil {
-		if reducer == "remove-member" || reducer == "delete-member" {
+		if reducer == "remove-member" || reducer == "pause-member-with-message" || reducer == "delete-member" {
 			a.revokeMemberStreams(email)
 		}
 		s, err = a.store.Snapshot(req.r.Context())
@@ -264,7 +261,7 @@ func (a *App) members(req *requestContext, m *Member) *Response {
 		return apiError(status, code, err.Error())
 	}
 	s = a.withActiveBackend(s)
-	a.cacheSnapshot(s)
+	a.cacheMembership(s)
 	a.audit(m.identity.Email, event, nil)
 	if out := formRedirect(req); out != nil {
 		return out
@@ -346,7 +343,7 @@ func (a *App) switchBackend(req *requestContext, m *Member) *Response {
 		s = Snapshot(object(apiResponse(false, nil, nil)["state"]))
 	}
 	s = a.withActiveBackend(s)
-	a.cacheSnapshot(s)
+	a.cacheMembership(s)
 	a.audit(m.identity.Email, "phone_backend_switched", map[string]any{"from": old.ID, "to": b.ID})
 	if out := formRedirect(req); out != nil {
 		return out

@@ -3,7 +3,7 @@ package app
 import (
 	"time"
 
-	"github.com/ropepop/ops/workloads/train-bot/internal/domain"
+	"github.com/exampleowner/ops/workloads/train-bot/internal/domain"
 )
 
 type PublicTrainInstance struct {

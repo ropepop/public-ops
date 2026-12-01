@@ -19,7 +19,7 @@ def main():
     parser.add_argument('--minutes', type=int, default=60, help='Look back 1-7200 minutes; default 60')
     parser.add_argument('--limit', type=int, default=500, help='Return at most 1-1000 rows; default 500')
     parser.add_argument('--server', default='https://maincloud.spacetimedb.com')
-    parser.add_argument('--database', default='operational-logging-prod')
+    parser.add_argument('--database', default='example-service-05')
     args = parser.parse_args()
     if not re.fullmatch(r'[A-Za-z0-9._-]{1,80}', args.build):
         parser.error('build must contain 1-80 letters, digits, dots, underscores or hyphens')

@@ -22,7 +22,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/ropepop/ops/workloads/shared-go/telegramweb"
+	"github.com/exampleowner/ops/workloads/shared-go/telegramweb"
 	"satiksmebot/internal/bot"
 	"satiksmebot/internal/config"
 	"satiksmebot/internal/live"
@@ -197,10 +197,10 @@ func NewServer(
 		if server.spacetime == nil {
 			return nil, errors.New("SSO requires the existing public OIDC owner")
 		}
-		if cfg.SatiksmeWebPublicBaseURL != "https://kontrole.info" || server.spacetime.issuer != "https://kontrole.info/oidc" {
+		if cfg.SatiksmeWebPublicBaseURL != "https://example.invalid" || server.spacetime.issuer != "https://example.invalid/oidc" {
 			return nil, errors.New("SSO requires the canonical Kontrole origin and issuer")
 		}
-		sso, err := telegramweb.NewSSO(telegramweb.SSOConfig{Origin: "https://kontrole.info", Issuer: server.spacetime.issuer, ClientID: "kontrole-web-sso", PeerOrigin: "https://vilciens.kontrole.info", PeerIssuer: "https://vilciens.kontrole.info/oidc", PeerClientID: "vilciens-web-sso", PeerJWKSURL: "https://vilciens.kontrole.info/oidc/jwks.json"}, server.spacetime.inner, server.sessionSecret)
+		sso, err := telegramweb.NewSSO(telegramweb.SSOConfig{Origin: "https://example.invalid", Issuer: server.spacetime.issuer, ClientID: "example-service-04", PeerOrigin: "https://example.invalid", PeerIssuer: "https://example.invalid/oidc", PeerClientID: "example-service-09", PeerJWKSURL: "https://example.invalid/oidc/jwks.json"}, server.spacetime.inner, server.sessionSecret)
 		if err != nil {
 			server.Close()
 			return nil, err
@@ -491,14 +491,15 @@ func (s *Server) serveShell(w http.ResponseWriter, mode string, telegramMiniApp 
 	liveSnapshotLookupEnabled := s.browserLiveSnapshotLookupEnabled()
 	exposeSpacetimeConfig := browserDirectDataEnabled
 	cfg := map[string]any{
-		"basePath":          basePath,
-		"publicBaseURL":     s.cfg.SatiksmeWebPublicBaseURL,
-		"language":          defaultAppLanguage,
-		"mode":              mode,
-		"reportsChannelURL": s.cfg.ReportsChannelURL,
-		"bundleActiveURL":   bundleActiveURL,
-		"liveVehiclesURL":   basePath + "/api/v1/public/live-vehicles",
-		"ssoEnabled":        s.sso != nil,
+		"basePath":            basePath,
+		"publicBaseURL":       s.cfg.SatiksmeWebPublicBaseURL,
+		"language":            defaultAppLanguage,
+		"mode":                mode,
+		"areaMaxRadiusMeters": reports.MaxAreaRadiusMeters,
+		"reportsChannelURL":   s.cfg.ReportsChannelURL,
+		"bundleActiveURL":     bundleActiveURL,
+		"liveVehiclesURL":     basePath + "/api/v1/public/live-vehicles",
+		"ssoEnabled":          s.sso != nil,
 	}
 	if exposeSpacetimeConfig {
 		cfg["spacetimeEnabled"] = browserDirectDataEnabled
@@ -904,9 +905,6 @@ func (s *Server) healthSnapshot(ctx context.Context, now time.Time, options heal
 		if chatAnalyzerStatus.ConsecutiveProcessErrors > 0 || chatAnalyzerStatus.LastBatchStatus == "failed" {
 			reasons = append(reasons, "chat_analyzer_process_error")
 		}
-		if chatAnalyzerStatus.ModelCircuitOpenUntil.After(now) {
-			reasons = append(reasons, "chat_analyzer_model_circuit_open")
-		}
 	}
 
 	uptimeSeconds := int64(0)
@@ -1001,8 +999,6 @@ func (s *Server) healthSnapshot(ctx context.Context, now time.Time, options heal
 			"lastBatchStatus":              emptyToNil(chatAnalyzerStatus.LastBatchStatus),
 			"selectedModel":                emptyToNil(chatAnalyzerStatus.SelectedModel),
 			"lastErrorCode":                emptyToNil(chatAnalyzerStatus.LastErrorCode),
-			"modelCircuitOpenUntil":        optionalTimeValue(chatAnalyzerStatus.ModelCircuitOpenUntil),
-			"staleBatchesRecovered":        chatAnalyzerStatus.StaleBatchesRecovered,
 		},
 		"db": map[string]any{
 			"writable": dbWritable,
@@ -1387,17 +1383,7 @@ func (s *Server) handleAuthTelegramConfig(w http.ResponseWriter, r *http.Request
 		return
 	}
 	cookie.Path = s.cookiePath()
-	if s.sso != nil {
-		cookie.Name = hostSessionCookieName
-		cookie.Path = "/"
-	}
 	http.SetCookie(w, cookie)
-	if s.sso != nil {
-		http.SetCookie(w, clearSessionCookie(s.cookiePath()))
-		if s.cookiePath() != "/" {
-			http.SetCookie(w, clearSessionCookie("/"))
-		}
-	}
 	http.SetCookie(w, clearLoginStateCookie(s.cookiePath()))
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":            true,
@@ -1443,7 +1429,7 @@ func (s *Server) handleAuthTelegramComplete(w http.ResponseWriter, r *http.Reque
 			writeError(w, http.StatusUnauthorized, "missing login nonce")
 			return
 		}
-		loginNonce, parseErr := parseLoginNonce(s.sessionSecret, nonceCookie.Value, now)
+		loginNonce, parseErr := telegramweb.ParseLoginNonce(s.sessionSecret, nonceCookie.Value, now)
 		if parseErr != nil {
 			writeError(w, http.StatusUnauthorized, "invalid login nonce")
 			return
@@ -2267,7 +2253,7 @@ func (s *Server) contentSecurityPolicy(scriptNonce string, allowTelegramWebApp b
 	scriptSources = append(scriptSources, "https://oauth.telegram.org")
 	if allowTelegramWebApp {
 		scriptSources = append(scriptSources, "https://telegram.org")
-		frameAncestors = []string{"https://web.telegram.org"}
+		frameAncestors = []string{"https://example.invalid"}
 	}
 	return strings.Join([]string{
 		"default-src 'self'",

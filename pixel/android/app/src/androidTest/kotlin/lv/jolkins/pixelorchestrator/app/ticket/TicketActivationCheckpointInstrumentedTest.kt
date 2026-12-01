@@ -60,7 +60,9 @@ class TicketActivationCheckpointInstrumentedTest {
       assertFalse(ticketActivationCheckpointSafeToClearAfterTerminalFinalization(retained, "synthetic-command", terminal))
       assertEquals(retained, store.load())
       if (phase != "write") {
-        val proven = requireNotNull(store.recordActivationProven(retained, "synthetic-activation"))
+        val binding = requireNotNull(TicketVisualRenewalBinding.fromKey("a".repeat(24)))
+        val proven = requireNotNull(store.recordActivationProven(retained, "synthetic-activation", terminal.completedAt, binding))
+        assertEquals(proven, TicketActivationCheckpointStore(fixtureContext).load())
         assertTrue(ticketActivationCheckpointSafeToClearAfterTerminalFinalization(proven, "synthetic-command",
           terminal.copy(status = "succeeded", phase = "activation_proven", ok = true,
             reason = "ticket_action_registered", currentView = TicketVisualActionView.ACTIVATED_CURRENT,

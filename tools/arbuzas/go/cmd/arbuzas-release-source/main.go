@@ -11,7 +11,7 @@ import (
 )
 
 var roots = []string{
-	"infra/example.invalid/docker", "infra/example.invalid/qbittorrent", "infra/example.invalid/jellyfin", "infra/example.invalid/tiny-vless",
+	"infra/example.invalid/docker", "infra/example.invalid/qbittorrent", "infra/example.invalid/jellyfin", "infra/example.invalid/media-sftp", "infra/example.invalid/tiny-vless",
 	"tools/example.invalid", "workloads/shared-go", "workloads/shared-web", "workloads/train-bot",
 	"workloads/satiksme-bot", "workloads/ticket-remote", "workloads/qbittorrent-housekeeper", "workloads/tuvuma",
 }

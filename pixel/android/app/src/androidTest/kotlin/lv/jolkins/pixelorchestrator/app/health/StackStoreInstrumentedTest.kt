@@ -22,11 +22,11 @@ class StackStoreInstrumentedTest {
     val liveBefore = liveConfig.readBytes()
     val dir = File(context.filesDir, "native-store-acceptance")
     val phase = InstrumentationRegistry.getArguments().getString("store_phase") ?: "roundtrip"
-    val config = StackConfigV1(remote = RemoteConfig(dohPathToken = "synthetic-test-only", adminUsername = "acceptance-ā"))
+    val config = StackConfigV1(vpn = VpnConfig(hostname = "acceptance-ā"))
     val state = StackStateV1(
       bootPath = BootPath.PROVIDER_HOOK, supervisorLoopHeartbeatEpochSeconds = 1790000001,
       services = mapOf("vpn" to ServiceRuntimeState(ServiceStatus.DEGRADED, 7, "synthetic")),
-      lastHealthSnapshot = HealthSnapshot(rootGranted = true, evidence = mapOf("synthetic" to "value")),
+      lastHealthSnapshot = HealthSnapshot(deviceAccessGranted = true, evidence = mapOf("synthetic" to "value")),
       operationLog = listOf(OperationEvent(1790000001, "vpn", "check", false, "synthetic"))
     )
     val configPath = File(dir, "config.json").toPath()
@@ -58,10 +58,6 @@ class StackStoreInstrumentedTest {
       assertEquals(0x180, Os.stat(configPath.toString()).st_mode and 0x1ff)
       assertEquals(0x180, Os.stat(statePath.toString()).st_mode and 0x1ff)
       assertEquals("{\"schema\":", File(dir, "state.json.interrupted.tmp").readText())
-      assertEquals("***redacted***", SecretRedactor.redact(config, false).remote.dohPathToken)
-      val legacy = """{"remote":{"dohSecretToken":"synthetic-legacy"}}"""
-      File(dir, "legacy.json").writeText(legacy)
-      assertEquals("synthetic-legacy", StackStore(File(dir, "legacy.json").toPath(), statePath).loadConfigOrDefault().remote.dohPathToken)
       instrumentation.sendStatus(0, Bundle().apply {
         putString("store_phase", phase)
         putString("store_process_id", android.os.Process.myPid().toString())

@@ -38,10 +38,16 @@ func (c *Client) text(raw []byte) {
 		c.signal()
 	}
 }
-func (c *Client) config(raw, frame []byte, expected *uint64) {
+func (c *Client) seedVideo(raw []byte, frame *Frame, sliderMark sliderFrameMark) {
+	// A live phone update may have already configured this client.
+	var initialGeneration uint64
+	c.config(raw, frame, sliderMark, &initialGeneration)
+}
+func (c *Client) config(raw []byte, frame *Frame, sliderMark sliderFrameMark, expected *uint64) {
 	c.videoMu.Lock()
+	c.video.publicSliderRevisionOnly = c.trial != nil
 	writing := c.video.handoffInflight()
-	ok := c.video.enqueueConfig(raw, frame, expected)
+	ok := c.video.enqueueConfig(raw, frame, sliderMark, expected)
 	c.videoMu.Unlock()
 	if ok {
 		if writing {
@@ -51,9 +57,9 @@ func (c *Client) config(raw, frame []byte, expected *uint64) {
 		}
 	}
 }
-func (c *Client) frame(raw []byte) {
+func (c *Client) frame(frame *Frame, sliderMark sliderFrameMark) {
 	c.videoMu.Lock()
-	ok := c.video.ready && c.video.enqueueFrame(raw)
+	ok := c.video.ready && c.video.enqueueFrame(frame, sliderMark)
 	c.videoMu.Unlock()
 	if ok {
 		c.signal()

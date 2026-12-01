@@ -199,71 +199,9 @@ func (owner *ticketRuntime) stop(deep bool) int {
 		pause("0.2")
 	}
 	if owner.serviceActive() {
-		return fail("Ticket service did not quiesce; secure capture saved state was not touched")
+		return fail("Ticket service did not quiesce")
 	}
-	if owner.restore() {
-		return 0
-	}
-	return fail("Ticket secure capture settings were not exactly restored; saved state was retained")
-}
-
-func (owner *ticketRuntime) restore() bool {
-	if interrupted.Load() != 0 {
-		return false
-	}
-	record := joined(owner.base, "state/ro-debuggable-before-ticket")
-	debug := func() string { return lifecycleText([]string{"getprop", "ro.debuggable"}) }
-	secure := func() string { return lifecycleText([]string{"settings", "get", "secure", "disable_secure_windows"}) }
-	validDebug := func(value string) bool { return value == "0" || value == "1" }
-	validSecure := func(value string) bool { return value == "0" || value == "1" || value == "null" }
-	if !exists(record) {
-		d, s := debug(), secure()
-		if !validDebug(d) || !validSecure(s) {
-			return false
-		}
-		if s != "1" {
-			return true
-		}
-		lifecycleEffect([]string{"settings", "put", "secure", "disable_secure_windows", "0"})
-		lifecycleEffect([]string{"resetprop", "ro.debuggable", "0"})
-		currentDebug, currentSecure := debug(), secure()
-		return currentDebug == "0" && currentSecure == "0"
-	}
-	raw, err := os.ReadFile(record)
-	if err != nil {
-		return false
-	}
-	lines := strings.Split(lossy(raw), "\n")
-	savedDebug := strings.ReplaceAll(lines[0], "\r", "")
-	savedSecure := ""
-	if len(lines) > 1 {
-		savedSecure = strings.ReplaceAll(lines[1], "\r", "")
-	}
-	if !validDebug(savedDebug) {
-		return false
-	}
-	if savedSecure == "" {
-		savedSecure = "0"
-		temporary := fmt.Sprintf("%s.tmp.%d", record, os.Getpid())
-		if os.WriteFile(temporary, []byte(savedDebug+"\n"+savedSecure+"\n"), 0666) != nil {
-			return false
-		}
-		lifecycleEffect([]string{"chmod", "600", temporary})
-		if !lifecycleEffect([]string{"mv", temporary, record}) {
-			lifecycleEffect([]string{"rm", "-f", temporary})
-			return false
-		}
-	} else if !validSecure(savedSecure) {
-		return false
-	}
-	if savedSecure == "null" {
-		lifecycleEffect([]string{"settings", "delete", "secure", "disable_secure_windows"})
-	} else {
-		lifecycleEffect([]string{"settings", "put", "secure", "disable_secure_windows", savedSecure})
-	}
-	lifecycleEffect([]string{"resetprop", "ro.debuggable", savedDebug})
-	currentDebug, currentSecure := debug(), secure()
-	return currentDebug == savedDebug && currentSecure == savedSecure && lifecycleEffect([]string{"rm", "-f", record}) && !exists(record)
+	return 0
 }
 
 type lifecycleLock struct{ directory, owner string }

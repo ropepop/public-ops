@@ -1,9 +1,9 @@
 import {SenderError,t} from 'spacetimedb/server';
 import {db,type Context} from './schema';
-import type {TicketremoteTrainCheckinAccount} from './types';
 import {viewerActor,isMember,isGuestActor} from './auth';
 import {cleanTicket,memberId,validIdentifier,now} from './primitives';
-import {replacePolicyTimer} from './boundaries';
+import {replacePolicyTimer} from './policy_timers';
+import type {TicketremoteTrainCheckinAccount} from './types';
 
 const ACTIVE_MS=2400000n,HISTORY_MS=7200000n;
 function account(ctx:Context,id:string):TicketremoteTrainCheckinAccount{

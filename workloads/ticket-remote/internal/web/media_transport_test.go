@@ -1,10 +1,16 @@
 package web
 
 import (
+	"context"
 	"encoding/binary"
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 	"time"
+
+	"github.com/coder/websocket"
+	"github.com/exampleowner/ops/workloads/ticket-remote/internal/phone"
 )
 
 func mediaFrame(epoch, sequence uint64) []byte {
@@ -15,6 +21,146 @@ func mediaFrame(epoch, sequence uint64) []byte {
 	}
 	return append(raw, 0, 0, 0, 1, 0x65, 0x88)
 }
+func TestViewersShareTheCalibratedPictureAndKeepTheirOwnReceipts(t *testing.T) {
+	now := nowUS()
+	config, _ := json.Marshal(canonicalConfig(10, 100000))
+	hub := Hub{epoch: 10, valid: true, configRaw: config, clockBounded: true, clockAt: now,
+		clockGeneration: 7, clockOffset: 2000, uncertainty: 100}
+	input := mediaFrame(10, 1)
+	captured := parseFrame(input).stages[0]
+	first := hub.forward(input, now)
+	mustMedia(t, first != nil && &first.data[0] == &input[0])
+	wire := parseFrame(first.data)
+	mustMedia(t, wire.stages == first.stages && wire.stages[0] == captured+2000 &&
+		wire.calibration == first.calibration && wire.uncertainty == first.uncertainty)
+	live, joining := newVideoQueue(), newVideoQueue()
+	mustMedia(t, live.enqueueConfig(config, nil, sliderFrameMark{}, nil))
+	mustMedia(t, live.configWritten(mediaControl(t, &live)) && live.enqueueFrame(first, sliderFrameMark{}))
+	_, cached, mark := hub.warmStart(now)
+	mustMedia(t, cached == first && joining.enqueueConfig(config, cached, mark, nil))
+	mustMedia(t, joining.configWritten(mediaControl(t, &joining)))
+	slow := mediaPicture(t, &joining)
+	delivered := mediaPicture(t, &live)
+	mustMedia(t, slow.Frame == first && delivered.Frame == first && slow != delivered)
+	live.frameWritten(delivered, time.Now())
+	mustMedia(t, live.feedback(mediaFeedback(10, 1, 1, 1)).presented && joining.presented == 0)
+	next := hub.forward(mediaFrame(10, 2), nowUS())
+	mustMedia(t, next != nil && next != first && live.enqueueFrame(next, sliderFrameMark{}))
+	mustMedia(t, hub.lastFrame == next && live.pending.Frame == next && slow.sequence == 1 && parseFrame(slow.data).sequence == 1)
+}
+
+func TestViewerOpeningKeepsNewerConfigurationAndPicture(t *testing.T) {
+	client := &Client{video: newVideoQueue()}
+	cached, _ := json.Marshal(canonicalConfig(10, 100000))
+	live, _ := json.Marshal(canonicalConfig(11, 101000))
+	client.config(live, parseFrame(mediaFrame(11, 2)), sliderFrameMark{}, nil)
+	client.seedVideo(cached, parseFrame(mediaFrame(10, 1)), sliderFrameMark{})
+
+	config := mediaControl(t, &client.video)
+	if config.epoch != 11 {
+		t.Fatalf("opening sent cached epoch %d over live epoch 11", config.epoch)
+	}
+	picture := mediaPicture(t, &client.video)
+	if picture.epoch != 11 || picture.sequence != 2 {
+		t.Fatalf("opening sent picture %d:%d, want 11:2", picture.epoch, picture.sequence)
+	}
+}
+
+func TestQueuedViewerConfigWakesPhoneBeforeBrowserWrite(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	const epoch = 10
+	requests := make(chan uint64, 2)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		socket, err := websocket.Accept(w, req, nil)
+		if err != nil {
+			return
+		}
+		defer socket.CloseNow()
+		config, _ := json.Marshal(canonicalConfig(epoch, 100000))
+		if err := socket.Write(ctx, websocket.MessageText, config); err != nil {
+			return
+		}
+		for {
+			_, raw, err := socket.Read(ctx)
+			if err != nil {
+				return
+			}
+			msg, _ := decodeJSON(raw)
+			if command := object(msg); text(command, "type") == "capture_demand" {
+				got, _ := uintValue(command["streamEpoch"])
+				select {
+				case requests <- got:
+				case <-ctx.Done():
+					return
+				}
+			}
+		}
+	}))
+	defer server.Close()
+	relay := phone.NewRelay(phone.RelayConfig{
+		BaseURL: server.URL, RequestTimeout: time.Second,
+		ReconnectMinDelay: time.Second, ReconnectMaxDelay: time.Second,
+	})
+	client := &Client{video: newVideoQueue(), done: make(chan struct{})}
+	app := &App{relay: relay, clients: map[string]*Client{"viewer": client}}
+	run, stop := context.WithCancel(ctx)
+	r := &Runtime{app: app, ctx: run, cancel: stop}
+	relay.SetHandlers(r.phoneEvent, nil)
+	defer func() { r.close(); relay.Wait(ctx) }()
+	start := time.Now()
+	relay.AddViewer()
+	select {
+	case got := <-requests:
+		if got != epoch {
+			t.Fatalf("initial capture used epoch %d, want %d", got, epoch)
+		}
+		t.Logf("local private dial and first capture demand: %v", time.Since(start))
+	case <-time.After(500 * time.Millisecond):
+		t.Fatal("phone waited for the browser to write its queued config")
+	}
+	for range 4 {
+		r.requestCapture()
+	}
+	select {
+	case got := <-requests:
+		t.Fatalf("queued config issued another demand for epoch %d", got)
+	case <-time.After(30 * time.Millisecond):
+	}
+	client.videoMu.Lock()
+	defer client.videoMu.Unlock()
+	mustMedia(t, client.video.enqueueFrame(parseFrame(mediaFrame(epoch, 1)), sliderFrameMark{}))
+	mustMedia(t, mediaControl(t, &client.video).epoch == epoch)
+	mustMedia(t, mediaPicture(t, &client.video).epoch == epoch)
+}
+
+func TestPageWarmthFollowsItsOwnDeadline(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	relay := phone.NewRelay(phone.RelayConfig{})
+	r := &Runtime{app: &App{relay: relay}, ctx: ctx, cancel: cancel, leases: map[string]*lease{}, refs: map[string]int{}}
+	defer r.close()
+	const session, run = "viewer", "ticket.startup.00000000000000000000000000000000"
+	// A delayed page cannot grant another thirty seconds after its warm deadline.
+	r.openPage(session, run, time.Now().Add(-31*time.Minute))
+	if relay.Snapshot().Viewers != 0 {
+		t.Fatal("an expired page still kept the phone warm")
+	}
+	r.openPage(session, run, time.Now())
+	trace := r.joinOpening(session, run)
+	if trace == "" {
+		t.Fatal("socket could not join its page opening")
+	}
+	r.retainOpening(session, 30*time.Second, "public_open_grace", trace)
+	r.releaseOpening(session, trace, true)
+	if relay.Snapshot().Viewers != 1 {
+		t.Fatal("releasing socket grace also released the page")
+	}
+	r.quiesce()
+	if relay.Snapshot().Viewers != 0 {
+		t.Fatal("cold reset retained page warmth")
+	}
+}
+
 func mediaFeedback(epoch, generation, received, presented uint64) []byte {
 	raw, _ := json.Marshal(map[string]any{"type": "stream_feedback", "version": 2, "epoch": epoch, "configGeneration": generation, "receivedSequence": received, "decodedSequence": received, "renderedSequence": received, "presentedSequence": presented, "renderedKeyframeSequence": received, "decoderQueueSize": 0, "renderedVisualAgeMillis": 55, "ageKnown": true, "visibility": "visible"})
 	return raw
@@ -40,132 +186,4 @@ func mediaPicture(t *testing.T, q *VideoQueue) *QueuedFrame {
 		t.Fatal("expected admitted picture")
 	}
 	return item.frame
-}
-func TestSlowViewerLatestPictureAndActualReceipt(t *testing.T) {
-	q := newVideoQueue()
-	config, _ := json.Marshal(canonicalConfig(10, 100000))
-	mustMedia(t, q.enqueueConfig(config, nil, nil))
-	mustMedia(t, q.configWritten(mediaControl(t, &q)))
-	mustMedia(t, q.useful(10))
-	mustMedia(t, q.enqueueFrame(mediaFrame(10, 1)))
-	first := mediaPicture(t, &q)
-	mustMedia(t, q.feedback(mediaFeedback(10, 1, 1, 0)).released)
-	mustMedia(t, q.useful(10))
-	mustMedia(t, q.streamingUntil.IsZero())
-	q.frameWritten(first, time.Now())
-	mustMedia(t, q.streamingUntil.Equal(first.expiresAt()) && q.streamingUntil.Before(time.Now().Add(4*time.Second)))
-	mustMedia(t, q.receiptDeadline.IsZero())
-	mustMedia(t, !q.feedback(mediaFeedback(10, 1, 99, 99)).presented)
-	mustMedia(t, q.enqueueFrame(mediaFrame(10, 2)))
-	second := mediaPicture(t, &q)
-	q.frameWritten(second, time.Now())
-	mustMedia(t, q.enqueueFrame(mediaFrame(10, 3)))
-	mustMedia(t, q.enqueueFrame(mediaFrame(10, 4)))
-	mustMedia(t, q.nextItem() == nil)
-	mustMedia(t, !q.feedback(mediaFeedback(10, 2, 2, 2)).released)
-	mustMedia(t, q.feedback(mediaFeedback(10, 1, 2, 2)).released)
-	latest := mediaPicture(t, &q)
-	mustMedia(t, latest.meta.sequence == 4)
-	q.frameWritten(latest, time.Now())
-	mustMedia(t, !q.feedback(mediaFeedback(10, 1, 3, 3)).presented)
-	mustMedia(t, q.expireReceipt(time.Now().Add(4*time.Second)))
-	mustMedia(t, q.closeReason == "receipt_timeout" && q.streamingUntil.IsZero())
-	mustMedia(t, !q.enqueueFrame(mediaFrame(10, 5)))
-}
-func TestConfigReplacementFencesCompletionsAndFreshness(t *testing.T) {
-	q := newVideoQueue()
-	config, _ := json.Marshal(canonicalConfig(10, 100000))
-	q.enqueueConfig(config, nil, nil)
-	first := mediaControl(t, &q)
-	q.configWritten(first)
-	clockAt := time.Now()
-	probe := func(generation uint64, id string, at time.Time) []byte {
-		raw, _ := json.Marshal(map[string]any{"type": "clock_probe", "version": 1, "probeId": id,
-			"configGeneration": generation, "clientSendUnixMicros": clockAt.UnixMicro()})
-		return q.clockResponse(raw, at.UnixMicro(), at)
-	}
-	mustMedia(t, len(probe(1, "generation-one-first", clockAt)) > 0)
-	mustMedia(t, len(probe(1, "generation-one-throttled", clockAt.Add(100*time.Millisecond))) == 0)
-	q.enqueueFrame(mediaFrame(10, 1))
-	old := mediaPicture(t, &q)
-	q.frameWritten(old, time.Now())
-	mustMedia(t, !q.streamingUntil.IsZero())
-	expected := uint64(1)
-	q.enqueueConfig(config, nil, &expected)
-	mustMedia(t, q.streamingUntil.IsZero())
-	q.frameWritten(old, time.Now())
-	mustMedia(t, q.writtenSequence == 0 && q.streamingUntil.IsZero() && q.receiptDeadline.IsZero())
-	mustMedia(t, !q.configWritten(first) && !q.enqueueConfig(config, nil, &expected))
-	mustMedia(t, q.configWritten(mediaControl(t, &q)))
-	mustMedia(t, len(probe(1, "generation-one-retired", clockAt.Add(125*time.Millisecond))) == 0)
-	if len(probe(2, "generation-two-first", clockAt.Add(150*time.Millisecond))) == 0 {
-		t.Fatal("the replacement generation must accept its first clock probe immediately")
-	}
-	mustMedia(t, len(probe(2, "generation-two-throttled", clockAt.Add(200*time.Millisecond))) == 0)
-	mustMedia(t, len(probe(2, "generation-two-next", clockAt.Add(400*time.Millisecond))) > 0)
-	mustMedia(t, !q.feedback(mediaFeedback(10, 1, 1, 1)).released)
-	stale := mediaFrame(10, 2)
-	binary.BigEndian.PutUint64(stale[37:45], uint64(nowUS()-3100000))
-	mustMedia(t, !q.enqueueFrame(stale))
-	future := mediaFrame(10, 3)
-	binary.BigEndian.PutUint64(future[37:45], uint64(nowUS()+300000))
-	mustMedia(t, !q.enqueueFrame(future))
-}
-func TestExactCandidateUsesReceiptCreditAndCannotExtendDeadline(t *testing.T) {
-	q := newVideoQueue()
-	config := canonicalConfig(10, 100000)
-	config["controlCodeHandoffVersion"] = 1
-	raw, _ := json.Marshal(config)
-	q.enqueueConfig(raw, nil, nil)
-	q.configWritten(mediaControl(t, &q))
-	mustMedia(t, q.armRequest("request-a", 1))
-	mediaControl(t, &q)
-	q.enqueueFrame(mediaFrame(10, 1))
-	q.frameWritten(mediaPicture(t, &q), time.Now())
-	deadline := time.Now().UnixMilli() + 10000
-	candidate := func(sequence uint64, at int64) Candidate {
-		return Candidate{requestID: "request-a", epoch: 10, sequence: sequence, ackDeadlineMS: at}
-	}
-	mustMedia(t, q.enqueueCandidate(mediaFrame(10, 2), candidate(2, deadline)))
-	mustMedia(t, !q.enqueueFrame(mediaFrame(10, 3)) && q.nextItem() == nil)
-	mustMedia(t, q.enqueueCandidate(mediaFrame(10, 4), candidate(4, deadline+10000)))
-	mustMedia(t, q.feedback(mediaFeedback(10, 1, 1, 1)).released)
-	result := mediaPicture(t, &q)
-	mustMedia(t, result.meta.sequence == 4 && result.candidate.ackDeadlineMS == deadline)
-	mustMedia(t, !q.enqueueCandidate(mediaFrame(10, 5), candidate(5, deadline)))
-	q.frameWritten(result, time.Now())
-	mustMedia(t, !q.enqueueCandidate(mediaFrame(10, 4), candidate(4, deadline)))
-	value, _ := decodeJSON(mediaFeedback(10, 1, 4, 4))
-	object(value)["visibility"] = "hidden"
-	raw, _ = json.Marshal(value)
-	q.feedback(raw)
-	mustMedia(t, !q.armed("request-a") && !q.enqueueCandidate(mediaFrame(10, 6), candidate(6, deadline)))
-}
-func TestConfigReplacementCancelsCandidateTransportOnly(t *testing.T) {
-	for _, candidate := range []bool{false, true} {
-		q := newVideoQueue()
-		config := canonicalConfig(10, 100000)
-		config["controlCodeHandoffVersion"] = 1
-		raw, _ := json.Marshal(config)
-		q.enqueueConfig(raw, nil, nil)
-		q.configWritten(mediaControl(t, &q))
-		if candidate {
-			q.armRequest("request", 1)
-			mediaControl(t, &q)
-			q.enqueueCandidate(mediaFrame(10, 1), Candidate{requestID: "request", epoch: 10, sequence: 1, ackDeadlineMS: time.Now().UnixMilli() + 10000})
-		} else {
-			q.enqueueFrame(mediaFrame(10, 1))
-		}
-		writing := mediaPicture(t, &q)
-		client := &Client{video: q, wake: make(chan struct{}, 1), done: make(chan struct{})}
-		raw, _ = json.Marshal(canonicalConfig(11, 100001))
-		client.config(raw, nil, nil)
-		closed := false
-		select {
-		case <-client.done:
-			closed = true
-		default:
-		}
-		mustMedia(t, closed == candidate && writing.meta.epoch == 10)
-	}
 }

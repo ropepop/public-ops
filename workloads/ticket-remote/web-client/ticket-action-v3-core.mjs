@@ -96,11 +96,22 @@ export function ticketActionV3ActionsByAuthority(actions) {
 
 export function ticketActionV3ActivationTerminalMessage(action) {
   if (!action || !ACTIVATION_TARGETS.has(String(action.target || ''))) return '';
+  if (action.status === 'succeeded') {
+    return action.phase === 'activation_proven' && action.currentView === 'activated_current'
+      ? 'Atvērtā biļete ir reģistrēta un vizuāli apstiprināta.' : 'Reģistrāciju neizdevās apstiprināt.';
+  }
   if (!['failed', 'needs_attention'].includes(String(action.status || ''))) return '';
   switch (String(action.phase || '')) {
+    case 'rejected':
+      if (action.reason !== 'slider_proof_stale') return 'Reģistrācijas pieprasījums netika pieņemts. Vilkšana netika nosūtīta.';
+      return 'To pašu atvērto biļeti neizdevās apstiprināt; nekas netika pavilkts.';
     case 'not_dispatched':
       if (action.reason === 'ticket_action_accessibility_unavailable') {
         return 'Tālruņa vadība nav pieejama. Vilkšana netika nosūtīta; īpašniekam jāpārbauda tālrunis.';
+      }
+      if (action.target === 'open_latest_and_register' && action.currentView === 'latest_unactivated' &&
+          action.reason === 'ticket_action_visual_unproved') {
+        return 'Nereģistrēta biļete ir atvērta. Reģistrācijas vilkšana netika nosūtīta.';
       }
       return 'To pašu atvērto biļeti neizdevās apstiprināt; nekas netika pavilkts.';
     case 'retry_not_dispatched':
@@ -110,7 +121,7 @@ export function ticketActionV3ActivationTerminalMessage(action) {
     case 'outcome_unknown':
       return 'Vilkšanas rezultātu nevarēja droši apstiprināt. Pirms jauna mēģinājuma pārbaudi biļeti vēlreiz.';
     default:
-      return '';
+      return action.status === 'needs_attention' ? 'Reģistrāciju neizdevās apstiprināt.' : '';
   }
 }
 

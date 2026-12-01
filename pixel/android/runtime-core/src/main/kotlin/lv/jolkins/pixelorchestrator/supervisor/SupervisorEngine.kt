@@ -15,7 +15,6 @@ import lv.jolkins.pixelorchestrator.coreconfig.ServiceStatus
 import lv.jolkins.pixelorchestrator.coreconfig.StackConfigV1
 import lv.jolkins.pixelorchestrator.coreconfig.StackStateV1
 import lv.jolkins.pixelorchestrator.coreconfig.StackStore
-import lv.jolkins.pixelorchestrator.health.HealthScope
 import lv.jolkins.pixelorchestrator.health.RuntimeHealthChecker
 
 class SupervisorEngine(
@@ -152,62 +151,22 @@ class SupervisorEngine(
     check(stopOk) { "Component $component stop failed before restart" }
   }
 
-  override suspend fun runHealthCheck(scope: HealthScope): HealthSnapshot {
+  override suspend fun runHealthCheck(): HealthSnapshot {
     val config = configProvider()
     var snapshot = augmentComponentHealth(healthChecker.check(config), config)
-    val trainBotTunnelFailureCount =
-      nextTrainBotTunnelFailureCount(
-        trainBotHealthy = snapshot.trainBotHealthy,
-        tunnelFailure = snapshot.trainBotTunnelFailure()
-      )
-    val satiksmeBotTunnelFailureCount =
-      nextSatiksmeBotTunnelFailureCount(
-        satiksmeBotHealthy = snapshot.satiksmeBotHealthy,
-        tunnelFailure = snapshot.satiksmeBotTunnelFailure()
-      )
-    snapshot = snapshot
-      .withTrainBotTunnelFailureCount(trainBotTunnelFailureCount)
-      .withSatiksmeBotTunnelFailureCount(satiksmeBotTunnelFailureCount)
     val state = stateStore.loadStateOrDefault()
       .withModuleHealth(snapshot)
       .copy(lastHealthSnapshot = snapshot)
-      .appendEvent("health", "check", true, "scope=$scope")
+      .appendEvent("health", "check", true, "scope=FULL")
 
     stateStore.saveState(state)
     return snapshot
-  }
-
-  override suspend fun syncDdnsNow() {
-    val controller = components["ddns"] ?: return
-    val ok = controller.start()
-    val state = stateStore.loadStateOrDefault()
-      .appendEvent("ddns", "sync_now", ok, "manual")
-      .markComponent("ddns", if (ok) ServiceStatus.RUNNING else ServiceStatus.DEGRADED, if (ok) "" else "sync failed")
-
-    stateStore.saveState(state)
   }
 
   private suspend fun runLoop() {
     while (scope.isActive) {
       val config = configProvider()
       var snapshot = augmentComponentHealth(healthChecker.check(config), config)
-      val remoteEnabled = config.remote.dohEnabled || config.remote.dotEnabled
-      val remoteEscalationEnabled =
-        remoteEnabled && config.supervision.enforceRemoteListeners && config.remote.watchdogEscalateRuntimeRestart
-      val dnsRestartHealthy = snapshot.dnsHealthy && (!remoteEscalationEnabled || snapshot.remoteHealthy)
-      val trainBotTunnelFailureCount =
-        nextTrainBotTunnelFailureCount(
-          trainBotHealthy = snapshot.trainBotHealthy,
-          tunnelFailure = snapshot.trainBotTunnelFailure()
-        )
-      val satiksmeBotTunnelFailureCount =
-        nextSatiksmeBotTunnelFailureCount(
-          satiksmeBotHealthy = snapshot.satiksmeBotHealthy,
-          tunnelFailure = snapshot.satiksmeBotTunnelFailure()
-        )
-      snapshot = snapshot
-        .withTrainBotTunnelFailureCount(trainBotTunnelFailureCount)
-        .withSatiksmeBotTunnelFailureCount(satiksmeBotTunnelFailureCount)
       val previousState = stateStore.loadStateOrDefault()
       val initialState = previousState
         .withModuleHealth(snapshot)
@@ -215,11 +174,6 @@ class SupervisorEngine(
       val networkObservation = observeNetworkState(previousState, initialState, snapshot, config)
       var state = networkObservation.state
         .withSupervisorStatus(ServiceStatus.RUNNING)
-
-      val dnsOutcome =
-        if (isComponentEnabled("dns", config)) restartDnsIfUnhealthy(snapshot, state, config, remoteEscalationEnabled)
-        else RestartOutcome(state)
-      state = dnsOutcome.state
 
       val vpnRequired = config.vpn.enabled || (config.modules["vpn"]?.enabled ?: false)
       val managementOutcome = recoverManagementPath(snapshot, state, config, vpnRequired, networkObservation.convergenceActive)
@@ -245,40 +199,17 @@ class SupervisorEngine(
         name = "cpu_frequency"
       )
 
-      val trainOutcome = restartTrainBotIfUnhealthy(snapshot, state, config)
-      state = trainOutcome.state
-
-      val satiksmeOutcome = restartSatiksmeBotIfUnhealthy(snapshot, state, config)
-      state = satiksmeOutcome.state
-
-      val notifierOutcome =
-        if (isComponentEnabled("site_notifier", config)) restartIfUnhealthy("site_notifier", snapshot.siteNotifierHealthy, state)
-        else RestartOutcome(state)
-      state = notifierOutcome.state
-
-      val subscriptionEnabled = isComponentEnabled("subscription_bot", config)
-      val subscriptionOutcome =
-        restartIfUnhealthy("subscription_bot", if (subscriptionEnabled) snapshot.subscriptionBotHealthy else true, state)
-      state = subscriptionOutcome.state
-
       val genericOutcome = restartGenericScriptComponents(state, config)
       state = genericOutcome.state
 
-      state = syncDdnsIfDue(state, config, snapshot, networkObservation)
-      state = observeRemoteHealth(state, snapshot)
       state = observeManagementHealth(state, snapshot)
       stateStore.saveState(state.withSupervisorLoopHeartbeat())
 
       val restartDelayMillis = listOf(
-        dnsOutcome.delayMillis,
         managementOutcome.delayMillis,
         managementAuthOutcome.delayMillis,
         sshOutcome.delayMillis,
         vpnOutcome.delayMillis,
-        trainOutcome.delayMillis,
-        satiksmeOutcome.delayMillis,
-        notifierOutcome.delayMillis,
-        subscriptionOutcome.delayMillis,
         genericOutcome.delayMillis
       ).maxOrNull() ?: 0L
       if (restartDelayMillis > 0L) {
@@ -291,78 +222,6 @@ class SupervisorEngine(
       }
       delay(pollSeconds * 1000L)
     }
-  }
-
-  private suspend fun restartTrainBotIfUnhealthy(
-    snapshot: HealthSnapshot,
-    state: StackStateV1,
-    config: StackConfigV1
-  ): RestartOutcome {
-    if (!isComponentEnabled("train_bot", config)) {
-      unhealthyCounts["train_bot"] = 0
-      backoffs["train_bot"]?.reset()
-      return RestartOutcome(state)
-    }
-    if (snapshot.trainBotHealthy) {
-      unhealthyCounts["train_bot"] = 0
-      backoffs["train_bot"]?.reset()
-      return RestartOutcome(state)
-    }
-
-    val failureCount = unhealthyCounts["train_bot"] ?: 0
-    if (snapshot.trainBotTunnelFailure()) {
-      val threshold = config.supervision.unhealthyFails.coerceAtLeast(1)
-      if (failureCount < threshold) {
-        return RestartOutcome(
-          state = state
-            .appendEvent("train_bot", "health_unhealthy", false, "tunnel/public probe failed count=$failureCount threshold=$threshold")
-            .markComponent(
-              "train_bot",
-              ServiceStatus.DEGRADED,
-              "tunnel/public probe failed ($failureCount/$threshold)",
-              countAsRestart = false
-            )
-        )
-      }
-    }
-
-    return restartIfUnhealthy("train_bot", false, state)
-  }
-
-  private suspend fun restartSatiksmeBotIfUnhealthy(
-    snapshot: HealthSnapshot,
-    state: StackStateV1,
-    config: StackConfigV1
-  ): RestartOutcome {
-    if (!isComponentEnabled("satiksme_bot", config)) {
-      unhealthyCounts["satiksme_bot"] = 0
-      backoffs["satiksme_bot"]?.reset()
-      return RestartOutcome(state)
-    }
-    if (snapshot.satiksmeBotHealthy) {
-      unhealthyCounts["satiksme_bot"] = 0
-      backoffs["satiksme_bot"]?.reset()
-      return RestartOutcome(state)
-    }
-
-    val failureCount = unhealthyCounts["satiksme_bot"] ?: 0
-    if (snapshot.satiksmeBotTunnelFailure()) {
-      val threshold = config.supervision.unhealthyFails.coerceAtLeast(1)
-      if (failureCount < threshold) {
-        return RestartOutcome(
-          state = state
-            .appendEvent("satiksme_bot", "health_unhealthy", false, "tunnel/public probe failed count=$failureCount threshold=$threshold")
-            .markComponent(
-              "satiksme_bot",
-              ServiceStatus.DEGRADED,
-              "tunnel/public probe failed ($failureCount/$threshold)",
-              countAsRestart = false
-            )
-        )
-      }
-    }
-
-    return restartIfUnhealthy("satiksme_bot", false, state)
   }
 
   private suspend fun restartGenericScriptComponents(
@@ -533,105 +392,12 @@ class SupervisorEngine(
     )
   }
 
-  private suspend fun restartDnsIfUnhealthy(
-    snapshot: HealthSnapshot,
-    state: StackStateV1,
-    config: StackConfigV1,
-    remoteEscalationEnabled: Boolean
-  ): RestartOutcome {
-    val remotePublicFailure = remoteEscalationEnabled && snapshot.dnsHealthy && remotePublicContractFailed(snapshot)
-    if (!remotePublicFailure) {
-      unhealthyCounts["dns_remote"] = 0
-      if (snapshot.dnsHealthy) {
-        backoffs["dns"]?.reset()
-        return RestartOutcome(state)
-      }
-      return restartIfUnhealthy("dns", false, state)
-    }
-
-    val nextFailureCount = (unhealthyCounts["dns_remote"] ?: 0) + 1
-    unhealthyCounts["dns_remote"] = nextFailureCount
-    val threshold = config.supervision.unhealthyFails.coerceAtLeast(1)
-    if (nextFailureCount < threshold) {
-      return RestartOutcome(
-        state = state
-          .appendEvent("dns", "health_unhealthy", false, "remote/public probe failed count=$nextFailureCount threshold=$threshold")
-          .markComponent(
-            "dns",
-            ServiceStatus.DEGRADED,
-            "remote/public probe failed ($nextFailureCount/$threshold)",
-            countAsRestart = false
-          )
-      )
-    }
-
-    unhealthyCounts["dns_remote"] = 0
-    return restartIfUnhealthy("dns", false, state)
-  }
-
-  private fun remotePublicContractFailed(snapshot: HealthSnapshot): Boolean {
-    val evidence = snapshot.evidence
-    if (evidence["remote_public_probe_available"] != "true") return false
-
-    val publicRootCode = evidence["remote_public_root_code"].orEmpty()
-    val publicTokenizedCode = evidence["remote_public_doh_tokenized_code"].orEmpty()
-    val publicBareCode = evidence["remote_public_doh_bare_code"].orEmpty()
-    val publicIdentityCode = evidence["remote_public_identity_inject_code"].orEmpty()
-    val dohEndpointMode = evidence["doh_endpoint_mode"].orEmpty()
-    val rootHealthy = evidence["remote_public_root_healthy"] == "true"
-    val dohContractHealthy = evidence["remote_public_doh_contract"] == "true"
-    val identityRequired = evidence["identity_frontend_required"] == "true"
-    val publicIdentityHealthy = evidence["remote_public_identity_frontend_healthy"] == "true"
-
-    val rootInconclusive = publicProbeInconclusive(publicRootCode)
-    val dohInconclusive = when (dohEndpointMode) {
-      "tokenized", "dual" -> publicProbeInconclusive(publicTokenizedCode) || publicProbeInconclusive(publicBareCode)
-      "native" -> publicProbeInconclusive(publicBareCode)
-      else -> publicProbeInconclusive(publicTokenizedCode) && publicProbeInconclusive(publicBareCode)
-    }
-    val identityInconclusive = publicProbeInconclusive(publicIdentityCode)
-
-    return (!rootInconclusive && !rootHealthy) ||
-      (!dohInconclusive && !dohContractHealthy) ||
-      (identityRequired && !identityInconclusive && !publicIdentityHealthy)
-  }
-
-  private fun publicProbeInconclusive(code: String): Boolean = code == "000"
-
   private fun observeNetworkState(
     previousState: StackStateV1,
     state: StackStateV1,
     snapshot: HealthSnapshot,
     config: StackConfigV1
   ): NetworkObservation = SupervisorState.network(previousState, state, snapshot, config, System.currentTimeMillis() / 1000)
-
-  private fun directPublicPathFailed(snapshot: HealthSnapshot): Boolean {
-    return snapshot.evidence["direct_public_path_healthy"] == "false"
-  }
-
-  private fun directPublicTransitioning(snapshot: HealthSnapshot): Boolean {
-    return snapshot.evidence["direct_public_transitioning"] == "true"
-  }
-
-  private fun nextTrainBotTunnelFailureCount(trainBotHealthy: Boolean, tunnelFailure: Boolean): Int {
-    if (trainBotHealthy || !tunnelFailure) {
-      unhealthyCounts["train_bot"] = 0
-      return 0
-    }
-    val next = (unhealthyCounts["train_bot"] ?: 0) + 1
-    unhealthyCounts["train_bot"] = next
-    return next
-  }
-
-  private fun nextSatiksmeBotTunnelFailureCount(satiksmeBotHealthy: Boolean, tunnelFailure: Boolean): Int {
-    if (satiksmeBotHealthy || !tunnelFailure) {
-      unhealthyCounts["satiksme_bot"] = 0
-      return 0
-    }
-    val next = (unhealthyCounts["satiksme_bot"] ?: 0) + 1
-    unhealthyCounts["satiksme_bot"] = next
-    return next
-  }
 
   private suspend fun restartIfUnhealthy(name: String, healthy: Boolean, state: StackStateV1): RestartOutcome =
     lifecycleMutex.withLock { restartIfUnhealthyOwned(name, healthy, state) }
@@ -710,75 +476,6 @@ class SupervisorEngine(
     )
   }
 
-  private suspend fun syncDdnsIfDue(
-    state: StackStateV1,
-    config: StackConfigV1,
-    snapshot: HealthSnapshot,
-    networkObservation: NetworkObservation
-  ): StackStateV1 {
-    if (!config.ddns.enabled) return state
-    val controller = components["ddns"] ?: return state
-
-    val now = System.currentTimeMillis() / 1000
-    val intervalSeconds = config.ddns.intervalSeconds.coerceAtLeast(1)
-    val convergenceIntervalSeconds = config.supervision.networkConvergencePollSeconds.coerceAtLeast(1)
-    val ddnsState = state.services["ddns"] ?: ServiceRuntimeState()
-    val ageSeconds = if (ddnsState.lastStartedEpochSeconds <= 0L) Long.MAX_VALUE else now - ddnsState.lastStartedEpochSeconds
-    val stickNewIp = config.ddns.movePolicy.trim().lowercase() == "stick_new_ip"
-    val directPublicFailed = directPublicPathFailed(snapshot)
-    val directPublicInTransition = directPublicTransitioning(snapshot)
-    val directPublicNeedsSync = directPublicFailed || directPublicInTransition
-    val immediateReason = when {
-      !snapshot.ddnsHealthy -> "unhealthy"
-      config.ddns.syncOnNetworkChange && stickNewIp && networkObservation.publicIpv4Changed -> "public_ip_changed"
-      config.ddns.syncOnNetworkChange && stickNewIp && networkObservation.fingerprintChanged -> "network_change"
-      else -> null
-    }
-    val retryDue = when {
-      directPublicNeedsSync && config.ddns.syncOnNetworkChange && stickNewIp && networkObservation.convergenceActive ->
-        ageSeconds >= convergenceIntervalSeconds
-      !snapshot.ddnsHealthy -> true
-      else -> ageSeconds >= intervalSeconds
-    }
-    val reason = immediateReason ?: when {
-      ddnsState.lastStartedEpochSeconds <= 0L -> "first_run"
-      directPublicFailed && config.ddns.syncOnNetworkChange && stickNewIp && retryDue -> "direct_public_failed"
-      directPublicInTransition && config.ddns.syncOnNetworkChange && stickNewIp && retryDue -> "direct_public_transition"
-      retryDue && ageSeconds >= intervalSeconds -> "interval_elapsed"
-      else -> null
-    }
-    if (reason == null) return state
-
-    val ok = controller.start()
-    return state
-      .appendEvent("ddns", "auto_sync", ok, "reason=${reason} age=${if (ageSeconds == Long.MAX_VALUE) "never" else ageSeconds}s")
-      .markComponent("ddns", if (ok) ServiceStatus.RUNNING else ServiceStatus.DEGRADED, if (ok) "" else "sync failed")
-  }
-
-  private fun observeRemoteHealth(state: StackStateV1, snapshot: HealthSnapshot): StackStateV1 {
-    val healthy = snapshot.remoteHealthy && !directPublicPathFailed(snapshot)
-    val current = state.services["remote"] ?: ServiceRuntimeState()
-    if (healthy) {
-      backoffs["remote"]?.reset()
-      return if (current.status == ServiceStatus.DEGRADED || current.status == ServiceStatus.CRASH_LOOP) {
-        state
-          .markComponent("remote", ServiceStatus.RUNNING, "", countAsRestart = false)
-          .appendEvent("remote", "health_recovered", true, "watchdog owned")
-      } else {
-        state
-      }
-    }
-
-    return if (current.status != ServiceStatus.DEGRADED) {
-      val reason = if (directPublicPathFailed(snapshot)) "direct public path degraded" else "remote healthcheck failed"
-      state
-        .markComponent("remote", ServiceStatus.DEGRADED, reason, countAsRestart = false)
-        .appendEvent("remote", "health_unhealthy", false, reason)
-    } else {
-      state
-    }
-  }
-
   private fun observeManagementHealth(state: StackStateV1, snapshot: HealthSnapshot): StackStateV1 =
     SupervisorState.observe(state, "management", snapshot, System.currentTimeMillis() / 1000)
 
@@ -795,11 +492,10 @@ class SupervisorEngine(
   }
 
   private fun isComponentEnabled(name: String, config: StackConfigV1): Boolean {
+    if (name !in ACTIVE_COMPONENT_NAMES) return false
     val moduleEnabled = config.modules[name]?.enabled ?: true
     return when (name) {
       "vpn" -> moduleEnabled && config.vpn.enabled
-      "ddns" -> moduleEnabled && config.ddns.enabled
-      "remote" -> moduleEnabled && (config.remote.dohEnabled || config.remote.dotEnabled)
       else -> moduleEnabled
     }
   }
@@ -892,18 +588,6 @@ class SupervisorEngine(
   private fun ensureBackoffPolicy(name: String, config: StackConfigV1 = configProvider()) {
     if (!backoffs.containsKey(name)) {
       val (initialSeconds, maxSeconds, rapidWindowSeconds, maxRapidRestarts) = when (name) {
-        "train_bot" -> listOf(
-          config.trainBot.backoffInitialSeconds,
-          config.trainBot.backoffMaxSeconds,
-          config.trainBot.rapidWindowSeconds,
-          config.trainBot.maxRapidRestarts
-        )
-        "satiksme_bot" -> listOf(
-          config.satiksmeBot.backoffInitialSeconds,
-          config.satiksmeBot.backoffMaxSeconds,
-          config.satiksmeBot.rapidWindowSeconds,
-          config.satiksmeBot.maxRapidRestarts
-        )
         "ssh" -> listOf(
           config.ssh.backoffInitialSeconds,
           config.ssh.backoffMaxSeconds,
@@ -915,12 +599,6 @@ class SupervisorEngine(
           config.vpn.backoffMaxSeconds,
           config.vpn.rapidWindowSeconds,
           config.vpn.maxRapidRestarts
-        )
-        "site_notifier" -> listOf(
-          config.siteNotifier.backoffInitialSeconds,
-          config.siteNotifier.backoffMaxSeconds,
-          config.siteNotifier.rapidWindowSeconds,
-          config.siteNotifier.maxRapidRestarts
         )
         else -> listOf(
           config.supervision.backoffInitialSeconds,
@@ -938,63 +616,13 @@ class SupervisorEngine(
     }
   }
 
-  private fun HealthSnapshot.trainBotTunnelFailure(): Boolean {
-    return evidence["train_bot_tunnel_enabled"] == "true" && evidence["train_bot_tunnel_healthy"] == "false"
-  }
-
-  private fun HealthSnapshot.satiksmeBotTunnelFailure(): Boolean {
-    if (satiksmeBotHealthy) return false
-    return when (evidence["satiksme_bot_failure_reason"].orEmpty()) {
-      "tunnel_supervisor_missing",
-      "tunnel_pid_missing",
-      "tunnel_probe_unavailable",
-      "public_root_failed",
-      "public_app_failed" -> true
-      else -> false
-    }
-  }
-
-  private fun HealthSnapshot.withTrainBotTunnelFailureCount(count: Int): HealthSnapshot {
-    val module = moduleHealth["train_bot"]
-    val updatedModuleHealth =
-      if (module == null) {
-        moduleHealth
-      } else {
-        moduleHealth + ("train_bot" to module.copy(details = module.details + ("tunnel_failure_count" to count.toString())))
-      }
-    return copy(
-      moduleHealth = updatedModuleHealth,
-      evidence = evidence + ("train_bot_tunnel_failure_count" to count.toString())
-    )
-  }
-
-  private fun HealthSnapshot.withSatiksmeBotTunnelFailureCount(count: Int): HealthSnapshot {
-    val module = moduleHealth["satiksme_bot"]
-    val updatedModuleHealth =
-      if (module == null) {
-        moduleHealth
-      } else {
-        moduleHealth + ("satiksme_bot" to module.copy(details = module.details + ("tunnel_failure_count" to count.toString())))
-      }
-    return copy(
-      moduleHealth = updatedModuleHealth,
-      evidence = evidence + ("satiksme_bot_tunnel_failure_count" to count.toString())
-    )
-  }
-
   companion object {
+    private val ACTIVE_COMPONENT_NAMES = setOf("ssh", "vpn", "management", "ticket_screen", "runtime_cleanup", "cpu_frequency")
     private val EXPLICITLY_MANAGED_COMPONENT_NAMES = setOf(
-      "dns",
       "ssh",
       "vpn",
-      "ddns",
-      "remote",
       "management",
-      "cpu_frequency",
-      "train_bot",
-      "satiksme_bot",
-      "site_notifier",
-      "subscription_bot"
+      "cpu_frequency"
     )
   }
 }

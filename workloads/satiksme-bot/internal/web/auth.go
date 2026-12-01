@@ -1,20 +1,12 @@
 package web
 
 import (
-	"crypto/hmac"
-	"crypto/rand"
-	"crypto/sha256"
-	"crypto/subtle"
-	"encoding/base64"
-	"encoding/hex"
-	"encoding/json"
 	"errors"
-	"fmt"
 	"net/http"
 	"strings"
 	"time"
 
-	"github.com/ropepop/ops/workloads/shared-go/telegramweb"
+	"github.com/exampleowner/ops/workloads/shared-go/telegramweb"
 )
 
 const (
@@ -31,11 +23,6 @@ type telegramAuth = telegramweb.Auth
 
 type sessionClaims = telegramweb.SessionClaims
 
-type loginNonceClaims struct {
-	Nonce     string `json:"nonce"`
-	ExpiresAt int64  `json:"exp"`
-}
-
 func loadSessionSecret(path string) ([]byte, error) {
 	return telegramweb.LoadSessionSecret(path, "satiksme web session secret")
 }
@@ -48,10 +35,6 @@ func verifyTelegramAuthAge(auth telegramAuth, maxAge time.Duration, now time.Tim
 		return errors.New("Telegram login is too old")
 	}
 	return nil
-}
-
-func normalizeTelegramBotUsername(raw string) string {
-	return strings.TrimSpace(strings.TrimPrefix(raw, "@"))
 }
 
 func issueSessionCookie(secret []byte, auth telegramAuth, now time.Time) (*http.Cookie, error) {
@@ -75,21 +58,13 @@ func parseSession(secret []byte, raw string, now time.Time) (sessionClaims, erro
 	return telegramweb.ParseSession(secret, raw, now)
 }
 
-func issueLoginNonceCookie(secret []byte, ttl time.Duration, now time.Time) (loginNonceClaims, *http.Cookie, error) {
+func issueLoginNonceCookie(secret []byte, ttl time.Duration, now time.Time) (telegramweb.LoginNonceClaims, *http.Cookie, error) {
 	if ttl <= 0 {
 		ttl = 10 * time.Minute
 	}
-	nonce, err := randomHexToken(16)
+	claims, value, err := telegramweb.IssueLoginNonce(secret, ttl, now)
 	if err != nil {
-		return loginNonceClaims{}, nil, err
-	}
-	claims := loginNonceClaims{
-		Nonce:     nonce,
-		ExpiresAt: now.UTC().Add(ttl).Unix(),
-	}
-	value, err := signLoginNonceClaims(secret, claims)
-	if err != nil {
-		return loginNonceClaims{}, nil, err
+		return telegramweb.LoginNonceClaims{}, nil, err
 	}
 	return claims, &http.Cookie{
 		Name:     loginNonceCookieName,
@@ -100,20 +75,6 @@ func issueLoginNonceCookie(secret []byte, ttl time.Duration, now time.Time) (log
 		Secure:   true,
 		SameSite: http.SameSiteLaxMode,
 	}, nil
-}
-
-func parseLoginNonce(secret []byte, raw string, now time.Time) (loginNonceClaims, error) {
-	claims, err := parseLoginNonceClaims(secret, raw)
-	if err != nil {
-		return loginNonceClaims{}, err
-	}
-	if now.UTC().Unix() > claims.ExpiresAt {
-		return loginNonceClaims{}, errors.New("login nonce expired")
-	}
-	if strings.TrimSpace(claims.Nonce) == "" {
-		return loginNonceClaims{}, errors.New("invalid login nonce")
-	}
-	return claims, nil
 }
 
 func clearSessionCookie(path string) *http.Cookie {
@@ -128,63 +89,12 @@ func clearLoginNonceCookie(path string) *http.Cookie {
 	return expiredCookie(loginNonceCookieName, path)
 }
 
-func clearLegacyLoginNonceCookie(path string) *http.Cookie {
-	return clearLoginNonceCookie(path)
-}
-
 func sessionLanguageCode(raw string) string {
 	language := strings.ToLower(strings.TrimSpace(raw))
 	if language == "" {
 		return defaultAppLanguage
 	}
 	return language
-}
-
-func signLoginNonceClaims(secret []byte, claims loginNonceClaims) (string, error) {
-	payload, err := json.Marshal(claims)
-	if err != nil {
-		return "", fmt.Errorf("marshal login nonce claims: %w", err)
-	}
-	signature := authHMACSHA256(secret, payload)
-	return base64.RawURLEncoding.EncodeToString(payload) + "." + base64.RawURLEncoding.EncodeToString(signature), nil
-}
-
-func parseLoginNonceClaims(secret []byte, raw string) (loginNonceClaims, error) {
-	if strings.TrimSpace(raw) == "" {
-		return loginNonceClaims{}, errors.New("missing login nonce")
-	}
-	parts := strings.Split(raw, ".")
-	if len(parts) != 2 {
-		return loginNonceClaims{}, errors.New("invalid login nonce format")
-	}
-	payload, err := base64.RawURLEncoding.DecodeString(parts[0])
-	if err != nil {
-		return loginNonceClaims{}, fmt.Errorf("decode login nonce payload: %w", err)
-	}
-	signature, err := base64.RawURLEncoding.DecodeString(parts[1])
-	if err != nil {
-		return loginNonceClaims{}, fmt.Errorf("decode login nonce signature: %w", err)
-	}
-	expected := authHMACSHA256(secret, payload)
-	if len(signature) != len(expected) || subtle.ConstantTimeCompare(signature, expected) != 1 {
-		return loginNonceClaims{}, errors.New("invalid login nonce signature")
-	}
-	var claims loginNonceClaims
-	if err := json.Unmarshal(payload, &claims); err != nil {
-		return loginNonceClaims{}, fmt.Errorf("decode login nonce claims: %w", err)
-	}
-	return claims, nil
-}
-
-func randomHexToken(size int) (string, error) {
-	if size <= 0 {
-		size = 16
-	}
-	raw := make([]byte, size)
-	if _, err := rand.Read(raw); err != nil {
-		return "", fmt.Errorf("generate login token: %w", err)
-	}
-	return hex.EncodeToString(raw), nil
 }
 
 func expiredCookie(name string, path string) *http.Cookie {
@@ -202,10 +112,4 @@ func expiredCookie(name string, path string) *http.Cookie {
 		SameSite: http.SameSiteLaxMode,
 		Expires:  time.Unix(0, 0).UTC(),
 	}
-}
-
-func authHMACSHA256(key []byte, data []byte) []byte {
-	mac := hmac.New(sha256.New, key)
-	_, _ = mac.Write(data)
-	return mac.Sum(nil)
 }

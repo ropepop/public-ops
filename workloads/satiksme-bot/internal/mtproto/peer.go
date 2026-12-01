@@ -7,7 +7,7 @@ import (
 	"github.com/gotd/td/tg"
 )
 
-// Rust admits descriptors and names checkpoints; this boundary only constructs
+// The analyzer admits descriptors and names checkpoints; this boundary only constructs
 // SDK peers and resolves a prepared username through Telegram.
 func ResolvePeer(ctx context.Context, api *tg.Client, peer adapterPeer) (tg.InputPeerClass, error) {
 	switch peer.Kind {

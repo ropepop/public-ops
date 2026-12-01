@@ -59,20 +59,17 @@ object NotificationHelper {
       intent,
       PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
     )
-    val automationSummary = automationSnapshot.notificationSummary()
     val touchBrightnessSummary = automationSnapshot.touchBrightnessNotificationSummary()
     val cpuFrequencySummary = cpuFrequencySnapshot.notificationSummary()
     val ticketServiceSummary = ticketServiceSnapshot.notificationSummary()
     val contentText = context.getString(
       R.string.notif_content,
-      automationSummary,
       touchBrightnessSummary,
       cpuFrequencySummary,
       ticketServiceSummary
     )
     val bigText = context.getString(
       R.string.notif_big_text,
-      automationSummary,
       touchBrightnessSummary,
       cpuFrequencySummary,
       ticketServiceSummary

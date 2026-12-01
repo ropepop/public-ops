@@ -15,10 +15,10 @@ import {ensureTracking} from './statistics';
 import {checkMonitoringDue} from './monitoring';
 import {cleanTicket,cleanEmail,cleanBackend,memberId,phoneId,trim,nonEmpty,parseMillis,now,nowOr} from './primitives';
 
-export const init=db.init(ctx=>{const clock=now(ctx);ensureCleanupSchedule(ctx,'vivi-default',clock);ensureActivationCleanupSchedule(ctx,clock);});
+export const init=db.init(ctx=>{const clock=now(ctx);ensureCleanupSchedule(ctx,'example-service-10',clock);ensureActivationCleanupSchedule(ctx,clock);});
 export const identity_connected=db.clientConnected(ctx=>{
   if(hasService(ctx)||ctx.sender.toHexString()===OPERATOR_IDENTITY)return;if(connectGuest(ctx))return;
-  const email=clientEmail(ctx,'vivi-default'),clock=now(ctx);upsertMemberIdentity(ctx,'vivi-default',email,clock);refreshLimits(ctx,'vivi-default',email,clock);refreshHdr(ctx,'vivi-default',email,clock);refreshHdrBoost(ctx,'vivi-default',email,clock);
+  const email=clientEmail(ctx,'example-service-10'),clock=now(ctx);upsertMemberIdentity(ctx,'example-service-10',email,clock);refreshLimits(ctx,'example-service-10',email,clock);refreshHdr(ctx,'example-service-10',email,clock);refreshHdrBoost(ctx,'example-service-10',email,clock);
 });
 export const identity_disconnected=db.clientDisconnected(()=>{});
 export const ticketremote_register_service_identity=db.reducer({ticketId:t.string(),now:t.string()},(ctx,args)=>{requireService(ctx);registerServiceIdentity(ctx,cleanTicket(args.ticketId),nowOr(ctx,args.now));});
@@ -37,14 +37,14 @@ export const ticketremote_purge_sensitive_operational_logs=db.reducer({ticketId:
 });
 export const ticketremote_service_bootstrap=db.reducer({ticketId:t.string(),displayName:t.string(),adminEmail:t.string(),phoneBackendId:t.string(),phoneBaseUrl:t.string(),phoneAttachName:t.string(),authIssuer:t.string(),authAudience:t.string()},(ctx,args)=>{
   requireService(ctx);const clock=now(ctx),ticket=ensureTicket(ctx,args.ticketId,args.displayName,clock);ensureTracking(ctx,ticket.id);registerServiceIdentity(ctx,ticket.id,clock);const email=cleanEmail(args.adminEmail),members=ctx.db.ticketremote_ticket_member;
-  if(email&&!members.id.find(memberId(ticket.id,email)))members.insert({id:memberId(ticket.id,email),ticketId:ticket.id,email,role:'owner',active:true,createdAt:clock,updatedAt:clock});
+  if(email&&!members.id.find(memberId(ticket.id,email)))members.insert({id:memberId(ticket.id,email),ticketId:ticket.id,email,role:'owner',active:true,pauseMessage:undefined,createdAt:clock,updatedAt:clock});
   if(email&&isMember(ctx,ticket.id,email)){refreshLimits(ctx,ticket.id,email,clock);refreshHdr(ctx,ticket.id,email,clock);refreshHdrBoost(ctx,ticket.id,email,clock);}
   if(trim(args.phoneBackendId)){
     const backend=cleanBackend(args.phoneBackendId);clearPhoneBackends(ctx,ticket.id);ctx.db.ticketremote_phone_backend.insert({id:phoneId(ticket.id,backend),ticketId:ticket.id,backendId:backend,attachName:nonEmpty(args.phoneAttachName,backend),baseUrl:trim(args.phoneBaseUrl),desiredState:'idle',streamState:'idle',healthJson:'',lastError:'',lastSeenAt:clock});
     upsertDesiredState(ctx,ticket.id,backend,false,0,'bootstrap',clock,'service_bootstrap',clock);if(!ctx.db.ticketremote_phone_current_report.id.find(phoneId(ticket.id,backend)))upsertPhoneReport(ctx,ticket.id,backend,'idle',false,'','','{}',clock);upsertRelayReport(ctx,ticket.id,backend,0,'idle','','0','{}',clock);
   }
   const issuer=trim(args.authIssuer),audience=trim(args.authAudience);if(issuer&&audience){const table=ctx.db.ticketremote_auth_config,row={ticketId:ticket.id,issuer,audience,updatedAt:clock};if(table.ticketId.find(ticket.id))table.ticketId.update(row);else table.insert(row);}
-  ensureCleanupSchedule(ctx,ticket.id,clock);ensureActivationCleanupSchedule(ctx,clock);reconcileRedetectTimers(ctx,clock);reconcileRefreshTimers(ctx,clock);cleanupExpired(ctx,ticket.id,clock,500);reconcileIdleTicket(ctx,ticket.id,clock);
+  ensureCleanupSchedule(ctx,ticket.id,clock);ensureActivationCleanupSchedule(ctx,clock);reconcileRedetectTimers(ctx,clock);reconcileRefreshTimers(ctx,ticket.id,clock);cleanupExpired(ctx,ticket.id,clock,500);reconcileIdleTicket(ctx,ticket.id,clock);
 });
 export const ticketremote_scheduled_cleanup_expired=db.reducer({onSchedule:tables.ticketremote_cleanup_schedule},{arg:TicketremoteCleanupSchedule},(ctx,{arg})=>{
   if(ctx.connectionId!==null&&!hasService(ctx))throw new SenderError('internal role required');const clock=now(ctx);reconcileRedetectTimers(ctx,clock);cleanupExpired(ctx,arg.ticketId,clock,arg.batchSize===0?500:Math.min(arg.batchSize,500));reconcileIdleTicket(ctx,arg.ticketId,clock);checkMonitoringDue(ctx,arg.ticketId,parseMillis(clock));

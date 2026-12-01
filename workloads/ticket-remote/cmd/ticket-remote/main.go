@@ -8,8 +8,8 @@ import (
 	"syscall"
 	_ "time/tzdata"
 
-	"github.com/ropepop/ops/workloads/ticket-remote/internal/config"
-	"github.com/ropepop/ops/workloads/ticket-remote/internal/web"
+	"github.com/exampleowner/ops/workloads/ticket-remote/internal/config"
+	"github.com/exampleowner/ops/workloads/ticket-remote/internal/web"
 )
 
 func main() {

@@ -4,8 +4,8 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/ropepop/ops/workloads/train-bot/internal/domain"
-	"github.com/ropepop/ops/workloads/train-bot/internal/stationsearch"
+	"github.com/exampleowner/ops/workloads/train-bot/internal/domain"
+	"github.com/exampleowner/ops/workloads/train-bot/internal/stationsearch"
 )
 
 type seedRoute struct {

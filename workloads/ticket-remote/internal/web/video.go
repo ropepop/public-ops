@@ -29,13 +29,37 @@ type arm struct {
 	ackDeadlineMS int64
 	authorized    bool
 }
+
+type sliderFrameMark struct {
+	context, pictureContext string
+	bounds                  [4]uint16
+}
+
+var sliderBoundsFields = [4]string{"leftBasisPoints", "topBasisPoints", "rightBasisPoints", "bottomBasisPoints"}
+
 type QueuedFrame struct {
-	data       []byte
-	meta       Frame
+	*Frame
 	queuedAt   time.Time
 	visualAge  time.Duration
 	generation uint64
 	candidate  *Candidate
+	sliderMark sliderFrameMark
+}
+
+func (f *QueuedFrame) sliderAnnouncement() []byte {
+	fields := map[string]any{"type": "ticket_slider_frame", "version": 1,
+		"streamEpoch": f.epoch, "frameSequence": f.sequence,
+		"configGeneration": f.generation, "contextRevision": f.sliderMark.context}
+	if f.sliderMark.pictureContext != "" {
+		fields["pictureContext"] = f.sliderMark.pictureContext
+	}
+	if f.sliderMark.bounds != [4]uint16{} {
+		for index, field := range sliderBoundsFields {
+			fields[field] = f.sliderMark.bounds[index]
+		}
+	}
+	raw, _ := json.Marshal(fields)
+	return raw
 }
 
 func (f *QueuedFrame) expiresAt() time.Time       { return f.queuedAt.Add(max(0, 3*time.Second-f.visualAge)) }
@@ -52,6 +76,7 @@ type VideoItem struct {
 }
 type FeedbackOutcome struct{ presented, released, becameVisible bool }
 type VideoQueue struct {
+	publicSliderRevisionOnly                                                        bool
 	closed                                                                          bool
 	closeReason                                                                     string
 	ready                                                                           bool
@@ -90,7 +115,9 @@ func (q *VideoQueue) expireReceipt(now time.Time) bool {
 	return false
 }
 func (q *VideoQueue) useful(epoch uint64) bool {
-	return !q.closed && q.visibility != "hidden" && epoch != 0 && q.epoch == epoch && q.generation > 0 && q.configWrittenEpoch == epoch && q.configWrittenGeneration == q.generation && q.receiptSequence == 0 && (q.inflight == nil || q.received == q.inflight.meta.sequence) && q.pending == nil
+	// nextItem sends queued configuration before any picture.
+	return !q.closed && q.visibility != "hidden" && q.ready && epoch != 0 && q.epoch == epoch &&
+		q.receiptSequence == 0 && (q.inflight == nil || q.received == q.inflight.sequence) && q.pending == nil
 }
 func (q *VideoQueue) enqueueText(raw []byte) bool {
 	v, _ := decodeJSON(raw)
@@ -103,7 +130,7 @@ func (q *VideoQueue) enqueueText(raw []byte) bool {
 	}
 	return accepted
 }
-func (q *VideoQueue) enqueueConfig(raw, frame []byte, expected *uint64) bool {
+func (q *VideoQueue) enqueueConfig(raw []byte, frame *Frame, sliderMark sliderFrameMark, expected *uint64) bool {
 	if expected != nil && *expected != q.generation {
 		return false
 	}
@@ -120,12 +147,8 @@ func (q *VideoQueue) enqueueConfig(raw, frame []byte, expected *uint64) bool {
 		return false
 	}
 	q.ready = true
-	if len(frame) > 0 && len(frame) <= frameMax {
-		if meta := parseFrame(frame); meta != nil && meta.keyframe && meta.epoch == epoch {
-			if age, ok := meta.visualAge(nowUS()); ok {
-				q.pending = &QueuedFrame{append([]byte(nil), frame...), *meta, time.Now(), time.Duration(age) * time.Microsecond, q.generation, nil}
-			}
-		}
+	if frame != nil {
+		q.enqueueFrame(frame, sliderMark)
 	}
 	return true
 }
@@ -144,6 +167,9 @@ func (q *VideoQueue) control(message Control) bool {
 		q.handoff = h == 1
 		if q.generation == math.MaxUint64 || value["type"] != "config" {
 			return false
+		}
+		if q.publicSliderRevisionOnly {
+			delete(value, "ticketPictureContextVersion")
 		}
 		value["feedbackVersion"] = 2
 		value["feedbackConfigGeneration"] = q.generation + 1
@@ -203,8 +229,10 @@ func (q *VideoQueue) control(message Control) bool {
 	q.controls = append(q.controls, message)
 	return true
 }
-func (q *VideoQueue) enqueueFrame(raw []byte) bool { return q.enqueuePicture(raw, nil) }
-func (q *VideoQueue) enqueueCandidate(raw []byte, candidate Candidate) bool {
+func (q *VideoQueue) enqueueFrame(frame *Frame, sliderMark sliderFrameMark) bool {
+	return q.enqueuePicture(frame, nil, sliderMark)
+}
+func (q *VideoQueue) enqueueCandidate(frame *Frame, candidate Candidate) bool {
 	if !q.armed(candidate.requestID) || (q.inflight != nil && q.inflight.candidate != nil) {
 		return false
 	}
@@ -216,39 +244,35 @@ func (q *VideoQueue) enqueueCandidate(raw []byte, candidate Candidate) bool {
 		return false
 	}
 	candidate.ackDeadlineMS = deadline
-	if !q.enqueuePicture(raw, &candidate) {
+	if !q.enqueuePicture(frame, &candidate, sliderFrameMark{}) {
 		return false
 	}
 	q.arm.ackDeadlineMS = deadline
 	q.arm.authorized = true
 	return true
 }
-func (q *VideoQueue) enqueuePicture(raw []byte, candidate *Candidate) bool {
-	if len(raw) > frameMax {
+func (q *VideoQueue) enqueuePicture(frame *Frame, candidate *Candidate, sliderMark sliderFrameMark) bool {
+	if frame == nil {
 		return false
 	}
-	meta := parseFrame(raw)
-	if meta == nil || !meta.keyframe {
+	age, ok := frame.visualAge(nowUS())
+	if !ok || q.closed || q.generation == 0 || frame.epoch != q.epoch {
 		return false
 	}
-	age, ok := meta.visualAge(nowUS())
-	if !ok || q.closed || q.generation == 0 || meta.epoch != q.epoch {
-		return false
-	}
-	if candidate != nil && (candidate.epoch != meta.epoch || candidate.sequence != meta.sequence) || candidate == nil && q.pending != nil && q.pending.candidate != nil && !q.pending.expired(time.Now()) {
+	if candidate != nil && (candidate.epoch != frame.epoch || candidate.sequence != frame.sequence) || candidate == nil && q.pending != nil && q.pending.candidate != nil && !q.pending.expired(time.Now()) {
 		return false
 	}
 	newest := q.writtenSequence
 	if q.inflight != nil {
-		newest = max(newest, q.inflight.meta.sequence)
+		newest = max(newest, q.inflight.sequence)
 	}
 	if q.pending != nil {
-		newest = max(newest, q.pending.meta.sequence)
+		newest = max(newest, q.pending.sequence)
 	}
-	if meta.sequence <= newest {
+	if frame.sequence <= newest {
 		return false
 	}
-	q.pending = &QueuedFrame{append([]byte(nil), raw...), *meta, time.Now(), time.Duration(age) * time.Microsecond, q.generation, candidate}
+	q.pending = &QueuedFrame{frame, time.Now(), time.Duration(age) * time.Microsecond, q.generation, candidate, sliderMark}
 	return true
 }
 func (q *VideoQueue) armRequest(request string, generation uint64) bool {
@@ -310,6 +334,9 @@ func (q *VideoQueue) nextItem() *VideoItem {
 	if item == nil || item.expired(time.Now()) {
 		return nil
 	}
+	if q.publicSliderRevisionOnly {
+		item.sliderMark.pictureContext = ""
+	}
 	q.inflight = item
 	return &VideoItem{frame: item}
 }
@@ -324,14 +351,14 @@ func (q *VideoQueue) frameWritten(frame *QueuedFrame, now time.Time) {
 		return
 	}
 	q.streamingUntil = frame.expiresAt()
-	q.epoch = frame.meta.epoch
-	q.writtenSequence = frame.meta.sequence
-	q.evidence = append(q.evidence, frame.meta.sequence)
+	q.epoch = frame.epoch
+	q.writtenSequence = frame.sequence
+	q.evidence = append(q.evidence, frame.sequence)
 	if len(q.evidence) > 128 {
 		q.evidence = q.evidence[len(q.evidence)-128:]
 	}
-	if q.received < frame.meta.sequence {
-		q.receiptSequence = frame.meta.sequence
+	if q.received < frame.sequence {
+		q.receiptSequence = frame.sequence
 		q.receiptDeadline = now.Add(3 * time.Second)
 	}
 }
@@ -378,7 +405,7 @@ func (q *VideoQueue) feedback(raw []byte) FeedbackOutcome {
 	if v == nil || q.closed || v.Epoch != q.epoch || v.ConfigGeneration != q.generation {
 		return out
 	}
-	early := v.ReceivedSequence > q.writtenSequence && q.inflight != nil && q.inflight.generation == v.ConfigGeneration && q.inflight.meta.epoch == v.Epoch && q.inflight.meta.sequence == v.ReceivedSequence
+	early := v.ReceivedSequence > q.writtenSequence && q.inflight != nil && q.inflight.generation == v.ConfigGeneration && q.inflight.epoch == v.Epoch && q.inflight.sequence == v.ReceivedSequence
 	if v.DecodedSequence > v.ReceivedSequence || v.RenderedSequence > v.DecodedSequence || v.PresentedSequence > v.RenderedSequence || v.RenderedKeyframeSequence > v.ReceivedSequence || (v.ReceivedSequence > q.writtenSequence && !early) || v.ReceivedSequence < q.received || v.DecodedSequence < q.decoded || v.RenderedSequence < q.rendered || v.PresentedSequence < q.presented {
 		return out
 	}
@@ -420,10 +447,11 @@ func (q *VideoQueue) clockResponse(raw []byte, receivedUS int64, at time.Time) [
 		ClientSendUnixMicros int64  `json:"clientSendUnixMicros"`
 	}
 	body, _ := json.Marshal(fields)
-	if json.Unmarshal(body, &v) != nil || v.Type != "clock_probe" || v.Version != 1 || !validProbeID(v.ProbeID) || v.ConfigGeneration == 0 || v.ClientSendUnixMicros <= 0 || v.ClientSendUnixMicros > int64(protocolMax) || receivedUS <= 0 || receivedUS > int64(protocolMax) {
+	if json.Unmarshal(body, &v) != nil || v.Type != "clock_probe" || v.Version != 1 || !validProbeID(v.ProbeID) || v.ClientSendUnixMicros <= 0 || v.ClientSendUnixMicros > int64(protocolMax) || receivedUS <= 0 || receivedUS > int64(protocolMax) {
 		return nil
 	}
-	if v.ConfigGeneration != q.generation || !q.lastProbe.IsZero() && (at.Before(q.lastProbe) || at.Sub(q.lastProbe) < 250*time.Millisecond) {
+	// An opening viewer can measure this socket's clock before its first media config.
+	if (v.ConfigGeneration != 0 && v.ConfigGeneration != q.generation) || !q.lastProbe.IsZero() && (at.Before(q.lastProbe) || at.Sub(q.lastProbe) < 250*time.Millisecond) {
 		q.probesDropped++
 		return nil
 	}
@@ -432,7 +460,7 @@ func (q *VideoQueue) clockResponse(raw []byte, receivedUS int64, at time.Time) [
 	if sent < receivedUS || sent > int64(protocolMax) {
 		sent = receivedUS
 	}
-	raw, _ = json.Marshal(map[string]any{"type": "clock_probe_result", "version": 1, "probeId": v.ProbeID, "configGeneration": q.generation, "clientSendUnixMicros": v.ClientSendUnixMicros, "serverReceiveUnixMicros": receivedUS, "serverSendUnixMicros": sent})
+	raw, _ = json.Marshal(map[string]any{"type": "clock_probe_result", "version": 1, "probeId": v.ProbeID, "configGeneration": v.ConfigGeneration, "clientSendUnixMicros": v.ClientSendUnixMicros, "serverReceiveUnixMicros": receivedUS, "serverSendUnixMicros": sent})
 	return raw
 }
 func validProbeID(value string) bool { return len(value) <= 64 && validRequestID(value) }

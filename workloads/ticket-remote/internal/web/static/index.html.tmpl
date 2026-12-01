@@ -1,0 +1,681 @@
+<html lang="lv">
+<head>
+  <meta charset="utf-8">
+  <meta name="darkreader-lock">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover, interactive-widget=resizes-visual">
+  <meta name="theme-color" content="#020304">
+  <meta http-equiv="Cache-Control" content="no-store, no-cache, must-revalidate, max-age=0">
+  <meta http-equiv="Pragma" content="no-cache">
+  <meta http-equiv="Expires" content="0">
+  <title>Biļete</title>
+  <link rel="manifest" href="{{.ManifestURL}}">
+  <link rel="icon" type="image/png" href="/pwa/icon-192.png">
+  <link rel="apple-touch-icon" href="/pwa/apple-touch-icon.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Ticket">
+  <link rel="preload" href="/static/ticket-slider-light.woff2?v={{.AssetVersion}}" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/static/ticket-slider-semibold.woff2?v={{.AssetVersion}}" as="font" type="font/woff2" crossorigin>
+  <script nonce="{{.Nonce}}">
+    window.TICKET_REMOTE_CONFIG = {{.ConfigJSON}};
+    if (window.TICKET_REMOTE_CONFIG.accessPaused || window.TICKET_REMOTE_CONFIG.accessUnavailable || window.TICKET_REMOTE_CONFIG.accessRemoved) document.documentElement.dataset.accessPaused = 'true';
+    else { {{earlyMediaScript}} }
+  </script>
+  <script nonce="{{.Nonce}}" defer src="/static/app.js?v={{.AssetVersion}}"></script>
+  <link rel="preload" as="script" href="/static/spacetime-client.js?v={{.AssetVersion}}">
+  <link rel="stylesheet" href="/pwa/install-guide.css?v={{.AssetVersion}}">
+  <link rel="stylesheet" href="/static/app.css?v={{.AssetVersion}}">
+  <style nonce="{{.Nonce}}">
+    html[data-access-paused] body > :not(#accessPausedPage) { display: none !important; }
+    #pausedCustom { white-space: pre-wrap; overflow-wrap: anywhere; }
+    #accessPausedPage { min-height: 100vh; box-sizing: border-box; padding: 12vh 24px; max-width: 38rem; margin: auto; font: 1.1rem/1.6 system-ui, sans-serif; }
+
+    .stream-resume-spinner { opacity: 0.5; }
+    .control-code-hotspot {
+      position: absolute;
+      top: var(--ticket-safe-top);
+      left: var(--ticket-safe-left);
+      z-index: 8;
+      width: calc((100% - var(--ticket-safe-left) - var(--ticket-safe-right)) / 2);
+      height: calc((100% - var(--ticket-safe-top) - var(--ticket-safe-bottom)) / 4);
+      min-height: 0;
+      margin: 0;
+      padding: 0;
+      border: 0;
+      border-radius: 0;
+      background: rgba(0, 0, 0, 0.001);
+      color: transparent;
+      font-size: 0;
+      line-height: 0;
+      opacity: 1;
+      overflow: hidden;
+      touch-action: manipulation;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .control-code-hotspot:disabled,
+    body.code-dialog-open .control-code-hotspot,
+    body.control-code-result-visible .control-code-hotspot {
+      pointer-events: none;
+    }
+    .control-code-hotspot:focus-visible {
+      outline: 3px solid #d2d8da;
+      outline-offset: -3px;
+    }
+    @font-face {
+      font-family: TicketSlider; font-style: normal; font-weight: 320; font-display: swap;
+      src: url('/static/ticket-slider-light.woff2?v={{.AssetVersion}}') format('woff2');
+    }
+    @font-face {
+      font-family: TicketSlider; font-style: normal; font-weight: 600; font-display: swap;
+      src: url('/static/ticket-slider-semibold.woff2?v={{.AssetVersion}}') format('woff2');
+    }
+    #ticketRegisterOverlay {
+      position: absolute;
+      z-index: 5;
+      box-sizing: border-box;
+      min-height: 0;
+      border-radius: 999px;
+      background: transparent;
+      pointer-events: auto;
+    }
+    #ticketRegisterOverlay[hidden] {
+      display: none;
+    }
+    #ticketRegisterOverlay:focus-within {
+      outline: 3px solid rgba(247, 181, 0, 0.92);
+      outline-offset: 2px;
+    }
+    :root {
+      --ticket-stage-height: 100vh;
+      --ticket-safe-top: env(safe-area-inset-top, 0px);
+      --ticket-safe-right: env(safe-area-inset-right, 0px);
+      --ticket-safe-bottom: env(safe-area-inset-bottom, 0px);
+      --ticket-safe-left: env(safe-area-inset-left, 0px);
+      --ticket-controls-offset: var(--ticket-keyboard-stage-height, var(--ticket-stage-height));
+    }
+    @supports (height: 100dvh) {
+      :root { --ticket-stage-height: 100dvh; }
+    }
+    .panel {
+      gap: 10px;
+      padding-top: 20px;
+      width: 100%;
+      padding-left: calc(20px + var(--ticket-safe-left));
+      padding-right: calc(20px + var(--ticket-safe-right));
+    }
+    .panel > * { width: 100%; max-width: 460px; min-width: 0; }
+    body:not(.control-code-result-visible) .panel {
+      z-index: 9;
+    }
+    .ticket-reset-row {
+      display: grid;
+      gap: 12px;
+    }
+    .ticket-reset-row button {
+      min-height: 44px;
+      width: 100%;
+      overflow-wrap: anywhere;
+    }
+    .ticket-action-group {
+      display: grid;
+      gap: 7px;
+      padding: 14px;
+      border: 1px solid #849198;
+      border-radius: 12px;
+      background: #2b3236;
+    }
+    .ticket-action-group h2 {
+      margin: 0 0 3px;
+      color: #f7f8f8;
+      font-size: 15px;
+    }
+    .ticket-action-group button {
+      padding: 10px 12px;
+      text-align: left;
+      background: #434d52;
+    }
+    .ticket-action-group button:enabled:hover,
+    .ticket-action-group button:focus-visible {
+      border-color: #f7f8f8;
+      background: #505b5f;
+    }
+    .ticket-action-group .ticket-direct-register {
+      border-color: #849198;
+      color: #f7f8f8;
+    }
+    .ticket-action-block {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      padding: 0;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+    .ticket-action-limit {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+      gap: 8px;
+      margin-top: 7px;
+      color: #ffdca6;
+      font-size: .8em;
+      line-height: 1.4;
+      opacity: 0;
+      transition: opacity 180ms ease;
+    }
+    .ticket-action-limit > span { display: grid; }
+    .ticket-action-limit > span > span { grid-area: 1 / 1; }
+    .ticket-action-limit .ticket-limit-size { visibility: hidden; }
+    .ticket-action-limit .ticket-limit-time { text-align: right; font-variant-numeric: tabular-nums; }
+    .ticket-action-group button[data-limit-blocked="true"] {
+      box-shadow: inset 2px 0 #b18d58;
+    }
+    .ticket-action-group button:disabled[data-limit-blocked="true"] { opacity: 1; }
+    .ticket-action-group button:disabled[data-limit-blocked="true"] > [data-i18n] { opacity: 1; }
+    button[data-limit-blocked="true"] .ticket-action-limit { opacity: 1; }
+    @media (prefers-reduced-motion: reduce) {
+      .ticket-action-limit { transition: none; }
+    }
+    .ticket-panel-state {
+      display: grid;
+      gap: 4px;
+      border-left: 3px solid #849198;
+      padding: 4px 0 4px 12px;
+    }
+    .ticket-panel-state .status-line {
+      min-height: 0;
+      margin: 0;
+    }
+    .ticket-panel-message {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      overflow-wrap: anywhere;
+    }
+    .ticket-panel-message > span { grid-area: 1 / 1; }
+    .ticket-panel-message > [aria-hidden="true"] { visibility: hidden; }
+    #ticketLocalRegisterSlider {
+      position: absolute;
+      inset: 0;
+      z-index: 2;
+      width: 100%;
+      height: 100%;
+      min-height: 0;
+      margin: 0;
+      padding: 0;
+      border: 0;
+      border-radius: 999px;
+      appearance: none;
+      -webkit-appearance: none;
+      background: transparent;
+      opacity: 0;
+      touch-action: pan-y;
+      cursor: grab;
+    }
+    #ticketLocalRegisterSlider:active {
+      cursor: grabbing;
+    }
+    #ticketLocalRegisterSlider:focus {
+      outline: 0;
+    }
+    body:not(.details-visible) .panel > * {
+      visibility: visible;
+      opacity: 1;
+      pointer-events: auto;
+    }
+    .ticket-reset-detail {
+      color: #c8d0d4;
+      font-size: 12px;
+      line-height: 1.35;
+    }
+    .ticket-limit-guidance {
+      margin: 4px 0 0;
+      color: #f7f8f8;
+      font-size: 13px;
+      line-height: 1.45;
+    }
+    .ticket-limit-panel {
+      display: grid;
+      gap: 10px;
+      margin-top: 4px;
+      padding: 12px;
+      border: 1px solid #849198;
+      border-radius: 12px;
+      background: #2b3236;
+    }
+    .ticket-limit-panel[hidden] {
+      display: none;
+    }
+    .ticket-limit-heading,
+    .ticket-limit-row {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .ticket-limit-heading strong,
+    .ticket-limit-row strong {
+      color: #f7f8f8;
+      font-size: 13px;
+      text-align: right;
+    }
+    .ticket-limit-detail {
+      margin: -5px 0 0;
+      color: #c8d0d4;
+      font-size: 12px;
+      line-height: 1.35;
+    }
+    .ticket-panel-disclosure {
+      border: 1px solid #849198;
+      border-radius: 12px;
+      background: #2b3236;
+    }
+    .ticket-panel-disclosure > summary {
+      min-height: 48px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 10px 14px;
+      cursor: pointer;
+      font-weight: 650;
+    }
+    .ticket-panel-disclosure > summary::before {
+      content: '›';
+      color: #f7f8f8;
+      font-size: 22px;
+      line-height: 1;
+    }
+    .ticket-panel-disclosure[open] > summary::before {
+      transform: rotate(90deg);
+    }
+    .ticket-panel-disclosure > summary strong {
+      color: #c8d0d4;
+      font-size: 12px;
+      font-weight: 500;
+      text-align: right;
+    }
+    .ticket-panel-disclosure > :not(summary) {
+      margin: 0 12px 12px;
+    }
+    .ticket-panel-disclosure .ticket-limit-panel {
+      border: 0;
+      border-top: 1px solid #849198;
+      border-radius: 0;
+      background: transparent;
+    }
+    .ticket-limit-alert {
+      margin: 0;
+      color: #ffdca6;
+      font-size: 13px;
+      line-height: 1.4;
+    }
+    .ticket-limit-alert[hidden] {
+      display: none;
+    }
+    .panel .checkin-toggle,
+    .panel .install-ticket-button {
+      min-height: 58px;
+      margin: 0;
+      border: 1px solid #849198;
+      border-radius: 12px;
+      padding: 12px 36px 12px 14px;
+      background: #434d52;
+      color: #f7f8f8;
+      text-align: left;
+      align-items: flex-start;
+    }
+    .panel .checkin-toggle:enabled:hover,
+    .panel .install-ticket-button:enabled:hover {
+      border-color: #f7f8f8;
+      background: #505b5f;
+    }
+    .panel .checkin-toggle small { color: #c8d0d4; }
+    .panel .install-ticket-button { align-items: center; }
+    .code-dialog-help {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+    .stage-page {
+      position: relative;
+      overflow: hidden;
+      contain: layout paint;
+      isolation: isolate;
+    }
+    .stage-page, .stage {
+      height: var(--ticket-keyboard-stage-height, var(--ticket-stage-height));
+      min-height: 0;
+    }
+    html, body, .shell, .stage-page, .stage, #controlCodeResultArea[data-presentation="sdr"] {
+      background: var(--ticket-picture-background, #070b10);
+    }
+    .stage {
+      box-sizing: border-box;
+      display: block;
+      padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+    }
+    .empty-state {
+      z-index: 6;
+      padding: calc(18px + var(--ticket-safe-top)) calc(18px + var(--ticket-safe-right)) calc(18px + var(--ticket-safe-bottom)) calc(18px + var(--ticket-safe-left));
+    }
+    .empty-inner { max-width: min(420px, 100%); }
+    .stream-resume-spinner { margin: 0; }
+    #screen {
+      position: absolute;
+      left: var(--stream-left, 0px);
+      top: var(--stream-top, 0px);
+    }
+    :is(#screen, #controlCodeResultImage) {
+      clip-path: inset(0 1px 15px 0);
+    }
+    #controlCodeResultImage {
+      inset: auto;
+      left: var(--stream-left, 0px);
+      top: var(--stream-top, 0px);
+      width: var(--stream-width, 100vw);
+      height: var(--stream-height, var(--ticket-viewport-height, var(--ticket-stage-height)));
+    }
+    :is(#experimentalMediaCanvas, #experimentalMediaHoldover) {
+      position: absolute;
+      left: 0;
+      top: 0;
+      display: block;
+      width: 100%;
+      height: 100%;
+      max-width: none;
+      max-height: none;
+      z-index: 2;
+      background: transparent;
+      pointer-events: none;
+      touch-action: none;
+    }
+    :is(#experimentalMediaCanvas, #experimentalMediaHoldover) {
+      dynamic-range-limit: no-limit;
+      background: #000;
+    }
+    :is(#experimentalMediaCanvas, #experimentalMediaHoldover)[data-client-hdr-surface="standby"] {
+      visibility: hidden;
+      z-index: 0;
+    }
+    :is(#experimentalMediaCanvas, #experimentalMediaHoldover)[data-client-hdr-surface="visible"] {
+      visibility: visible;
+      z-index: 2;
+    }
+    #experimentalMediaHoldover[data-client-hdr-surface="visible"] { z-index: 3; }
+    body.details-visible :is(#experimentalMediaCanvas, #experimentalMediaHoldover, .control-code-hotspot, .stream-resume-spinner, .empty-state) { visibility: hidden; }
+    body[data-hdr-recovering="true"]:not([data-hdr-layout-fallback="true"]) #screen { visibility: hidden; }
+    body.control-code-result-visible:not([data-hdr-recovering="true"]) .stream-resume-spinner {
+      display: none;
+    }
+    body.details-visible #ticketRegisterOverlay,
+    body.control-code-result-visible #ticketRegisterOverlay {
+      visibility: hidden;
+    }
+    #controlCodeResultArea:is([data-presentation="exact-hdr"], [data-presentation="recovering"]) {
+      background: transparent !important;
+    }
+    #controlCodeResultArea[data-presentation="exact-hdr"] .control-code-image {
+      visibility: hidden;
+    }
+    :is(#experimentalMediaCanvas, #experimentalMediaHoldover)[hidden] {
+      display: none;
+    }
+    body.code-dialog-open {
+      width: calc(100% - var(--ticket-dialog-scrollbar-width, 0px));
+      position: fixed;
+      top: var(--ticket-dialog-page-top, 0px);
+      left: 0;
+      right: 0;
+      overflow: hidden;
+    }
+    .control-code-close {
+      top: calc(10px + var(--ticket-safe-top));
+      right: calc(10px + var(--ticket-safe-right));
+    }
+    .code-dialog {
+      background: rgba(0, 0, 0, .48);
+      padding: calc(18px + var(--ticket-dialog-safe-top, var(--ticket-safe-top))) calc(18px + var(--ticket-dialog-safe-right, var(--ticket-safe-right))) calc(18px + var(--ticket-dialog-safe-bottom, var(--ticket-safe-bottom))) calc(18px + var(--ticket-dialog-safe-left, var(--ticket-safe-left)));
+      place-items: safe center;
+    }
+    .code-dialog-panel {
+      width: min(252px, 100%);
+      min-width: 0;
+      gap: 13px;
+      border: 0;
+      border-radius: 9px;
+      padding: 22px 9px 12px 27px;
+      background: #fafafa;
+      color: #303638;
+      color-scheme: light;
+      font-family: TicketSlider, ui-sans-serif, system-ui, sans-serif;
+      font-weight: 320;
+      box-shadow: none;
+    }
+    .code-dialog-field {
+      gap: 17px;
+      margin-right: 18px;
+      color: inherit;
+      text-align: center;
+      font-size: 14px;
+      font-weight: 320;
+    }
+    .code-dialog-field input {
+      min-height: 36px;
+      border: 0;
+      border-bottom: 1px solid #c3c7c8;
+      border-radius: 0;
+      padding: 0 0 5px;
+      background: transparent;
+      color: inherit;
+      font-size: 23px;
+      font-weight: 320;
+      box-shadow: none;
+    }
+    .code-dialog-field input::placeholder { color: #657173; opacity: 1; font-size: 18px; }
+    .code-dialog-field input:focus { border-bottom-color: #bd7500; outline: 0; }
+    .code-dialog-actions { display: flex; justify-content: flex-end; gap: 8px; }
+    .code-dialog-actions button {
+      min-height: 36px;
+      border: 0;
+      border-radius: 999px;
+      padding: 0 22px;
+      background: transparent;
+      color: #303638;
+      font-size: 14px;
+      font-weight: 320;
+      box-shadow: 0 2px 2px #e9e9ee;
+    }
+    .code-dialog-actions .primary { background: #ff9d00; color: #303638; }
+    .code-dialog-actions .primary:disabled { opacity: 1; color: #303638; background: #e5c18a; }
+    .code-dialog-actions button:focus-visible { outline: 2px solid #8a5500; outline-offset: 2px; }
+    /* The picture owns scrim, panel and OK face so they share the SDR/HDR path. */
+    body[data-code-dialog-composed="true"] :is(.code-dialog, .code-dialog-panel, .code-dialog-actions .primary) { background: transparent; }
+    .code-dialog-error { min-height: 0; color: #a12828; }
+    .code-dialog-error:empty { display: none; }
+    html, body, .shell { background: #15191b; }
+    .panel { background: #15191b; border-color: #849198; color: #f7f8f8; }
+    body:not(.details-visible) .panel { background: #15191b; }
+    .panel :is(button, input, select) { background: #434d52; border-color: #849198; color: #f7f8f8; }
+    .panel :is(.primary, .checkin-actions .primary) { background: #434d52; border-color: #849198; }
+    .panel :is(.checkin-bar, .checkin-panel, .checkin-actions, .presence) { background: #2b3236; border-color: #849198; }
+    .panel :is(.checkin-panel, .status-line, .presence-header) { color: #f7f8f8; }
+    .panel :is(.checkin-directions, .checkin-carriages) label { background: #434d52; border-color: #849198; }
+    .panel :is(.checkin-directions, .checkin-carriages) label:has(:checked),
+    .panel .checkin-bar-own { background: #505b5f; border-color: #f7f8f8; outline-color: #f7f8f8; }
+    .panel :is(.checkin-plus, .checkin-disclosure, .admin-link) { color: #f7f8f8; }
+    .panel :is(.checkin-bar button, .checkin-toggle, .viewer-menu select):focus-visible,
+    .panel .checkin-bar label:focus-within { outline-color: #f7f8f8; }
+    .panel .checkin-bar button { background: transparent; }
+    .panel .checkin-disclosure { border-color: #849198; }
+    .panel :is(.identity, .panel-detail, .panel-label, .presence, .checkin-muted, .checkin-own, .checkin-bar-grid-heading) { color: #c8d0d4; }
+    .panel .timer { background: #434d52; }
+    .panel .timer:not(.urgent) { border-color: #849198; }
+    .panel .presence-item { border-color: #849198; }
+    .panel .presence-mark { background: #434d52; border-color: #849198; color: #c8d0d4; }
+    .panel .presence-mark.control { background: #505b5f; border-color: #f7f8f8; color: #f7f8f8; }
+    .panel :is(button, input, select):disabled,
+    .panel .primary:disabled,
+    .panel .checkin-panel fieldset:disabled label { background: #2b3236; color: #9da4a8; opacity: 1; }
+    .panel button:disabled small { color: #9da4a8; }
+    .panel button:disabled .checkin-plus { color: inherit; }
+    .empty-state { background: #252b2d; }
+    .empty-state .primary { background: #596164; border-color: #7c8588; }
+    .control-code-close { background: #2b3234; border-color: #596164; }
+    .control-code-result-status { background: rgba(37, 43, 45, .94); border-color: #596164; }
+    .experimental-media-control {
+      display: grid;
+      gap: 6px;
+      border: 1px solid #849198;
+      border-radius: 8px;
+      padding: 10px 12px;
+      background: #2b3236;
+    }
+    .experimental-media-toggle {
+      min-height: 44px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      color: #f7f8f8;
+      font-size: 13px;
+      font-weight: 700;
+    }
+    .experimental-media-toggle input {
+      width: 20px;
+      height: 20px;
+      margin: 0;
+    }
+    .experimental-media-engine {
+      min-height: 44px;
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(150px, auto);
+      align-items: center;
+      gap: 10px;
+      color: #f7f8f8;
+      font-size: 13px;
+      font-weight: 700;
+    }
+    .experimental-media-engine[hidden] {
+      display: none;
+    }
+    .experimental-media-engine select {
+      min-height: 36px;
+      max-width: 100%;
+      border: 1px solid #849198;
+      border-radius: 7px;
+      padding: 6px 8px;
+      color: #f7f8f8;
+      background: #434d52;
+    }
+    .experimental-media-detail {
+      margin: 0;
+      color: #c8d0d4;
+      font-size: 12px;
+      line-height: 1.35;
+    }
+  </style>
+</head>
+<body>
+  <main class="shell">
+    <section class="stage-page" aria-label="Pixel straume">
+      <div class="stage">
+        <canvas id="screen" width="540" height="1080" aria-label="ViVi biļetes straume" data-i18n-label="ViVi biļetes straume"></canvas>
+      </div>
+      <canvas id="experimentalMediaCanvas" width="540" height="1080" aria-label="HDR biļetes priekšskatījums" data-i18n-label="HDR biļetes priekšskatījums" aria-hidden="true" hidden></canvas>
+      <div id="emptyState" class="empty-state">
+        <div class="empty-inner">
+          <button id="startStream" class="primary" type="button" hidden data-i18n="Sākt">Sākt</button>
+          <div id="emptyMessage" class="empty-message" aria-live="polite"></div>
+          <a id="recoverySignIn" href="/api/v1/auth/start?returnTo=%2F" hidden data-i18n="Pierakstīties">Pierakstīties</a>
+        </div>
+      </div>
+      <img id="streamResumeSpinner" class="stream-resume-spinner" src="/static/quick-claim-spinner.svg?v={{.AssetVersion}}" alt="" aria-hidden="true" draggable="false" hidden>
+      <div id="controlCodeResultArea" class="control-code-result" hidden>
+        <img id="controlCodeResultImage" class="control-code-image" alt="" draggable="false" hidden>
+        <span id="controlCodeResultStatus" class="control-code-result-status" data-i18n="Kods gatavs">Kods gatavs</span>
+        <button id="closeControlCodeResult" class="control-code-close" type="button" aria-label="Aizvērt kontroles kodu" data-i18n-label="Aizvērt kontroles kodu">×</button>
+      </div>
+      <div id="ticketRegisterOverlay" hidden>
+        <button id="ticketLocalRegisterSlider" type="button" disabled aria-describedby="ticketResetDetail" aria-label="Reģistrēt atvērto biļeti. Velc pa labi vai nospied Enter vai atstarpi." data-i18n-label="Reģistrēt atvērto biļeti. Velc pa labi vai nospied Enter vai atstarpi."></button>
+      </div>
+      <button id="controlCodeHotspot" class="control-code-hotspot" type="button" aria-label="Ievadīt kontroles kodu un to ģenerēt" data-i18n-label="Ievadīt kontroles kodu un to ģenerēt"></button>
+    </section>
+    <aside id="panel" class="panel" aria-label="Biļetes darbības" data-i18n-label="Biļetes darbības" aria-hidden="false">
+      <div class="identity">
+        <span id="connectionState" data-i18n="Savienojas">Savienojas</span>
+        <div class="viewer-menu"><span id="viewerLanguageMount"></span>
+        {{if .IsAdmin}}
+        <a href="/admin" class="admin-link">Admin</a>
+        {{end}}</div>
+      </div>
+      <div class="ticket-panel-state" aria-label="Biļetes statuss" data-i18n-label="Biļetes statuss">
+        <!-- Allow the longest notices to wrap without moving the action buttons. -->
+        <div class="ticket-panel-message ticket-reset-detail">
+          <span id="ticketResetDetail" aria-live="polite" data-i18n="Pieejams, kad tālrunis ir brīvs.">Pieejams, kad tālrunis ir brīvs.</span>
+          <span aria-hidden="true" data-i18n="Tālrunis izveidoja kodu, bet tas beidzās, pirms šī lapa to parādīja. Jaunu kodu varat pieprasīt, kad vadības atkal būs pieejamas.">Tālrunis izveidoja kodu, bet tas beidzās, pirms šī lapa to parādīja. Jaunu kodu varat pieprasīt, kad vadības atkal būs pieejamas.</span>
+          <span aria-hidden="true" data-i18n="Pirmā vilkšana biļeti nemainīja. Atkārtotās vilkšanas gatavību nevarēja droši apstiprināt, tāpēc otrā vilkšana netika nosūtīta.">Pirmā vilkšana biļeti nemainīja. Atkārtotās vilkšanas gatavību nevarēja droši apstiprināt, tāpēc otrā vilkšana netika nosūtīta.</span>
+          <span aria-hidden="true" data-i18n="Abi atļautie vilkšanas mēģinājumi tika pabeigti, bet ViVi joprojām rāda nereģistrētu biļeti. Citas vilkšanas netika nosūtītas.">Abi atļautie vilkšanas mēģinājumi tika pabeigti, bet ViVi joprojām rāda nereģistrētu biļeti. Citas vilkšanas netika nosūtītas.</span>
+        </div>
+        <p class="ticket-panel-message status-line">
+          <span id="statusLine"></span>
+          <span aria-hidden="true" data-i18n="Apturēšanu neizdevās apstiprināt. Īpašniekam jāpārbauda aukstais režīms.">Apturēšanu neizdevās apstiprināt. Īpašniekam jāpārbauda aukstais režīms.</span>
+          <span aria-hidden="true" data-i18n="Tiešraide tiek pilnībā apturēta. Savienojums atjaunosies automātiski.">Tiešraide tiek pilnībā apturēta. Savienojums atjaunosies automātiski.</span>
+        </p>
+      </div>
+      <div id="ticketTrialMount"></div>
+      <section class="ticket-reset-row" aria-label="Biļetes darbības" data-i18n-label="Biļetes darbības">
+        <div class="ticket-action-group">
+          <h2 data-i18n="Atvērtā biļete">Atvērtā biļete</h2>
+          <button id="activateTicket" class="ticket-direct-register" type="button" disabled aria-describedby="ticketResetDetail ticketRegistrationBlock"><span data-i18n="Reģistrēt atvērto biļeti tagad">Reģistrēt atvērto biļeti tagad</span><span class="ticket-action-limit" aria-hidden="true"></span></button>
+          <span id="ticketRegistrationBlock" class="ticket-action-block" hidden></span>
+          <button id="requestControlCode" type="button" aria-describedby="ticketCodeBlock"><span data-i18n="Ievadīt kontroles kodu un to ģenerēt">Ievadīt kontroles kodu un to ģenerēt</span><span class="ticket-action-limit" aria-hidden="true"></span></button>
+          <span id="ticketCodeBlock" class="ticket-action-block" hidden></span>
+        </div>
+        <div class="ticket-action-group">
+          <h2 data-i18n="Atrast biļeti">Atrast biļeti</h2>
+          <button id="requestTicketReset" type="button" disabled aria-describedby="ticketResetDetail ticketOpeningBlock"><span data-i18n="Atvērt jaunāko nereģistrēto biļeti">Atvērt jaunāko nereģistrēto biļeti</span><span class="ticket-action-limit" aria-hidden="true"></span></button>
+          <span id="ticketOpeningBlock" class="ticket-action-block" hidden></span>
+          <button id="requestTicketResetAndActivate" type="button" disabled aria-describedby="ticketResetDetail ticketRegistrationSearchBlock"><span data-i18n="Atvērt jaunāko biļeti un reģistrēt">Atvērt jaunāko biļeti un reģistrēt</span><span class="ticket-action-limit" aria-hidden="true"></span></button>
+          <span id="ticketRegistrationSearchBlock" class="ticket-action-block" hidden></span>
+        </div>
+      </section>
+      <p id="ticketLimitGuidance" class="ticket-limit-guidance" data-i18n="Pēc pārbaudes reģistrē biļeti vēlreiz citu lietotāju ērtībai.">Pēc pārbaudes reģistrē biļeti vēlreiz citu lietotāju ērtībai.</p>
+      <div id="trainCheckinMount"></div>
+      <details class="ticket-panel-disclosure">
+        <summary><span data-i18n="Lietošanas ierobežojumi">Lietošanas ierobežojumi</span><strong id="ticketLimitMode" data-i18n="Ielādē…">Ielādē…</strong></summary>
+        <p id="ticketLimitAlert" class="ticket-limit-alert" role="status" hidden></p>
+        <section id="ticketLimitPanel" class="ticket-limit-panel" aria-label="Lietošanas ierobežojumi" data-i18n-label="Lietošanas ierobežojumi">
+          <div class="ticket-limit-row"><span data-i18n="Biļešu atvēršanas">Biļešu atvēršanas</span><strong id="ticketOpeningLimitUsage">—</strong></div>
+          <p id="ticketOpeningLimitDetail" class="ticket-limit-detail" data-i18n="Gaida SpaceTime stāvokli.">Gaida SpaceTime stāvokli.</p>
+          <div class="ticket-limit-row"><span data-i18n="Biļešu reģistrācijas">Biļešu reģistrācijas</span><strong id="ticketRegistrationLimitUsage">—</strong></div>
+          <p id="ticketRegistrationLimitDetail" class="ticket-limit-detail" data-i18n="Gaida SpaceTime stāvokli.">Gaida SpaceTime stāvokli.</p>
+          <div class="ticket-limit-row"><span data-i18n="Kontroles kodi">Kontroles kodi</span><strong id="ticketControlCodeLimitUsage">—</strong></div>
+          <p id="ticketControlCodeLimitDetail" class="ticket-limit-detail" data-i18n="Gaida SpaceTime stāvokli.">Gaida SpaceTime stāvokli.</p>
+        </section>
+      </details>
+      <details class="ticket-panel-disclosure">
+        <summary data-i18n="Displeja iestatījumi">Displeja iestatījumi</summary>
+        <div id="experimentalMediaMount" hidden></div>
+      </details>
+      {{if .IsAdmin}}<div id="presence" class="presence"></div>{{end}}
+      <div id="installTicketMount"></div>
+    </aside>
+    <div id="controlCodeDialog" class="code-dialog" role="dialog" aria-modal="true" aria-labelledby="controlCodeDialogTitle" hidden>
+      <form id="controlCodeForm" class="code-dialog-panel">
+        <label class="code-dialog-field">
+          <span id="controlCodeDialogTitle" data-i18n="Ievadi kontroles kodu">Ievadi kontroles kodu</span>
+          <input id="controlCodeDigits" type="text" inputmode="numeric" autocapitalize="off" spellcheck="false" autocorrect="off" pattern="[0-9]*" minlength="2" maxlength="8" autocomplete="one-time-code" placeholder="kontroles kods" data-i18n-placeholder="kontroles kods" aria-describedby="controlCodeHelp controlCodeError" required>
+        </label>
+        <p id="controlCodeHelp" class="code-dialog-help" data-i18n="Ievadi 2–8 ciparus, tad izveido kodu.">Ievadi 2–8 ciparus, tad izveido kodu.</p>
+        <div class="code-dialog-actions">
+          <button id="controlCodeDialogClose" type="button" data-i18n="Atcelt">Atcelt</button>
+          <button id="controlCodeSubmit" class="primary" type="submit">OK</button>
+        </div>
+        <p id="controlCodeError" class="code-dialog-error" role="alert"></p>
+      </form>
+    </div>
+  </main>
+</body>
+</html>

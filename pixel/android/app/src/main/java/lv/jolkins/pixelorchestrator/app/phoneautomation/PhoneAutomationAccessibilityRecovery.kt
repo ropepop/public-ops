@@ -3,7 +3,7 @@ package lv.jolkins.pixelorchestrator.app.phoneautomation
 import android.content.Context
 import android.provider.Settings
 import kotlinx.coroutines.delay
-import lv.jolkins.pixelorchestrator.rootexec.RootExecutor
+import lv.jolkins.pixelorchestrator.deviceexec.DeviceExecutor
 
 internal enum class PhoneAutomationAccessibilityRecoveryStage {
   NONE,
@@ -34,7 +34,7 @@ internal interface PhoneAutomationAccessibilityRecoveryEnvironment {
 
 internal class AndroidPhoneAutomationAccessibilityRecoveryEnvironment(
   private val context: Context,
-  private val rootExecutor: RootExecutor,
+  private val deviceExecutor: DeviceExecutor,
   private val bridge: PhoneAutomationServiceBridge = PhoneAutomationServiceBridge
 ) : PhoneAutomationAccessibilityRecoveryEnvironment {
   override val componentName: PhoneAutomationServiceComponent =
@@ -52,12 +52,12 @@ internal class AndroidPhoneAutomationAccessibilityRecoveryEnvironment(
   }
 
   override suspend fun ensureWriteSecureSettingsPermission(): Boolean {
-    val result = rootExecutor.run("pm grant ${context.packageName} android.permission.WRITE_SECURE_SETTINGS")
+    val result = deviceExecutor.run("pm grant ${context.packageName} android.permission.WRITE_SECURE_SETTINGS")
     return result.ok
   }
 
   override suspend fun allowRestrictedSettings(): Boolean {
-    val result = rootExecutor.run("cmd appops set ${context.packageName} ACCESS_RESTRICTED_SETTINGS allow")
+    val result = deviceExecutor.run("cmd appops set ${context.packageName} ACCESS_RESTRICTED_SETTINGS allow")
     return result.ok
   }
 

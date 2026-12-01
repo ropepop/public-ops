@@ -11,7 +11,7 @@ import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.json.Json
 import lv.jolkins.pixelorchestrator.app.SupervisorService
 import lv.jolkins.pixelorchestrator.coreconfig.ModuleHealthState
-import lv.jolkins.pixelorchestrator.rootexec.RootExecutor
+import lv.jolkins.pixelorchestrator.deviceexec.DeviceExecutor
 import lv.jolkins.pixelorchestrator.supervisor.AutoStartAwareComponentController
 import lv.jolkins.pixelorchestrator.supervisor.ComponentController
 import lv.jolkins.pixelorchestrator.supervisor.ModuleHealthAwareComponentController
@@ -22,7 +22,7 @@ private data class CpuFrequencyProbePayload(
   val thermalStatus: Int = -1,
   val charging: Boolean = false,
   val batteryTempTenthsC: Int = 0,
-  val rootAvailable: Boolean = false,
+  val deviceAccessAvailable: Boolean = false,
   val policies: List<CpuFrequencyPolicySnapshot> = emptyList(),
   val gpu: GpuFrequencyLiveSnapshot? = null,
   val error: String = ""
@@ -31,11 +31,11 @@ private data class CpuFrequencyProbePayload(
 internal object CpuFrequencySupport {
   private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
-  suspend fun readLiveSnapshot(rootExecutor: RootExecutor): Result<CpuFrequencyLiveSnapshot> {
+  suspend fun readLiveSnapshot(deviceExecutor: DeviceExecutor): Result<CpuFrequencyLiveSnapshot> {
     return runCatching {
-      val result = rootExecutor.runScript(buildProbeScript())
+      val result = deviceExecutor.runScript(buildProbeScript())
       if (!result.ok) {
-        error(result.stderr.ifBlank { result.stdout.ifBlank { "Root probe failed" } })
+        error(result.stderr.ifBlank { result.stdout.ifBlank { "Device probe failed" } })
       }
       val payload = json.decodeFromString<CpuFrequencyProbePayload>(result.stdout.trim())
       if (payload.error.isNotBlank()) {
@@ -54,26 +54,26 @@ internal object CpuFrequencySupport {
         thermalStatus = payload.thermalStatus,
         charging = payload.charging,
         batteryTempTenthsC = payload.batteryTempTenthsC,
-        rootAvailable = payload.rootAvailable
+        deviceAccessAvailable = payload.deviceAccessAvailable
       )
     }
   }
 
-  suspend fun restoreStock(rootExecutor: RootExecutor, liveSnapshot: CpuFrequencyLiveSnapshot): Result<Unit> {
+  suspend fun restoreStock(deviceExecutor: DeviceExecutor, liveSnapshot: CpuFrequencyLiveSnapshot): Result<Unit> {
     return runCatching {
       liveSnapshot.policies.forEach { policy ->
         if (policy.policyId.isBlank() || policy.stockMaxFreqKHz <= 0L) {
           return@forEach
         }
         val command = "echo ${policy.stockMaxFreqKHz} > /sys/devices/system/cpu/cpufreq/${policy.policyId}/scaling_max_freq"
-        val result = rootExecutor.run(command)
+        val result = deviceExecutor.run(command)
         if (!result.ok) {
           error(result.stderr.ifBlank { "Failed restoring stock max for ${policy.policyId}" })
         }
       }
       val gpu = liveSnapshot.gpu
       if (gpu.available && gpu.stockMaxFreqKHz > 0L) {
-        val result = rootExecutor.run("echo ${gpu.stockMaxFreqKHz} > ${gpu.sysfsPath}/scaling_max_freq")
+        val result = deviceExecutor.run("echo ${gpu.stockMaxFreqKHz} > ${gpu.sysfsPath}/scaling_max_freq")
         if (!result.ok) {
           error(result.stderr.ifBlank { "Failed restoring stock GPU max" })
         }
@@ -82,7 +82,7 @@ internal object CpuFrequencySupport {
   }
 
   suspend fun applySoftCaps(
-    rootExecutor: RootExecutor,
+    deviceExecutor: DeviceExecutor,
     settings: CpuFrequencySettingsSnapshot,
     liveSnapshot: CpuFrequencyLiveSnapshot
   ): Result<CpuFrequencyApplyOutcome> {
@@ -95,7 +95,7 @@ internal object CpuFrequencySupport {
           return@forEach
         }
         if (policy.appliedMaxFreqKHz > desired) {
-          val result = rootExecutor.run(
+          val result = deviceExecutor.run(
             "echo $desired > /sys/devices/system/cpu/cpufreq/${policy.policyId}/scaling_max_freq"
           )
           if (!result.ok) {
@@ -113,7 +113,7 @@ internal object CpuFrequencySupport {
           error("GPU control is unavailable on this device")
         }
         if (gpu.appliedMaxFreqKHz > desiredGpu) {
-          val result = rootExecutor.run("echo $desiredGpu > ${gpu.sysfsPath}/scaling_max_freq")
+          val result = deviceExecutor.run("echo $desiredGpu > ${gpu.sysfsPath}/scaling_max_freq")
           if (!result.ok) {
             error(result.stderr.ifBlank { "Failed applying GPU cap" })
           }
@@ -127,7 +127,7 @@ internal object CpuFrequencySupport {
   }
 
   suspend fun moduleHealthState(
-    rootExecutor: RootExecutor,
+    deviceExecutor: DeviceExecutor,
     settingsStore: CpuFrequencySettingsStore
   ): ModuleHealthState {
     val snapshot = settingsStore.load()
@@ -145,7 +145,7 @@ internal object CpuFrequencySupport {
         details = mapOf("reason" to "suspended")
       )
     }
-    val liveResult = readLiveSnapshot(rootExecutor)
+    val liveResult = readLiveSnapshot(deviceExecutor)
     val liveSnapshot = liveResult.getOrElse { error ->
       return ModuleHealthState(
         healthy = false,
@@ -272,7 +272,7 @@ internal object CpuFrequencySupport {
         gpu_json="{\"sysfsPath\":\"${d}gpu_path\",\"currentFreqKHz\":${d}gpu_current,\"appliedMaxFreqKHz\":${d}gpu_applied_max,\"stockMaxFreqKHz\":${d}gpu_stock_max,\"stockMinFreqKHz\":${d}gpu_stock_min,\"availableFreqsKHz\":[${d}gpu_available_json],\"governor\":\"${d}gpu_governor\",\"utilizationPercent\":${d}gpu_utilization}"
         break
       done
-      printf '{"generatedAtMillis":%s,"thermalStatus":%s,"charging":%s,"batteryTempTenthsC":%s,"rootAvailable":true,"policies":[%s],"gpu":%s}\n' \
+      printf '{"generatedAtMillis":%s,"thermalStatus":%s,"charging":%s,"batteryTempTenthsC":%s,"deviceAccessAvailable":true,"policies":[%s],"gpu":%s}\n' \
         "${d}now_ms" "${d}thermal_status" "${d}charging" "${d}battery_temp" "${d}json_policies" "${d}gpu_json"
     """.trimIndent()
   }
@@ -289,7 +289,7 @@ internal data class CpuFrequencyApplyOutcome(
 
 class CpuFrequencyRuntime(
   private val settingsStore: CpuFrequencySettingsStore,
-  private val rootExecutor: RootExecutor,
+  private val deviceExecutor: DeviceExecutor,
   private val scope: CoroutineScope,
   private val onChanged: (CpuFrequencySettingsSnapshot) -> Unit
 ) {
@@ -313,7 +313,7 @@ class CpuFrequencyRuntime(
     job?.cancel()
     job = null
     scope.launch {
-      val liveSnapshot = CpuFrequencySupport.readLiveSnapshot(rootExecutor).getOrElse {
+      val liveSnapshot = CpuFrequencySupport.readLiveSnapshot(deviceExecutor).getOrElse {
         settingsStore.load().liveSnapshot
       }
       if (restoreStock) {
@@ -323,7 +323,7 @@ class CpuFrequencyRuntime(
           liveSnapshot = liveSnapshot,
           lastFailureReason = ""
         ).also(onChanged)
-        val restoreResult = CpuFrequencySupport.restoreStock(rootExecutor, liveSnapshot)
+        val restoreResult = CpuFrequencySupport.restoreStock(deviceExecutor, liveSnapshot)
         if (restoreResult.isFailure) {
           val failure = settingsStore.updateRuntime(
             state = CpuFrequencyRuntimeState.ERROR,
@@ -358,7 +358,7 @@ class CpuFrequencyRuntime(
       if (!current.enabled || current.suspended) {
         return
       }
-      val liveResult = CpuFrequencySupport.readLiveSnapshot(rootExecutor)
+      val liveResult = CpuFrequencySupport.readLiveSnapshot(deviceExecutor)
       if (liveResult.isFailure) {
         val failed = settingsStore.updateRuntime(
           state = CpuFrequencyRuntimeState.ERROR,
@@ -371,7 +371,7 @@ class CpuFrequencyRuntime(
         continue
       }
       var liveSnapshot = liveResult.getOrThrow()
-      val applyResult = CpuFrequencySupport.applySoftCaps(rootExecutor, current, liveSnapshot)
+      val applyResult = CpuFrequencySupport.applySoftCaps(deviceExecutor, current, liveSnapshot)
       if (applyResult.isFailure) {
         val failed = settingsStore.updateRuntime(
           state = CpuFrequencyRuntimeState.ERROR,
@@ -385,7 +385,7 @@ class CpuFrequencyRuntime(
       }
       val outcome = applyResult.getOrThrow()
       if (outcome.wroteAny) {
-        liveSnapshot = CpuFrequencySupport.readLiveSnapshot(rootExecutor).getOrDefault(liveSnapshot)
+        liveSnapshot = CpuFrequencySupport.readLiveSnapshot(deviceExecutor).getOrDefault(liveSnapshot)
       }
       val nextState = if (outcome.systemLimited) {
         CpuFrequencyRuntimeState.SYSTEM_LIMITED
@@ -419,7 +419,7 @@ class CpuFrequencyRuntime(
 class CpuFrequencyComponentController(
   private val context: Context,
   private val settingsStore: CpuFrequencySettingsStore,
-  private val rootExecutor: RootExecutor
+  private val deviceExecutor: DeviceExecutor
 ) : ComponentController, AutoStartAwareComponentController, ModuleHealthAwareComponentController {
   override val name: String = "cpu_frequency"
 
@@ -454,7 +454,7 @@ class CpuFrequencyComponentController(
   }
 
   override suspend fun moduleHealthState(): ModuleHealthState {
-    return CpuFrequencySupport.moduleHealthState(rootExecutor, settingsStore)
+    return CpuFrequencySupport.moduleHealthState(deviceExecutor, settingsStore)
   }
 
   fun notificationSummary(): String {

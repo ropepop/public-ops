@@ -1,18 +1,18 @@
 package lv.jolkins.pixelorchestrator.app.phoneautomation
 
 internal data class TouchBrightnessReadinessSnapshot(
-  val rootAvailable: Boolean,
+  val deviceAccessAvailable: Boolean,
   val batteryUnrestricted: Boolean,
-  val touchDevices: List<RootTouchDevice>,
-  val powerKeyDevices: List<RootPowerKeyDevice> = emptyList(),
+  val touchDevices: List<TouchDevice>,
+  val powerKeyDevices: List<PowerKeyDevice> = emptyList(),
   val panelAvailable: Boolean
 )
 
 internal object TouchBrightnessReadiness {
   fun evaluate(snapshot: TouchBrightnessReadinessSnapshot): PhoneAutomationPreparationResult {
     val missing = mutableListOf<String>()
-    if (!snapshot.rootAvailable) {
-      missing += "Root access is unavailable"
+    if (!snapshot.deviceAccessAvailable) {
+      missing += "Device access is unavailable"
     }
     if (!snapshot.batteryUnrestricted) {
       missing += "Unrestricted battery access is not enabled"

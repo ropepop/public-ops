@@ -11,15 +11,15 @@ import (
 	"sync"
 	"time"
 
-	"github.com/ropepop/ops/workloads/train-bot/internal/domain"
-	"github.com/ropepop/ops/workloads/train-bot/internal/i18n"
-	"github.com/ropepop/ops/workloads/train-bot/internal/reports"
-	"github.com/ropepop/ops/workloads/train-bot/internal/ride"
-	"github.com/ropepop/ops/workloads/train-bot/internal/routecatalog"
-	"github.com/ropepop/ops/workloads/train-bot/internal/schedule"
-	"github.com/ropepop/ops/workloads/train-bot/internal/stationsearch"
-	"github.com/ropepop/ops/workloads/train-bot/internal/store"
-	appversion "github.com/ropepop/ops/workloads/train-bot/internal/version"
+	"github.com/exampleowner/ops/workloads/train-bot/internal/domain"
+	"github.com/exampleowner/ops/workloads/train-bot/internal/i18n"
+	"github.com/exampleowner/ops/workloads/train-bot/internal/reports"
+	"github.com/exampleowner/ops/workloads/train-bot/internal/ride"
+	"github.com/exampleowner/ops/workloads/train-bot/internal/routecatalog"
+	"github.com/exampleowner/ops/workloads/train-bot/internal/schedule"
+	"github.com/exampleowner/ops/workloads/train-bot/internal/stationsearch"
+	"github.com/exampleowner/ops/workloads/train-bot/internal/store"
+	appversion "github.com/exampleowner/ops/workloads/train-bot/internal/version"
 )
 
 func fallbackStationName(name, id string) string {

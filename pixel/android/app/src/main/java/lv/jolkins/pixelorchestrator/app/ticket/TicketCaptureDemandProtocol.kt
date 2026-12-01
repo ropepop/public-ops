@@ -5,6 +5,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
+import java.util.concurrent.atomic.AtomicReference
 
 @Serializable
 internal data class TicketCaptureDemandRequest(
@@ -57,6 +58,14 @@ internal object TicketCaptureDemandProtocol {
 /** Monotonic generation scope owned by one exact TicketWebSocket instance. */
 internal class TicketCaptureDemandSession {
   private var lastAcceptedGeneration = 0L
+  private data class AcceptedScope(val epoch: Long = 0L, val generation: Long = 0L, val untilMillis: Long = 0L)
+  private val acceptedScope = AtomicReference(AcceptedScope())
+
+  fun activeUntilMillis(currentEpoch: Long, nowMillis: Long): Long? = acceptedScope.get().takeIf {
+    currentEpoch > 0L && it.epoch == currentEpoch && nowMillis < it.untilMillis
+  }?.untilMillis
+  // Reset must never take the session monitor: delivery holds it before acquiring encoderLock.
+  fun clear() { acceptedScope.set(AcceptedScope()) }
 
   @Synchronized
   fun admit(
@@ -80,13 +89,13 @@ internal class TicketCaptureDemandSession {
     ) {
       return TicketCaptureDemandAdmissionResult.EXPIRED
     }
-    if (!deliverToHelper(validUntilUptimeMillis)) {
+    val originalScope = acceptedScope.get()
+    if (!deliverToHelper(validUntilUptimeMillis) ||
+      !acceptedScope.compareAndSet(originalScope, AcceptedScope(request.streamEpoch, request.generation, validUntilUptimeMillis))) {
       return TicketCaptureDemandAdmissionResult.HELPER_UNAVAILABLE
     }
     lastAcceptedGeneration = request.generation
     return TicketCaptureDemandAdmissionResult.ACCEPTED
   }
 
-  @Synchronized
-  internal fun lastAcceptedGeneration(): Long = lastAcceptedGeneration
 }

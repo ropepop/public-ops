@@ -10,7 +10,7 @@ import (
 	"syscall"
 	"unicode/utf8"
 
-	"github.com/ropepop/ops/tools/example.invalid/internal/configutil"
+	"github.com/exampleowner/ops/tools/example.invalid/internal/configutil"
 )
 
 var managed = []string{"ARBUZAS_QBITTORRENT_PUID", "ARBUZAS_QBITTORRENT_PGID", "ARBUZAS_JELLYFIN_PUID", "ARBUZAS_JELLYFIN_PGID"}

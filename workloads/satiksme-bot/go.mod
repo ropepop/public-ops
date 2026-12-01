@@ -48,6 +48,6 @@ require (
 	rsc.io/qr v0.2.0 // indirect
 )
 
-require github.com/ropepop/ops/workloads/shared-go v0.0.0
+require github.com/exampleowner/ops/workloads/shared-go v0.0.0
 
-replace github.com/ropepop/ops/workloads/shared-go => ../shared-go
+replace github.com/exampleowner/ops/workloads/shared-go => ../shared-go

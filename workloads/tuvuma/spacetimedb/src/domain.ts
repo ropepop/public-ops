@@ -1,3 +1,4 @@
+import {validJsonLexemes} from '../../shared/json-lexemes';
 import { SenderError } from 'spacetimedb/server';
 import { sha256 } from '@noble/hashes/sha2.js';
 
@@ -43,22 +44,8 @@ export function firstHistoryRank(tail: bigint, before: bigint, timestamp: (rank:
 
 const numeric = new WeakMap<object,Map<string,string>>();
 export function parseJSON(text: string): any {
-  let depth=0, quoted=false, escape=false, start=0;
   try {
-    for (let i=0;i<text.length;i++) {
-      const char=text[i];
-      if (quoted) {
-        if (escape) escape=false;
-        else if (char==='\\') escape=true;
-        else if (char==='"') { quoted=false; if (!JSON.parse(text.slice(start,i+1)).isWellFormed()) fail('invalid_json'); }
-      } else if (char==='"') { quoted=true; start=i; }
-      else if (char==='{' || char==='[') { if (++depth >= 128) fail('invalid_json'); }
-      else if (char==='}' || char===']') depth--;
-      else if (char==='-' || char>='0' && char<='9') {
-        let end=i+1; while (end<text.length && /[0-9.eE+-]/.test(text[end])) end++;
-        if (!Number.isFinite(JSON.parse(text.slice(i,end)))) fail('invalid_json'); i=end-1;
-      }
-    }
+    if(!validJsonLexemes(text))fail('invalid_json');
     return (JSON.parse as any)(text,function(this: object, field: string, value: any, context?: {source?: string}) {
       if (typeof value !== 'number') return value;
       if (context?.source) {

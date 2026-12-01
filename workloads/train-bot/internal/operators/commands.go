@@ -2,20 +2,13 @@ package operators
 
 import (
 	"context"
-	"crypto/hmac"
-	"crypto/rand"
-	"crypto/sha256"
-	"encoding/base64"
-	"encoding/hex"
 	"encoding/json"
 	"flag"
 	"fmt"
-	"github.com/ropepop/ops/workloads/shared-go/telegramweb"
-	"github.com/ropepop/ops/workloads/train-bot/internal/config"
-	"github.com/ropepop/ops/workloads/train-bot/internal/domain"
-	"github.com/ropepop/ops/workloads/train-bot/internal/schedule"
-	"github.com/ropepop/ops/workloads/train-bot/internal/spacetime"
-	"github.com/ropepop/ops/workloads/train-bot/internal/store"
+	"github.com/exampleowner/ops/workloads/train-bot/internal/domain"
+	"github.com/exampleowner/ops/workloads/train-bot/internal/schedule"
+	"github.com/exampleowner/ops/workloads/train-bot/internal/spacetime"
+	"github.com/exampleowner/ops/workloads/train-bot/internal/store"
 	"io"
 	"os"
 	"path/filepath"
@@ -83,9 +76,6 @@ func parseOptions(action string, args []string) options {
 	return o
 }
 func Run(ctx context.Context, stdout io.Writer, action string, args []string) error {
-	if action == "test-login-link" {
-		return loginLink(stdout)
-	}
 	o := parseOptions(action, args)
 	if action == "spacetime-sync" && o.dir == "" {
 		return fmt.Errorf("schedule directory is required")
@@ -260,39 +250,4 @@ func profile(ctx context.Context, stdout io.Writer, o options, loc *time.Locatio
 	encoder.SetEscapeHTML(false)
 	encoder.SetIndent("", "  ")
 	return encoder.Encode(result)
-}
-func loginLink(stdout io.Writer) error {
-	cfg, err := config.Load()
-	if err != nil {
-		return fmt.Errorf("load config: %w", err)
-	}
-	if !cfg.TrainWebEnabled {
-		return fmt.Errorf("mint test login link: TRAIN_WEB_ENABLED must be true")
-	}
-	if !cfg.TrainWebTestLoginEnabled {
-		return fmt.Errorf("mint test login link: TRAIN_WEB_TEST_LOGIN_ENABLED must be true")
-	}
-	secret, err := telegramweb.LoadSessionSecret(cfg.TrainWebTestTicketSecretFile, "train web test ticket secret")
-	if err != nil {
-		return err
-	}
-	nonce := make([]byte, 16)
-	if _, err := rand.Read(nonce); err != nil {
-		return err
-	}
-	now := time.Now().Unix()
-	claims := struct {
-		IssuedAt  int64  `json:"iat"`
-		ExpiresAt int64  `json:"exp"`
-		Nonce     string `json:"nonce"`
-	}{now, now + int64(cfg.TrainWebTestTicketTTLSec), hex.EncodeToString(nonce)}
-	payload, err := json.Marshal(claims)
-	if err != nil {
-		return err
-	}
-	mac := hmac.New(sha256.New, secret)
-	_, _ = mac.Write(payload)
-	token := base64.RawURLEncoding.EncodeToString(payload) + "." + base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
-	_, err = fmt.Fprintf(stdout, "%s/app?test_ticket=%s\n", strings.TrimRight(strings.TrimSpace(cfg.TrainWebPublicBaseURL), "/"), token)
-	return err
 }

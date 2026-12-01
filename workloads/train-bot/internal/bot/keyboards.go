@@ -1,8 +1,8 @@
 package bot
 
 import (
-	"github.com/ropepop/ops/workloads/train-bot/internal/domain"
-	"github.com/ropepop/ops/workloads/train-bot/internal/i18n"
+	"github.com/exampleowner/ops/workloads/train-bot/internal/domain"
+	"github.com/exampleowner/ops/workloads/train-bot/internal/i18n"
 )
 
 func MainReplyKeyboard(lang domain.Language, catalog *i18n.Catalog) map[string]any {

@@ -45,7 +45,7 @@ internal class TicketWebSocket(
     OPCODE_TEXT, value.toByteArray(Charsets.UTF_8), canSend = canSend, closeOnFailure = true
   )
 
-  fun sendCandidateBinaryIf(notice: String, payload: ByteArray, canSend: () -> Boolean): Boolean =
+  fun sendAnnouncedBinaryIf(notice: String, payload: ByteArray, canSend: () -> Boolean): Boolean =
     synchronized(writeLock) {
       if (!sendTextIf(notice, canSend)) return@synchronized false
       // An announced picture cannot be replaced by a later frame after cancellation.

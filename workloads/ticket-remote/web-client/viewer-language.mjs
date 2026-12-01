@@ -4,7 +4,8 @@ const key = 'ticket.language';
 const supported = ['lv', 'en', 'ru'];
 let saved;
 try { saved = localStorage.getItem(key); } catch {}
-export const locale = reactive({ language: supported.includes(saved) ? saved : 'lv' });
+const browserLanguage = (globalThis.navigator?.language || '').split('-')[0].toLowerCase();
+export const locale = reactive({ language: supported.includes(saved) ? saved : supported.includes(browserLanguage) ? browserLanguage : 'lv' });
 export function setLanguage(language) {
   if (!supported.includes(language)) return;
   locale.language = language;
@@ -15,6 +16,11 @@ export function setLanguage(language) {
 
 // Latvian is the existing source copy; keep one shared dictionary for the viewer.
 const translations = {
+  'Tava Ticket piekļuve ir apturēta. Lūdz biļetes īpašniekam vai administratoram atjaunot piekļuvi. Tu joprojām esi pierakstījies.': ['Your Ticket access is paused. Ask the ticket owner or an administrator to restore your access. You’re still signed in.', 'Ваш доступ к Ticket приостановлен. Попросите владельца билета или администратора восстановить доступ. Вы по-прежнему вошли в систему.'],
+  'Neizdevās pārbaudīt piekļuvi. Mēģināsim vēlreiz.': ['Could not check access. We’ll try again.', 'Не удалось проверить доступ. Мы попробуем снова.'],
+  'Piekļuvi pašlaik nevar pārbaudīt. Mēģināsim vēlreiz.': ['Access can’t be checked right now. We’ll try again.', 'Сейчас не удаётся проверить доступ. Мы попробуем снова.'],
+  'Tava piekļuve ir noņemta.': ['Your access has been removed.', 'Ваш доступ удалён.'],
+  'Tava sesija ir beigusies.': ['Your session has expired.', 'Срок вашего сеанса истёк.'],
   'Valoda': ['Language', 'Язык'],
   'Nav norādīts': ['Not specified', 'Не указано'],
   'Virzieni': ['Directions', 'Направления'],
@@ -68,6 +74,7 @@ const translations = {
   'Savienojas': ['Connecting', 'Подключение'],
   'Savienots': ['Connected', 'Подключено'],
   'Sākt': ['Start', 'Начать'],
+  'Lai turpinātu, pieraksties.': ['Sign in to continue.', 'Войдите, чтобы продолжить.'],
   'Pierakstīties': ['Sign in', 'Войти'],
   'Kods gatavs': ['Code ready', 'Код готов'],
   'Aizvērt kontroles kodu': ['Close inspection code', 'Закрыть код проверки'],
@@ -144,21 +151,31 @@ const translations = {
   'Tālrunis izpilda iepriekšējo darbību.': ['The phone is finishing the previous action.', 'Телефон выполняет предыдущее действие.'],
   'Atvērtā nereģistrētā biļete ir vizuāli apstiprināta.': ['The open unregistered ticket is visually confirmed.', 'Открытый незарегистрированный билет визуально подтверждён.'],
   'Atvērtā biļete ir reģistrēta un vizuāli apstiprināta.': ['The open ticket is registered and visually confirmed.', 'Открытый билет зарегистрирован и визуально подтверждён.'],
+  'Nereģistrēta biļete ir atvērta. Reģistrācijas vilkšana netika nosūtīta.': ['An unregistered ticket is open. No registration swipe was sent.', 'Открыт незарегистрированный билет. Жест регистрации не был отправлен.'],
+  'Reģistrāciju neizdevās apstiprināt.': ['Registration could not be confirmed.', 'Не удалось подтвердить регистрацию.'],
   'Gaida tālruņa apstiprinājumu.': ['Waiting for confirmation from the phone.', 'Ожидание подтверждения от телефона.'],
   'Kontroles kods ir gatavs.': ['The inspection code is ready.', 'Код проверки готов.'],
   'Tālrunis sagatavo kontroles kodu…': ['The phone is preparing the inspection code…', 'Телефон готовит код проверки…'],
   'Kontroles kodu neizdevās parādīt. Pieprasījums nav atkārtots.': ['Could not display the inspection code. The request was not repeated.', 'Не удалось показать код проверки. Запрос не повторялся.'],
+   'Tālrunis izveidoja kodu, bet tas beidzās, pirms šī lapa to parādīja. Jaunu kodu varat pieprasīt, kad vadības atkal būs pieejamas.': ['The phone generated the code, but it expired before this page could display it. Request a new code when the controls are available again.', 'Телефон сгенерировал код, но он истёк до отображения на этой странице. Запросите новый код, когда управление снова станет доступным.'],
+   'Tālrunis pabeidz iepriekšējo darbību. Mēģiniet vēlreiz, kad vadības atkal būs pieejamas.': ['The phone is finishing its previous action. Try again when the controls are available again.', 'Телефон завершает предыдущее действие. Повторите попытку, когда управление снова станет доступным.'],
+   'Biļetes skats tālrunī mainījās. Pārbaudiet atvērto biļeti un mēģiniet vēlreiz.': ['The ticket view on the phone changed. Check the open ticket and try again.', 'Открытый билет на телефоне изменился. Проверьте его и повторите попытку.'],
+   'Pieprasījums netika pieņemts. Pārbaudiet biļetes ierobežojumus.': ['The request was not accepted. Check the ticket limits.', 'Запрос не был принят. Проверьте лимиты билета.'],
+   'Pieprasījums netika nosūtīts. Mēģiniet vēlreiz.': ['The request was not sent. Try again.', 'Запрос не был отправлен. Повторите попытку.'],
   'Darbību savienojums atjaunojas…': ['Reconnecting controls…', 'Соединение с управлением восстанавливается…'],
   'Attēls nav saņemts 30 sekundes. Mēģina vēlreiz…': ['No picture received for 30 seconds. Reconnecting…', 'Изображение не поступало 30 секунд. Повторное подключение…'],
   'Tiešraide rāda biļeti.': ['The live ticket is showing.', 'Билет отображается в прямой трансляции.'],
   'Attēls nav svaigs. Gaida tiešraidi…': ['The picture is out of date. Waiting for the live stream…', 'Изображение устарело. Ожидание прямой трансляции…'],
+  'Gaida tiešraidi…': ['Waiting for the live picture…', 'Ожидание прямой трансляции…'],
   'Savienot vēlreiz': ['Reconnect', 'Подключиться снова'],
   'Apturēšanu neizdevās apstiprināt. Īpašniekam jāpārbauda aukstais režīms.': ['Could not confirm stopping. The owner should check sleep mode.', 'Не удалось подтвердить остановку. Владельцу нужно проверить спящий режим.'],
   'Tiešraide tiek pilnībā apturēta. Savienojums atjaunosies automātiski.': ['The stream is shutting down. It will reconnect automatically.', 'Трансляция полностью останавливается. Соединение восстановится автоматически.'],
   'Savienojums pārtrūka. Gaida esošā pieprasījuma rezultātu; tas netiek atkārtots.': ['Connection lost. Waiting for the existing request; it will not be repeated.', 'Соединение прервано. Ожидание результата текущего запроса; он не повторяется.'],
   'Pieprasījums netika pieņemts. Pārbaudiet biļetes stāvokli un ierobežojumus.': ['The request was not accepted. Check the ticket status and limits.', 'Запрос не принят. Проверьте состояние билета и лимиты.'],
+  'Pieprasījums netika nosūtīts.': ['The request was not sent.', 'Запрос не был отправлен.'],
   'Iestatījumu neizdevās saglabāt.': ['Could not save the setting.', 'Не удалось сохранить настройку.'],
   'Tālruņa vadība nav pieejama. Vilkšana netika nosūtīta; īpašniekam jāpārbauda tālrunis.': ['Phone control is unavailable. No swipe was sent; the owner should check the phone.', 'Управление телефоном недоступно. Жест не отправлен; владельцу нужно проверить телефон.'],
+  'Reģistrācijas pieprasījums netika pieņemts. Vilkšana netika nosūtīta.': ['The registration request was declined. No swipe was sent.', 'Запрос на регистрацию отклонён. Жест не был отправлен.'],
   'To pašu atvērto biļeti neizdevās apstiprināt; nekas netika pavilkts.': ['Could not confirm the same open ticket; no swipe was sent.', 'Не удалось подтвердить тот же открытый билет; жест не отправлен.'],
   'Pirmā vilkšana biļeti nemainīja. Atkārtotās vilkšanas gatavību nevarēja droši apstiprināt, tāpēc otrā vilkšana netika nosūtīta.': ['The first swipe did not change the ticket. Readiness for another swipe could not be confirmed, so none was sent.', 'Первый жест не изменил билет. Готовность к повторному жесту не подтверждена, поэтому второй жест не отправлен.'],
   'Abi atļautie vilkšanas mēģinājumi tika pabeigti, bet ViVi joprojām rāda nereģistrētu biļeti. Citas vilkšanas netika nosūtītas.': ['Both permitted swipes finished, but ViVi still shows an unregistered ticket. No further swipes were sent.', 'Оба разрешённых жеста выполнены, но ViVi всё ещё показывает незарегистрированный билет. Другие жесты не отправлялись.'],

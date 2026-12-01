@@ -26,11 +26,16 @@ args = parser.parse_args()
 repo = Path(__file__).resolve().parents[2]
 ticket = repo / "android/app/src/main/java/lv/jolkins/pixelorchestrator/app/ticket"
 source = (args.source or ticket / "TicketStreamService.kt").read_text()
-helper = block(source, "  private fun publishControlCodeReadyAfterPanelFinalization(")
+helper = block(source, "  private fun publishControlCodeReadyAfterCleanup(")
 cleanup = block(source, "  private fun sendControlCodeCleanup(")
 request = block(source, "          if (publishCleanup) {")
 recovery = block(source, "    if (recorded.ok && recoveredControlCodeSurface && recoveredControlCodeCleanupCommitted) {")
+decision_start = source.index("          deferredPhoneSurfaceCleaned = cleaned")
+decision_end = source.index("\n        }\n        lastControlCodeRequestDurationMillis", decision_start)
+decision = source[decision_start:decision_end]
+local_status = block(source, "            if (failure != null || (publishCleanup && generatedResultDelivered)) {")
 fixture = '''package lv.jolkins.pixelorchestrator.app.ticket
+import lv.jolkins.pixelorchestrator.app.ticket.TicketCodePublicationKind.*
 private object SystemClock { fun elapsedRealtime() = 100L }
 private data class State(val contextRevision: String = "pc-fixture:clean")
 private data class Updates(val value: State = State())
@@ -41,6 +46,8 @@ private class Owner(val streamActive: Boolean) {
   val effects = mutableListOf<String>()
   val phoneControlState = PhoneControl()
   var lastControlCodeRequestReason: String? = null
+  var lastControlCodeRequestStatus: String? = null
+  var lastControlCodeRequestCompletedAtMillis: Long = 0L
   val lastControlCodeRequestId: String? = "request"
   val TICKET_SESSION_LIVE = "live"
   fun updateTicketSessionState(state: String, reason: String) { effects += "$state:$reason" }
@@ -52,7 +59,15 @@ private class Owner(val streamActive: Boolean) {
     val cleanRequestId = "request"
     val deferredCleanupReason = "return_to_raw_complete"
     val startedAtMillis = 0L
-''' + request + '''
+''' + request + '\n' + local_status + '''
+  }
+  fun cleanupDecision(cleaned: Boolean, browserCaptureFailure: String?): Boolean {
+    var deferredPhoneSurfaceCleaned = false
+    var deferredCleanupOk: Boolean? = null
+    var deferredCleanupReason = ""
+    val generatedResultDelivered = true
+''' + decision + '''
+    return deferredCleanupOk == true
   }
   fun recover(recordedOk: Boolean = true, surfaceCleaned: Boolean = true, committed: Boolean = true) {
     val recorded = Outcome(recordedOk)
@@ -62,71 +77,55 @@ private class Owner(val streamActive: Boolean) {
   }
 }
 fun main() {
-  var cases = 0
   val caller = "CALLER_SELECTION"
-  for (stream in listOf(false, true)) {
-    fun checkPublications(owner: Owner, kinds: List<TicketCodePublicationKind>, captured: Boolean) {
-      val received = mutableListOf<TicketCodePublicationKind>()
-      while (true) {
-        val next = owner.outbox.peek() ?: break
-        // The existing server refuses READY without a captured successful result.
-        check(next.kind != TicketCodePublicationKind.READY || captured) {
-          "control_code_cleanup_not_authorized: READY blocks the actual outbox before CLEANUP"
-        }
-        if (next.kind == TicketCodePublicationKind.CLEANUP) {
-          check(!next.cleanupPending)
-          check(next.status.isEmpty()) // Preserve the server's existing terminal status.
-          check(next.reducerArguments("ticket", "pixel", "now").takeLast(2) == listOf(false, "now"))
-        }
-        received += next.kind
-        owner.outbox.acknowledge(next)
+  fun Owner.expect(vararg expected: TicketCodePublicationKind) {
+    for (kind in expected) {
+      val next = requireNotNull(outbox.peek())
+      check(next.kind == kind) { "unexpected publication: ${next.kind}" }
+      if (kind == CLEANUP) {
+        check(!next.cleanupPending && next.status.isEmpty())
+        check(next.reducerArguments("ticket", "pixel", "now").takeLast(2) == listOf(false, "now"))
       }
-      check(received == kinds) { "unexpected publication order: $received" }
-      check(owner.effects == if (stream) listOf("live:control_exit_popup_closed", "foreground_guard") else emptyList<String>())
-      cases++
+      outbox.acknowledge(next)
     }
-    if (caller != "recovery") {
-      val failed = Owner(stream)
-      failed.outbox.enqueue(TicketCodePublication("request", TicketCodePublicationKind.FAILURE, status = "failed", cleanupPending = true))
-      failed.finish(false, null, null)
-      checkPublications(failed, listOf(TicketCodePublicationKind.FAILURE, TicketCodePublicationKind.CLEANUP), false)
-      val success = Owner(stream)
-      success.finish(true, null, null)
-      checkPublications(success, listOf(TicketCodePublicationKind.READY, TicketCodePublicationKind.CLEANUP), true)
-      val uncommitted = Owner(stream)
-      uncommitted.finish(true, null, null, publishCleanup = false)
-      check(uncommitted.outbox.peek() == null && uncommitted.effects.isEmpty())
-      cases++
+    check(outbox.peek() == null)
+    check(effects == if (streamActive) listOf("live:control_exit_popup_closed", "foreground_guard") else emptyList<String>())
+  }
+  if (caller != "recovery") {
+    Owner(true).apply { finish(true, null, null); expect(READY, CLEANUP) }
+    Owner(false).apply {
+      outbox.enqueue(TicketCodePublication("request", FAILURE, status = "failed", cleanupPending = true))
+      finish(false, null, null)
+      expect(FAILURE, CLEANUP)
     }
-    if (caller != "request") {
-      for (status in listOf("failed", "uncaptured", "captured")) {
-        val recovered = Owner(stream)
-        val priorKind = if (status == "failed") TicketCodePublicationKind.FAILURE else TicketCodePublicationKind.GENERATED
-        recovered.outbox.enqueue(TicketCodePublication("request", priorKind,
-          status = if (status == "failed") "failed" else "succeeded", cleanupPending = true,
-          epoch = 7, sequence = 11, proof = "generated_visual", proofAt = "2026-09-30T00:00:00Z"))
-        recovered.recover()
-        checkPublications(recovered, listOf(priorKind, TicketCodePublicationKind.CLEANUP), status == "captured")
-      }
-      for (denial in 0..2) {
-        val denied = Owner(stream)
-        denied.recover(recordedOk = denial != 0, surfaceCleaned = denial != 1, committed = denial != 2)
-        check(denied.outbox.peek() == null && denied.effects.isEmpty())
-        cases++
-      }
+    Owner(true).apply {
+      val reason = "requester_closed_without_paint"
+      check(cleanupDecision(true, reason) && !cleanupDecision(false, reason))
+      finish(true, reason, null)
+      expect(CLEANUP)
+      check(lastControlCodeRequestStatus == "failed" && lastControlCodeRequestReason == reason)
     }
-    if (caller != "recovery") {
-      for (generated in listOf(false, true)) {
-        val unsafe = Owner(stream)
-        unsafe.finish(generated, if (generated) "browser_capture_failed" else null, "cleanup_unproved")
-        check(unsafe.effects.isEmpty())
-        check(unsafe.outbox.peek()?.kind == TicketCodePublicationKind.CLEANUP)
-        check(unsafe.outbox.peek()?.cleanupPending == true)
-        cases++
-      }
+    Owner(true).apply {
+      finish(true, null, null, publishCleanup = false)
+      check(outbox.peek() == null && effects.isEmpty())
+      finish(true, "browser_capture_failed", "cleanup_unproved")
+      check(outbox.peek()?.kind == CLEANUP && outbox.peek()?.cleanupPending == true && effects.isEmpty())
     }
   }
-  println("PASS $cases actual cleanup caller/outbox cases; failed and recovered cleanup drains, captured READY retained, local effects and denial fences preserved")
+  if (caller != "request") {
+    Owner(true).apply {
+      outbox.enqueue(TicketCodePublication("request", GENERATED, status = "succeeded", cleanupPending = true,
+        epoch = 7, sequence = 11, proof = "generated_visual", proofAt = "2026-09-30T00:00:00Z"))
+      recover()
+      expect(GENERATED, CLEANUP)
+    }
+    for (denial in 0..2) {
+      val denied = Owner(true)
+      denied.recover(recordedOk = denial != 0, surfaceCleaned = denial != 1, committed = denial != 2)
+      check(denied.outbox.peek() == null && denied.effects.isEmpty())
+    }
+  }
+  println("PASS control-code cleanup publication order, pending effects and recovery admission")
 }
 '''.replace("CALLER_SELECTION", args.caller)
 cache = Path.home() / ".gradle/caches/modules-2/files-2.1"

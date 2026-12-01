@@ -46,6 +46,7 @@ import TicketremoteCancelLatestTicketReselectReducer from "./ticketremote_cancel
 import TicketremoteClaimPushDeliveryReducer from "./ticketremote_claim_push_delivery_reducer";
 import TicketremoteCleanupExpiredReducer from "./ticketremote_cleanup_expired_reducer";
 import TicketremoteCommitTicketActivationReducer from "./ticketremote_commit_ticket_activation_reducer";
+import TicketremoteCompleteActivationRefreshReducer from "./ticketremote_complete_activation_refresh_reducer";
 import TicketremoteCompleteControlCodeCleanupReadyReducer from "./ticketremote_complete_control_code_cleanup_ready_reducer";
 import TicketremoteCreateInvitationReducer from "./ticketremote_create_invitation_reducer";
 import TicketremoteCreateShareableInvitationReducer from "./ticketremote_create_shareable_invitation_reducer";
@@ -92,6 +93,8 @@ import TicketremoteOwnerSaveViviCredentialsReducer from "./ticketremote_owner_sa
 import TicketremoteOwnerSetHdrDisplayBoostReducer from "./ticketremote_owner_set_hdr_display_boost_reducer";
 import TicketremoteOwnerSetHdrEngineReducer from "./ticketremote_owner_set_hdr_engine_reducer";
 import TicketremoteOwnerSetMaintenanceReducer from "./ticketremote_owner_set_maintenance_reducer";
+import TicketremotePauseMemberWithMessageReducer from "./ticketremote_pause_member_with_message_reducer";
+import TicketremotePublishPhoneControlObservationV2Reducer from "./ticketremote_publish_phone_control_observation_v_2_reducer";
 import TicketremotePublishPhoneControlStateReducer from "./ticketremote_publish_phone_control_state_reducer";
 import TicketremotePurgeSensitiveOperationalLogsReducer from "./ticketremote_purge_sensitive_operational_logs_reducer";
 import TicketremoteRecordMemberActivitySlotsReducer from "./ticketremote_record_member_activity_slots_reducer";
@@ -138,6 +141,8 @@ import TicketremoteMemberHdrEngineStateRow from "./ticketremote_member_hdr_engin
 import TicketremoteMemberHdrStateRow from "./ticketremote_member_hdr_state_table";
 import TicketremoteMemberLimitsViewRow from "./ticketremote_member_limits_view_table";
 import TicketremoteMemberOpeningLimitsViewRow from "./ticketremote_member_opening_limits_view_table";
+import TicketremoteMemberPhoneControlPictureViewRow from "./ticketremote_member_phone_control_picture_view_table";
+import TicketremoteMemberPhoneControlStateViewRow from "./ticketremote_member_phone_control_state_view_table";
 import TicketremoteMemberStreamStateViewRow from "./ticketremote_member_stream_state_view_table";
 import TicketremoteMemberTicketSwitchViewRow from "./ticketremote_member_ticket_switch_view_table";
 import TicketremoteMonitoringConfigRow from "./ticketremote_monitoring_config_table";
@@ -614,6 +619,20 @@ const tablesSchema = __schema({
     constraints: [
     ],
   }, TicketremoteMemberOpeningLimitsViewRow),
+  ticketremote_member_phone_control_picture_view: __table({
+    name: 'ticketremote_member_phone_control_picture',
+    indexes: [
+    ],
+    constraints: [
+    ],
+  }, TicketremoteMemberPhoneControlPictureViewRow),
+  ticketremote_member_phone_control_state_view: __table({
+    name: 'ticketremote_member_phone_control_state',
+    indexes: [
+    ],
+    constraints: [
+    ],
+  }, TicketremoteMemberPhoneControlStateViewRow),
   ticketremote_member_stream_state_view: __table({
     name: 'ticketremote_member_stream_state',
     indexes: [
@@ -791,6 +810,7 @@ const reducersSchema = __reducers(
   __reducerSchema("ticketremote_claim_push_delivery", TicketremoteClaimPushDeliveryReducer),
   __reducerSchema("ticketremote_cleanup_expired", TicketremoteCleanupExpiredReducer),
   __reducerSchema("ticketremote_commit_ticket_activation", TicketremoteCommitTicketActivationReducer),
+  __reducerSchema("ticketremote_complete_activation_refresh", TicketremoteCompleteActivationRefreshReducer),
   __reducerSchema("ticketremote_complete_control_code_cleanup_ready", TicketremoteCompleteControlCodeCleanupReadyReducer),
   __reducerSchema("ticketremote_create_invitation", TicketremoteCreateInvitationReducer),
   __reducerSchema("ticketremote_create_shareable_invitation", TicketremoteCreateShareableInvitationReducer),
@@ -837,6 +857,8 @@ const reducersSchema = __reducers(
   __reducerSchema("ticketremote_owner_set_hdr_display_boost", TicketremoteOwnerSetHdrDisplayBoostReducer),
   __reducerSchema("ticketremote_owner_set_hdr_engine", TicketremoteOwnerSetHdrEngineReducer),
   __reducerSchema("ticketremote_owner_set_maintenance", TicketremoteOwnerSetMaintenanceReducer),
+  __reducerSchema("ticketremote_pause_member_with_message", TicketremotePauseMemberWithMessageReducer),
+  __reducerSchema("ticketremote_publish_phone_control_observation_v2", TicketremotePublishPhoneControlObservationV2Reducer),
   __reducerSchema("ticketremote_publish_phone_control_state", TicketremotePublishPhoneControlStateReducer),
   __reducerSchema("ticketremote_purge_sensitive_operational_logs", TicketremotePurgeSensitiveOperationalLogsReducer),
   __reducerSchema("ticketremote_record_member_activity_slots", TicketremoteRecordMemberActivitySlotsReducer),

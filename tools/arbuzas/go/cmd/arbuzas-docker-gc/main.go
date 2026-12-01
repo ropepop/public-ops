@@ -17,6 +17,8 @@ import (
 	"syscall"
 	"time"
 	"unicode/utf8"
+
+	"github.com/exampleowner/ops/tools/example.invalid/internal/releasebind"
 )
 
 type runError string
@@ -48,7 +50,7 @@ type options struct {
 	dryRun                   bool
 }
 
-const help = "Preview or apply the example.invalid Docker retention policy.\n\nOptions:\n  --current-link PATH\n  --releases-root PATH\n  --state-file PATH\n  --grace-seconds SECONDS     Default: 604800\n  --build-cache-until AGE    Default: 168h\n  --release-keep-per-family COUNT  Default: 10\n  --list-limit COUNT         Default: 20\n  --now UNIX_SECONDS\n  --dry-run                  No deletion, state writes or cache pruning"
+const help = "Preview or apply the example.invalid Docker retention policy.\n\nOptions:\n  --current-link PATH\n  --releases-root PATH\n  --state-file PATH\n  --grace-seconds SECONDS     Default: 604800\n  --build-cache-until AGE    Default: 168h\n  --release-keep-per-family COUNT  Newest releases overall (legacy name; default: 10)\n  --list-limit COUNT         Default: 20\n  --now UNIX_SECONDS\n  --dry-run                  No deletion, state writes or cache pruning"
 
 func argumentError(message string) { fmt.Fprintln(os.Stderr, "docker_gc: "+message); os.Exit(2) }
 func parseOptions(args []string) options {
@@ -168,6 +170,10 @@ func lines(s string) []string {
 
 type stringSet map[string]bool
 
+// Remove this single-bundle hold only after the acceptance/window closure in MEDIA_SFTP_TAILSCALE.md.
+const mediaSFTPRecoveryRelease = "20261115T165357Z"
+const mediaSFTPRecoveryImage = "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+
 func sorted(s stringSet) []string {
 	out := make([]string, 0, len(s))
 	for v := range s {
@@ -230,7 +236,7 @@ func readReleaseID(path string) string {
 	return ""
 }
 func pathName(path string) string {
-	parts := pathParts(path)
+	parts := releasebind.Parts(path)
 	if len(parts) == 0 || parts[len(parts)-1] == "/" || parts[len(parts)-1] == "." || parts[len(parts)-1] == ".." {
 		return ""
 	}
@@ -243,7 +249,7 @@ func pathString(parts []string) string {
 	return strings.Join(parts, "/")
 }
 func pathParent(path string) string {
-	parts := pathParts(path)
+	parts := releasebind.Parts(path)
 	if len(parts) == 0 || len(parts) == 1 && parts[0] == "/" {
 		return ""
 	}
@@ -272,7 +278,7 @@ func resolved(path string) string {
 	}
 	return p
 }
-func pathKey(path string) string { return pathString(pathParts(path)) }
+func pathKey(path string) string { return pathString(releasebind.Parts(path)) }
 func token(s string) bool {
 	if s == "" || s == "." || s == ".." {
 		return false
@@ -301,7 +307,7 @@ func sameIdentity(a, b os.FileInfo) bool {
 	return ad == bd && ai == bi
 }
 func bindSuffix(source, base string) ([]string, bool) {
-	if suffix, ok := pathSuffix(source, base); ok {
+	if suffix, ok := releasebind.Suffix(source, base); ok {
 		return suffix, true
 	}
 	parent := pathParent(base)
@@ -313,7 +319,7 @@ func bindSuffix(source, base string) ([]string, bool) {
 	if err != nil {
 		panic(runError("cannot inspect bind prefix: " + err.Error()))
 	}
-	parts := pathParts(source)
+	parts := releasebind.Parts(source)
 	for n := len(parts) - 1; n > 0; n-- {
 		ancestor := pathString(parts[:n])
 		if pathName(ancestor) != pathName(base) {
@@ -321,7 +327,7 @@ func bindSuffix(source, base string) ([]string, bool) {
 		}
 		m, err := os.Stat(pathParent(ancestor))
 		if err == nil && sameIdentity(baseInfo, m) {
-			suffix, ok := pathSuffix(source, ancestor)
+			suffix, ok := releasebind.Suffix(source, ancestor)
 			return suffix, ok
 		}
 	}
@@ -332,9 +338,9 @@ func releaseParts(relative []string) (string, []string) {
 	return relative[0], normalSuffix(relative[1:])
 }
 func mountedRelease(container, host, destination string, suffix []string, root, processRoot string) string {
-	actual, err := retainedSource(container, host, destination, root)
+	actual, err := releasebind.Source(container, host, destination, root)
 	checked(err)
-	relative, ok := pathSuffix(actual, root)
+	relative, ok := releasebind.Suffix(actual, root)
 	require(ok, "bind outside retained releases")
 	id, actualSuffix := releaseParts(relative)
 	require(strings.Join(actualSuffix, "/") == strings.Join(suffix, "/"), "retained bind suffix disagrees")
@@ -342,7 +348,7 @@ func mountedRelease(container, host, destination string, suffix []string, root, 
 	if err != nil {
 		panic(runError("retained bind unavailable: " + err.Error()))
 	}
-	relativeDestination, ok := pathSuffix(destination, "/")
+	relativeDestination, ok := releasebind.Suffix(destination, "/")
 	require(ok, "invalid bind destination")
 	mounted, err := os.Stat(joinPath(processRoot, pathString(relativeDestination)))
 	if err != nil {
@@ -419,7 +425,7 @@ func containerProtection(ids []string, root, current string) (stringSet, stringS
 				if !strings.HasPrefix(p, "/") {
 					return false
 				}
-				for _, part := range pathParts(p)[1:] {
+				for _, part := range releasebind.Parts(p)[1:] {
 					if part == "." || part == ".." || part == "/" {
 						return false
 					}
@@ -508,38 +514,14 @@ func children(root string, includeSymlinks bool) []directory {
 	return out
 }
 
-const decimalDigits = `[\p{Nd}\x{10d40}-\x{10d49}\x{116d0}-\x{116e3}\x{11bf0}-\x{11bf9}\x{16130}-\x{16139}\x{16d70}-\x{16d79}\x{1ccf0}-\x{1ccf9}\x{1e5f1}-\x{1e5fa}]`
-
-func selectedReleases(root, current, currentID, rollback string, keep int, containerReleases stringSet) []string {
-	patterns := []*regexp.Regexp{regexp.MustCompile(`^` + decimalDigits + `{8}T` + decimalDigits + `{6}Z(?:-.+)?(?:\n)?$`), regexp.MustCompile(`^(.+?)-` + decimalDigits + `{8}(?:T` + decimalDigits + `{4,6}Z?)?(?:-.+)?(?:\n)?$`), regexp.MustCompile(`^(.+?)-` + decimalDigits + `{4}-` + decimalDigits + `{2}-` + decimalDigits + `{2}(?:-.+)?(?:\n)?$`)}
+func selectedReleases(root, current, currentID, rollback string, keep int, protectedReleases stringSet) []string {
 	dirs := children(root, false)
-	families := map[string][]directory{}
-	for _, d := range dirs {
-		id := pathName(d.path)
-		family := "legacy"
-		if patterns[0].MatchString(id) {
-			family = "timestamped"
-		} else {
-			for _, p := range patterns[1:] {
-				m := p.FindStringSubmatch(id)
-				if len(m) > 1 {
-					family = strings.Trim(m[1], "-")
-					if family == "" {
-						family = id
-					}
-					break
-				}
-			}
-		}
-		families[family] = append(families[family], d)
-	}
+	// Every directory is a deployment bundle; descriptive names do not grant extra retention.
+	sort.SliceStable(dirs, func(i, j int) bool { return dirs[i].mtime.After(dirs[j].mtime) })
 	retained := stringSet{}
-	for _, values := range families {
-		sort.SliceStable(values, func(i, j int) bool { return values[i].mtime.After(values[j].mtime) })
-		for _, d := range values[:min(keep, len(values))] {
-			retained[pathKey(d.path)] = true
-			retained[pathKey(resolved(d.path))] = true
-		}
+	for _, d := range dirs[:min(keep, len(dirs))] {
+		retained[pathKey(d.path)] = true
+		retained[pathKey(resolved(d.path))] = true
 	}
 	protected := stringSet{}
 	if current != "" {
@@ -548,7 +530,7 @@ func selectedReleases(root, current, currentID, rollback string, keep int, conta
 	if rollback != "" {
 		protected[pathKey(rollback)] = true
 	}
-	for id := range containerReleases {
+	for id := range protectedReleases {
 		path := joinPath(root, id)
 		protected[pathKey(path)] = true
 		protected[pathKey(resolved(path))] = true
@@ -560,7 +542,7 @@ func selectedReleases(root, current, currentID, rollback string, keep int, conta
 		id := pathName(d.path)
 		target := pathKey(resolved(d.path))
 		path := pathKey(d.path)
-		if id != currentID && id != rollbackID && !containerReleases[id] && !protected[path] && !protected[target] && !retained[path] && !retained[target] {
+		if id != currentID && id != rollbackID && !protectedReleases[id] && !protected[path] && !protected[target] && !retained[path] && !retained[target] {
 			out = append(out, d.path)
 		}
 	}
@@ -779,7 +761,7 @@ func removeDirectory(path string) error {
 	if parentName == "" {
 		parentName = "."
 	}
-	parts := pathParts(path)
+	parts := releasebind.Parts(path)
 	if len(parts) == 0 {
 		return syscall.EINVAL
 	}
@@ -872,8 +854,8 @@ func run(o options) bool {
 	}
 	all := imageIDs(command("image", "ls", "--all", "--no-trunc", "--format", "{{.ID}}"))
 	containers := lines(command("ps", "-aq", "--no-trunc"))
-	used, containerReleases := containerProtection(containers, o.releases, o.current)
-	for id := range containerReleases {
+	used, protectedReleases := containerProtection(containers, o.releases, o.current)
+	for id := range protectedReleases {
 		releases[id] = true
 	}
 	protected := stringSet{}
@@ -889,6 +871,11 @@ func run(o options) bool {
 			}
 		}
 	}
+	protectedReleases[mediaSFTPRecoveryRelease] = true
+	if all[mediaSFTPRecoveryImage] {
+		protected[mediaSFTPRecoveryImage] = true
+	}
+	say("docker_gc: media_sftp_recovery_hold_release=%s image=%s image_present=%t", mediaSFTPRecoveryRelease, mediaSFTPRecoveryImage, all[mediaSFTPRecoveryImage])
 	eligibleSet := stringSet{}
 	for id := range all {
 		if !used[id] && !protected[id] {
@@ -897,7 +884,7 @@ func run(o options) bool {
 	}
 	eligible := sorted(eligibleSet)
 	existing := loadState(o.state)
-	selectedPaths := selectedReleases(o.releases, current, currentID, rollback, o.keep, containerReleases)
+	selectedPaths := selectedReleases(o.releases, current, currentID, rollback, o.keep, protectedReleases)
 	var selectedReleaseIDs, deletedReleaseIDs, failures []string
 	for _, path := range selectedPaths {
 		selectedReleaseIDs = append(selectedReleaseIDs, pathName(path))

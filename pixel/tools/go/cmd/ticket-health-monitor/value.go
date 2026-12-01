@@ -27,12 +27,17 @@ const (
 	streamVerdicts         = "idle live starting waiting_keyframe stale_recovering recovering capture_blocked unavailable unknown"
 	visibility             = "visible idle unknown not_checked not_run unavailable blocked hidden black error"
 	ticketStates           = "idle starting live stopped control_active control_transition control_exit soft_recovery needs_attention unavailable client_disconnected"
-	viviStates             = "TICKET_DETAIL TICKET_LIST GENERATED_CONTROL_CODE CONTROL_CODE_POPUP LOGIN NO_TICKETS ROUTE_HOME CART UNKNOWN_VIVI OTHER_VIVI"
 	recoveryStages         = "idle demand_idle running healthy recovering blocked failed stopped none"
 	recoveryResults        = "none pending succeeded failed recovered skipped not_needed"
 	recoveryFailures       = "timeout phone_not_ready capture_unavailable capture_blocked stream_start_failed ticket_not_ready vivi_attention_required foreground_mismatch unknown"
 	lifecycleCommand       = `ps -A -o PID,PPID,ELAPSED,STAT,NAME,ARGS | awk 'NR == 1 || ($5 == "sh" && $6 == "sh" && ($7 == "/data/local/pixel-stack/bin/pixel-ticket-start.sh" || $7 == "/data/local/pixel-stack/bin/pixel-ticket-stop.sh")) || ($6 == "/data/local/pixel-stack/bin/pixel-runtime-cleanup" && ($7 == "pixel-ticket-start.sh" || $7 == "pixel-ticket-stop.sh")) || ($5 == "tr" && $6 == "tr" && ($7 == "\\000" || $7 == "\\0" || $7 == "\\x00"))'`
 )
+
+// TicketViviStateMemory publishes enum names. Keep the older report names on the last line.
+const viviStates = "BLANK OUTSIDE_VIVI TICKET_DETAIL CONTROL_CODE_POPUP CONTROL_CODE_RESULT DISMISSIBLE_BLOCKER " +
+	"CART_OR_CHECKOUT LOGIN_REQUIRED AUTH_ATTENTION_REQUIRED TICKET_LIST_WITH_CARD TICKET_LIST_EMPTY " +
+	"OTHER_VIVI_TAB SETTINGS_OR_PROFILE UNKNOWN_VIVI " +
+	"TICKET_LIST GENERATED_CONTROL_CODE LOGIN NO_TICKETS ROUTE_HOME CART OTHER_VIVI"
 
 func get(value any, keys ...string) any {
 	for _, key := range keys {

@@ -5,7 +5,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/ropepop/ops/workloads/ticket-remote/internal/auth"
+	"github.com/exampleowner/ops/workloads/ticket-remote/internal/auth"
 )
 
 type TrialMeter struct {

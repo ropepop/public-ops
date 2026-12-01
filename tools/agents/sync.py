@@ -68,7 +68,7 @@ def ancestor(older, newer):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, epilog="Example: sync.py finish --message 'WIP: task; remaining checks' -- exact/file.py")
     parser.add_argument('action', choices=['start', 'finish', 'status'])
-    parser.add_argument('--repository', default='ropepop/ops', help='Expected GitHub owner/repository, or absolute local bare path')
+    parser.add_argument('--repository', default='exampleowner/ops', help='Expected GitHub owner/repository, or absolute local bare path')
     parser.add_argument('--branch', default='main', help='Canonical shared destination, independent of the checkout branch')
     parser.add_argument('--message', help='Commit message; describe remaining work for unfinished tasks')
     parser.add_argument('paths', nargs='*', help='Exact intended files relative to repository root; use -- before paths')

@@ -9,66 +9,53 @@ import (
 	"strings"
 )
 
-// Model fields retain Go's typed/null/duplicate semantics, including ignored fields.
 func decodeModelJSON(raw []byte, target any) error {
-	d := json.NewDecoder(bytes.NewReader(raw))
-	if err := d.Decode(target); err != nil {
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	if err := decoder.Decode(target); err != nil {
 		return err
 	}
-	if d.Decode(new(any)) != io.EOF {
+	if decoder.Decode(new(any)) != io.EOF {
 		return errors.New("invalid trailing JSON")
 	}
 	return nil
 }
 
-func decodeBatchDecision(raw string) (BatchDecision, error) {
-	clean := strings.TrimSpace(raw)
-	if strings.HasPrefix(clean, "```") {
-		clean = strings.TrimPrefix(clean, "```json")
-		clean = strings.TrimPrefix(clean, "```")
-		clean = strings.TrimSpace(strings.TrimSuffix(clean, "```"))
+// decodeAnswer rejects only answers the host cannot read; a readable pick of an unoffered row is handled by host checks.
+func decodeAnswer(raw string) (Answer, error) {
+	var wire struct {
+		Kind string `json:"kind"`
+		Now  *bool  `json:"now"`
+		Pick []int  `json:"pick"`
 	}
-	a, b := strings.IndexByte(clean, '{'), strings.LastIndexByte(clean, '}')
-	content := strings.TrimSpace(raw)
-	if a >= 0 && b >= a {
-		content = clean[a : b+1]
+	start := strings.IndexByte(raw, '{')
+	if start < 0 {
+		return Answer{}, errors.New("answer has no JSON object")
 	}
-	var decision BatchDecision
-	if err := decodeModelJSON([]byte(content), &decision); err != nil {
-		return decision, errors.New("invalid batch decision JSON: invalid JSON or field type")
+	if err := json.NewDecoder(strings.NewReader(raw[start:])).Decode(&wire); err != nil {
+		return Answer{}, errors.New("invalid answer JSON or field type")
 	}
-	if decision.Reports == nil {
-		decision.Reports = []BatchReportDecision{}
+	if (wire.Kind != "present" && wire.Kind != "clear" && wire.Kind != "none") || wire.Now == nil {
+		return Answer{}, errors.New("answer needs kind and now")
 	}
-	if decision.Votes == nil {
-		decision.Votes = []BatchVoteDecision{}
-	}
-	if decision.Ignored == nil {
-		decision.Ignored = []BatchIgnoredDecision{}
-	}
-	return decision, nil
+	return Answer{Kind: wire.Kind, Now: *wire.Now, Pick: wire.Pick}, nil
 }
 
 type CompletionResult struct {
-	Decision BatchDecision `json:"decision"`
-	Content  string        `json:"content"`
-	Selected string        `json:"selected"`
-	Error    *string       `json:"error,omitempty"`
+	Answer    Answer  `json:"answer"`
+	Content   string  `json:"content"`
+	Selected  string  `json:"selected"`
+	Error     *string `json:"error,omitempty"`
+	requested string  // the model this request was sent to; Selected is the provider-reported name
 }
 
 func decodeCompletion(raw []byte, requested string) CompletionResult {
 	result := CompletionResult{Selected: requested}
 	var response struct {
-		Model string `json:"model"`
-		Usage struct {
-			CompletionTokens int64 `json:"completion_tokens"`
-		} `json:"usage"`
+		Model   string `json:"model"`
 		Choices []struct {
 			Message struct {
-				Role    string `json:"role"`
 				Content string `json:"content"`
 			} `json:"message"`
-			FinishReason string `json:"finish_reason"`
 		} `json:"choices"`
 	}
 	if decodeModelJSON(raw, &response) != nil {
@@ -84,38 +71,12 @@ func decodeCompletion(raw []byte, requested string) CompletionResult {
 		result.Error = &message
 		return result
 	}
-	choice := response.Choices[0]
-	result.Content = strings.TrimSpace(choice.Message.Content)
-	decision, err := decodeBatchDecision(result.Content)
-	if err == nil {
-		decision.ModelMeta.SelectedModel = result.Selected
-		result.Decision = decision
-		return result
+	result.Content = strings.TrimSpace(response.Choices[0].Message.Content)
+	var err error
+	result.Answer, err = decodeAnswer(result.Content)
+	if err != nil {
+		message := fmt.Sprintf("%s (content_bytes=%d)", err, len(result.Content))
+		result.Error = &message
 	}
-	reason := strings.ToLower(strings.TrimSpace(choice.FinishReason))
-	switch reason {
-	case "", "stop", "length", "max_tokens", "content_filter", "tool_calls", "function_call":
-	default:
-		reason = "other"
-	}
-	message := fmt.Sprintf("%s (finish_reason=%q content_bytes=%d completion_tokens=%d)", err, reason, len(result.Content), response.Usage.CompletionTokens)
-	if reason == "length" || reason == "max_tokens" {
-		message += " (model output was truncated)"
-	}
-	result.Error = &message
 	return result
-}
-
-func decodeGoogleModels(raw []byte) ([]GoogleModel, string, error) {
-	var response struct {
-		Models        []GoogleModel `json:"models"`
-		NextPageToken string        `json:"nextPageToken"`
-	}
-	if decodeModelJSON(raw, &response) != nil {
-		return nil, "", errors.New("decode Google models response: invalid JSON or field type")
-	}
-	if response.Models == nil {
-		response.Models = []GoogleModel{}
-	}
-	return response.Models, response.NextPageToken, nil
 }

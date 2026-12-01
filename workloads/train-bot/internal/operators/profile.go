@@ -3,7 +3,7 @@ package operators
 import (
 	"encoding/json"
 	"fmt"
-	"github.com/ropepop/ops/workloads/train-bot/internal/spacetime"
+	"github.com/exampleowner/ops/workloads/train-bot/internal/spacetime"
 	"sort"
 	"strconv"
 	"strings"

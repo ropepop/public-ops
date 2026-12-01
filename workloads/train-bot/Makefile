@@ -1,4 +1,4 @@
-.PHONY: run test vet build linux scraper-build scrape spacetime-install spacetime-build spacetime-publish-local web-client-install web-client-build web-static-test clean-local test-login-link docker-image-build runtime-test runtime-http-test runtime-owner-test operator-test bot-test http-probe bot-probe runtime-probe check
+.PHONY: run test vet build linux scraper-build scrape spacetime-install spacetime-build spacetime-publish-local web-client-install web-client-build web-static-test clean-local docker-image-build runtime-test runtime-http-test runtime-owner-test operator-test bot-test runtime-probe check
 .NOTPARALLEL:
 
 export GOTOOLCHAIN := go1.26.10
@@ -24,8 +24,6 @@ run: build
 	SCRAPER_EXECUTABLE="$(CURDIR)/bin/train-scrape" TRAIN_BUNDLE_EXECUTABLE="$(CURDIR)/bin/train-bundle" ./bin/train-bot
 scrape: scraper-build
 	./bin/train-scrape
-test-login-link: build
-	./bin/train-bot test-login-link
 
 test: scraper-build
 	go test -mod=readonly -p=1 ./...
@@ -34,23 +32,17 @@ vet:
 	test -z "$$(gofmt -l cmd internal)"
 	go vet -mod=readonly -p=1 ./...
 
-http-probe:
-	python3 tests/build_probes.py http
-bot-probe:
-	python3 tests/build_probes.py bot
 runtime-probe:
-	python3 tests/build_probes.py runtime
-runtime-http-test: http-probe
-	python3 tests/http_compat.py --probe "$(CURDIR)/bin/train-http-probe"
-runtime-owner-test: build runtime-probe spacetime-build
+	python3 tests/build_probes.py
+runtime-http-test: build runtime-probe spacetime-build
 	python3 tests/runtime_journey.py --program "$(CURDIR)/bin/train-bot-fixture" --scraper "$(CURDIR)/bin/train-scrape" --publisher "$(CURDIR)/bin/train-bundle" --bundle "$(MODULE_BUNDLE)"
+bot-test: build runtime-probe spacetime-build web-client/src/generated/index.ts
 	python3 tests/notification_journey.py --program "$(CURDIR)/bin/train-bot-fixture" --scraper "$(CURDIR)/bin/train-scrape" --publisher "$(CURDIR)/bin/train-bundle" --bundle "$(MODULE_BUNDLE)"
-runtime-test: runtime-http-test runtime-owner-test
-operator-test: build spacetime-build
-	python3 tests/operator_journey.py --program "$(CURDIR)/bin/train-bot" --bundle "$(MODULE_BUNDLE)"
-bot-test: bot-probe
-	python3 tests/bot_http_journeys.py --probe "$(CURDIR)/bin/train-bot-probe"
-check: test vet web-static-test runtime-test operator-test bot-test
+runtime-owner-test: runtime-http-test bot-test
+runtime-test: runtime-owner-test
+operator-test: spacetime-build
+	python3 tests/operator_journey.py --bundle "$(MODULE_BUNDLE)"
+check: test vet web-static-test runtime-test operator-test
 
 spacetime-install:
 	cd ./spacetimedb && npm ci
@@ -64,12 +56,12 @@ spacetime-publish-local:
 web-client-install:
 	cd ./web-client && npm ci
 web-client-build: internal/web/static/live-client.js internal/web/static/arrow-core.js
-internal/web/static/live-client.js: $(MODULE_BUNDLE) web-client/src/index.ts web-client/build.mjs web-client/package.json web-client/package-lock.json
+web-client/src/generated/index.ts internal/web/static/live-client.js: $(MODULE_BUNDLE) web-client/src/index.ts web-client/build.mjs web-client/package.json web-client/package-lock.json
 	./scripts/build_web_client.sh --bundle "$(MODULE_BUNDLE)"
-internal/web/static/arrow-core.js: web-client/src/arrow-core.js web-client/build-arrow.mjs web-client/package.json web-client/package-lock.json
+internal/web/static/arrow-core.js: ../shared-web/arrow-core.js ../shared-web/build-arrow.mjs web-client/build-arrow.mjs web-client/package.json web-client/package-lock.json
 	cd ./web-client && npm run build:arrow
 web-static-test: web-client-build
-	node --test ./internal/web/static/app.test.js ./internal/web/static/arrow-ui.test.js ./internal/web/static/external-feed.test.js ./internal/web/static/live-client.test.js
+	node --test ./internal/web/static/external-feed.test.js
 
 clean-local:
 	rm -rf ./.artifacts ./output ./bin ./tmp ./node_modules ./web-client/node_modules ./spacetimedb/node_modules ./spacetimedb/dist

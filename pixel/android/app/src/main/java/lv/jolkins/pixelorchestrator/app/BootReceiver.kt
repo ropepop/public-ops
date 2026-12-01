@@ -5,7 +5,6 @@ import android.content.Context
 import android.content.Intent
 import android.provider.Settings
 import android.util.Log
-import lv.jolkins.pixelorchestrator.app.phoneautomation.PhoneAutomationWakeScheduler
 
 class BootReceiver : BroadcastReceiver() {
   override fun onReceive(context: Context, intent: Intent?) {
@@ -17,13 +16,6 @@ class BootReceiver : BroadcastReceiver() {
     if (!schedule.success) {
       Log.e(TAG, "cleanup_schedule_failed action=$action detail=${schedule.reason}")
     }
-    if (decision.shouldRescheduleWake) {
-      PhoneAutomationWakeScheduler.rescheduleFromStore(
-        context = context,
-        reason = cleanupReason,
-        force = true
-      )
-    }
 
     when (decision.supervisorAction) {
       SupervisorService.ACTION_BOOT_RECOVER -> {
@@ -34,7 +26,7 @@ class BootReceiver : BroadcastReceiver() {
         )
       }
 
-      SupervisorService.ACTION_REFRESH_PHONE_AUTOMATION -> {
+      SupervisorService.ACTION_REFRESH_TOUCH_BRIGHTNESS -> {
         SupervisorService.start(
           context = context,
           action = decision.supervisorAction
@@ -63,20 +55,15 @@ class BootReceiver : BroadcastReceiver() {
 }
 
 internal data class BootReceiverActionDecision(
-  val supervisorAction: String?,
-  val shouldRescheduleWake: Boolean
+  val supervisorAction: String?
 )
 
 internal object BootReceiverActionPolicy {
   fun decisionFor(action: String): BootReceiverActionDecision {
     return BootReceiverActionDecision(
-      shouldRescheduleWake = action == Intent.ACTION_BOOT_COMPLETED ||
-        action == Intent.ACTION_MY_PACKAGE_REPLACED ||
-        action == BootReceiver.ACTION_TIME_SET ||
-        action == Intent.ACTION_TIMEZONE_CHANGED,
       supervisorAction = when (action) {
         Intent.ACTION_BOOT_COMPLETED -> SupervisorService.ACTION_BOOT_RECOVER
-        Intent.ACTION_MY_PACKAGE_REPLACED -> SupervisorService.ACTION_REFRESH_PHONE_AUTOMATION
+        Intent.ACTION_MY_PACKAGE_REPLACED -> SupervisorService.ACTION_REFRESH_TOUCH_BRIGHTNESS
         BootReceiver.ACTION_TIME_SET,
         Intent.ACTION_TIMEZONE_CHANGED -> null
         else -> null

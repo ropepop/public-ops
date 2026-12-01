@@ -370,13 +370,18 @@ func (b *bridge) proxyRunning() bool {
 	}
 	done, e := ended(b.proxy.Process.Pid)
 	if e != nil || done {
-		finish(b.proxy)
+		ok := finish(b.proxy)
 		b.proxy = nil
+		if e == nil && ok {
+			b.emit("proxy_process_exited", "ok", "socat_stopped", b.cycle)
+		} else {
+			b.emit("proxy_process_exited", "failed", "socat_exit_failed", b.cycle)
+		}
 		return false
 	}
 	return true
 }
-func (b *bridge) monitor() bool {
+func (b *bridge) monitor() {
 	interval := b.interval
 	var successes, failures uint64
 	for !stopping.Load() && b.proxyRunning() {
@@ -403,12 +408,12 @@ func (b *bridge) monitor() bool {
 			b.emit("forwarded_phone_health_failed", "failed", "health_check_failed", failures)
 			if failures >= b.failureThreshold {
 				b.stopProxy()
-				return false
+				b.emit("proxy_process_exited", "failed", "health_failure_threshold_reached", b.cycle)
+				return
 			}
 			interval = b.failureRetry
 		}
 	}
-	return true
 }
 func (b *bridge) run() {
 	for !stopping.Load() {
@@ -428,18 +433,12 @@ func (b *bridge) run() {
 			command := exec.Command("socat", "TCP-LISTEN:"+b.port+",fork,reuseaddr,bind=0.0.0.0", "TCP:127.0.0.1:"+b.health.forward)
 			command.Stdout = os.Stdout
 			command.Stderr = os.Stderr
-			if spawn(command) == nil {
-				b.proxy = command
-			}
-			b.emit("proxy_opened", "ok", "socat_started", b.cycle)
-			healthy := b.monitor()
-			if stopping.Load() {
-				break
-			}
-			if healthy {
-				b.emit("proxy_closed", "ok", "socat_stopped", b.cycle)
+			if spawn(command) != nil {
+				b.emit("proxy_start_failed", "failed", "socat_spawn_failed", b.cycle)
 			} else {
-				b.emit("proxy_closed", "failed", "health_failure_threshold_reached", b.cycle)
+				b.proxy = command
+				b.emit("proxy_process_started", "started", "socat_started", b.cycle)
+				b.monitor()
 			}
 		}
 		if b.maxCycles > 0 && b.cycle >= b.maxCycles {

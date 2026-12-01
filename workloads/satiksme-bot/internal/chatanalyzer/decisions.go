@@ -1,1131 +1,490 @@
 package chatanalyzer
 
 import (
-	"encoding/json"
 	"fmt"
+	"regexp"
+	"sort"
+	"strings"
+	"time"
+	"unicode"
+
 	"satiksmebot/internal/model"
 	"satiksmebot/internal/reports"
 	"satiksmebot/internal/store"
-	"strings"
-	"time"
 )
 
-const chatAnalyzerActionIDPrefix = "chat-action-"
-const clearActionMinConfidence = 0.94
-const sameReportClearMinConfidence = 0.90
-const areaReportMinConfidence = 0.80
-
-type batchMessageOutcome struct {
-	status           string
-	analysisJSON     string
-	appliedActionID  string
-	appliedTargetKey string
-	lastError        string
-}
-
-type batchReportRef struct {
-	incidentID       string
-	dedupeKey        string
-	sourceMessageIDs []int64
-	sourceCandidates CandidateContext
-}
-
-type validatedTarget struct {
-	stop       StopCandidate
-	vehicle    VehicleCandidate
-	area       AreaCandidate
-	incidentID string
-	dedupeKey  string
-}
-
-func areaRadiusForConfidence(base int, confidence float64) int {
-	radius := base
-	if radius <= 0 {
-		radius = 250
-	}
-	if confidence < 0.88 && radius < 500 {
-		radius = 500
-	} else if confidence < 0.94 && radius < 250 {
-		radius = 250
-	}
-	if radius > 500 {
-		radius = 500
-	}
-	return radius
-}
-
-func areaReportDescription(text, fallback string) string {
-	clean := strings.Join(strings.Fields(strings.TrimSpace(text)), " ")
-	if clean == "" {
-		clean = strings.Join(strings.Fields(strings.TrimSpace(fallback)), " ")
-	}
-	if clean == "" {
-		return "approximate inspection area"
-	}
-	runes := []rune(clean)
-	if len(runes) <= 160 {
-		return clean
-	}
-	return string(runes[:157]) + "..."
-}
-
 func areaPublicDescription(area AreaCandidate) string {
-	label := strings.Join(strings.Fields(strings.TrimSpace(area.Label)), " ")
-	if label == "" && len(area.Anchors) > 0 {
-		anchors := make([]string, 0, len(area.Anchors))
-		for _, anchor := range area.Anchors {
-			if clean := strings.Join(strings.Fields(strings.TrimSpace(anchor)), " "); clean != "" {
-				anchors = append(anchors, clean)
+	label := strings.Join(strings.Fields(area.Label), " ")
+	if label == "" {
+		label = "approximate inspection area"
+	}
+	runes := []rune(label)
+	if len(runes) > 160 {
+		label = string(runes[:157]) + "..."
+	}
+	return label
+}
+
+var boardingOrStop = regexp.MustCompile(`\b(?:board(?:ed|ing)?|got on|sel|sela|seli|zasel|zasla|zasli|vosel|vosla|vosli|iekap\w*|stops?|pietur\w*|ostanov\w*)\b`)
+
+func areaOnlyReport(input BatchInput) bool {
+	primary := input.Messages[0]
+	texts := []string{primary.Text}
+	if primary.ReplyToMessageID != 0 {
+		found := false
+		for _, parent := range messageContext(input) {
+			if parent.MessageID == primary.ReplyToMessageID && parent.ChatID == primary.ChatID {
+				texts = append(texts, parent.Text)
+				found = true
+				break
 			}
 		}
-		if len(anchors) > 0 {
-			label = "near " + strings.Join(anchors, " / ")
-		}
-	}
-	return areaReportDescription(label, "approximate inspection area")
-}
-
-func confidenceThresholdForAction(action string, minConfidence float64) float64 {
-	if minConfidence <= 0 {
-		minConfidence = 0.82
-	}
-	if isClearAction(action) {
-		if minConfidence > clearActionMinConfidence {
-			return minConfidence
-		}
-		return clearActionMinConfidence
-	}
-	return minConfidence
-}
-
-func confidenceThresholdForReport(decision Decision, minConfidence float64) float64 {
-	threshold := confidenceThresholdForAction(decision.Action, minConfidence)
-	if strings.ToLower(strings.TrimSpace(decision.TargetType)) == TargetArea && threshold > areaReportMinConfidence {
-		return areaReportMinConfidence
-	}
-	return threshold
-}
-
-func confidenceThresholdForVote(decision Decision, minConfidence float64, cleanStatus bool) float64 {
-	threshold := confidenceThresholdForAction(decision.Action, minConfidence)
-	if cleanStatus &&
-		isClearAction(decision.Action) &&
-		strings.ToLower(strings.TrimSpace(decision.TargetType)) == "report" &&
-		threshold > sameReportClearMinConfidence {
-		return sameReportClearMinConfidence
-	}
-	return threshold
-}
-
-func isClearAction(action string) bool {
-	switch strings.ToLower(strings.TrimSpace(action)) {
-	case ActionCleared, ActionDenial:
-		return true
-	default:
-		return false
-	}
-}
-
-func sourcesContainNoInspectionStatus(sources []BatchItem) bool {
-	for _, source := range sources {
-		if looksLikeNoInspectionStatus(source.Message.Text) {
-			return true
-		}
-	}
-	return false
-}
-
-func looksLikeNoInspectionStatus(text string) bool {
-	clean := normalizeText(text)
-	if clean == "" {
-		return false
-	}
-	tokens := strings.Fields(clean)
-	dirty := map[string]struct{}{
-		"dirty":   {},
-		"griazno": {},
-		"grjazno": {},
-		"netirs":  {},
-		"netira":  {},
-		"netiru":  {},
-		"netiri":  {},
-		"netiras": {},
-	}
-	for _, token := range tokens {
-		if _, ok := dirty[token]; ok {
+		if !found {
 			return false
 		}
 	}
-	for _, token := range tokens {
-		switch token {
-		case "clean", "tirs", "tira", "tiri", "tiras", "chisto", "cisto", "ok", "good", "gud":
-			return true
-		case "gone", "prom", "aizbrauca", "aizbrauc", "aizgaja", "aiziet", "izkapa", "izkap", "visli", "vysli", "uehal", "uehali", "usli":
-			return true
-		case "empty", "pusto", "pusts", "tukss", "tuksa":
-			return true
-		}
-		if strings.HasPrefix(token, "cist") {
-			return true
-		}
-	}
-	return noControlPhrase(tokens)
-}
-
-func noControlPhrase(tokens []string) bool {
-	hasAbsent := false
-	hasControl := false
-	for _, token := range tokens {
-		switch token {
-		case "no", "not", "nav", "bez", "net", "netu":
-			hasAbsent = true
-		}
-		if strings.HasPrefix(token, "kontrol") ||
-			strings.HasPrefix(token, "controller") ||
-			strings.HasPrefix(token, "inspection") ||
-			strings.HasPrefix(token, "parbaud") {
-			hasControl = true
-		}
-	}
-	return hasAbsent && hasControl
-}
-
-func cleanVoteHasGroundedTarget(sources []BatchItem, decision Decision, incidents []model.IncidentSummary, reportRefs map[string]batchReportRef) bool {
-	switch strings.ToLower(strings.TrimSpace(decision.TargetType)) {
-	case TargetIncident:
-		_, err := validateActiveIncident(decision.TargetID, incidents, decision.Action)
-		return err == nil
-	case "report":
-		ref, ok := reportRefs[strings.TrimSpace(decision.TargetID)]
-		if !ok {
+	for _, text := range texts {
+		if normalized := normalizeText(text); boardingOrStop.MatchString(normalized) || len(mentionedModes(normalized)) > 0 || len(statedRoutes(text, input.Catalog)) > 0 {
 			return false
 		}
-		return cleanVoteReferencesReport(sources, ref)
-	default:
-		return false
 	}
+	return true
 }
 
-func cleanVoteReferencesReport(sources []BatchItem, ref batchReportRef) bool {
-	reportSourceIDs := make(map[int64]struct{}, len(ref.sourceMessageIDs))
-	for _, id := range ref.sourceMessageIDs {
-		reportSourceIDs[id] = struct{}{}
-	}
-	for _, source := range sources {
-		if source.Message.ReplyToMessageID != 0 {
-			if _, ok := reportSourceIDs[source.Message.ReplyToMessageID]; ok {
-				return true
-			}
-		}
-		if candidateContextsOverlap(source.Candidates, ref.sourceCandidates) {
-			return true
-		}
-	}
-	return false
-}
-
-func sourceCandidateContext(sources []BatchItem) CandidateContext {
-	var candidates CandidateContext
-	for _, source := range sources {
-		candidates.Stops = append(candidates.Stops, source.Candidates.Stops...)
-		candidates.Vehicles = append(candidates.Vehicles, source.Candidates.Vehicles...)
-		candidates.Areas = append(candidates.Areas, source.Candidates.Areas...)
-		candidates.Incidents = append(candidates.Incidents, source.Candidates.Incidents...)
-	}
-	return dedupeCandidates(candidates)
-}
-
-func candidateContextsOverlap(left, right CandidateContext) bool {
-	if stopCandidatesOverlap(left.Stops, right.Stops) {
-		return true
-	}
-	if vehicleCandidatesOverlap(left.Vehicles, right.Vehicles) {
-		return true
-	}
-	if areaCandidatesOverlap(left.Areas, right.Areas) {
-		return true
-	}
-	if incidentCandidatesOverlap(left.Incidents, right.Incidents) {
-		return true
-	}
-	return false
-}
-
-func stopCandidatesOverlap(left, right []StopCandidate) bool {
-	seen := make(map[string]struct{}, len(left))
-	for _, item := range left {
-		if item.Score <= 0 {
-			continue
-		}
-		if id := strings.TrimSpace(item.ID); id != "" {
-			seen[id] = struct{}{}
-		}
-	}
-	for _, item := range right {
-		if item.Score <= 0 {
-			continue
-		}
-		if _, ok := seen[strings.TrimSpace(item.ID)]; ok {
-			return true
-		}
-	}
-	return false
-}
-
-func vehicleCandidatesOverlap(left, right []VehicleCandidate) bool {
-	seen := make(map[string]struct{}, len(left))
-	for _, item := range left {
-		if item.Score <= 0 {
-			continue
-		}
-		if id := strings.TrimSpace(item.ID); id != "" {
-			seen[id] = struct{}{}
-		}
-	}
-	for _, item := range right {
-		if item.Score <= 0 {
-			continue
-		}
-		if _, ok := seen[strings.TrimSpace(item.ID)]; ok {
-			return true
-		}
-	}
-	return false
-}
-
-func areaCandidatesOverlap(left, right []AreaCandidate) bool {
-	seen := make(map[string]struct{}, len(left))
-	for _, item := range left {
-		if item.Score <= 0 {
-			continue
-		}
-		if id := strings.TrimSpace(item.ID); id != "" {
-			seen[id] = struct{}{}
-		}
-	}
-	for _, item := range right {
-		if item.Score <= 0 {
-			continue
-		}
-		if _, ok := seen[strings.TrimSpace(item.ID)]; ok {
-			return true
-		}
-	}
-	return false
-}
-
-func incidentCandidatesOverlap(left, right []IncidentCandidate) bool {
-	seen := make(map[string]struct{}, len(left))
-	for _, item := range left {
-		if item.Score <= 0 {
-			continue
-		}
-		if id := strings.TrimSpace(item.ID); id != "" {
-			seen[id] = struct{}{}
-		}
-	}
-	for _, item := range right {
-		if item.Score <= 0 {
-			continue
-		}
-		if _, ok := seen[strings.TrimSpace(item.ID)]; ok {
-			return true
-		}
-	}
-	return false
-}
-
-func fallbackOmittedSignalDecision(item BatchItem) (Decision, bool) {
-	text := item.Message.Text
-	if !looksLikeTransportSignal(text) || looksLikeNoInspectionStatus(text) {
-		return Decision{}, false
-	}
-	if len(item.Candidates.Vehicles) > 0 && item.Candidates.Vehicles[0].Score >= 20 {
-		return Decision{
-			Action:     ActionSighting,
-			TargetType: TargetVehicle,
-			TargetID:   item.Candidates.Vehicles[0].ID,
-			Confidence: 0.90,
-			Reason:     "fallback for omitted transport signal",
-		}, true
-	}
-	if len(item.Candidates.Areas) > 0 && item.Candidates.Areas[0].Score >= 20 {
-		return Decision{
-			Action:     ActionSighting,
-			TargetType: TargetArea,
-			TargetID:   item.Candidates.Areas[0].ID,
-			Confidence: 0.90,
-			Reason:     "fallback for omitted transport signal",
-		}, true
-	}
-	if len(item.Candidates.Stops) > 0 && item.Candidates.Stops[0].Score >= 20 {
-		stop := item.Candidates.Stops[0]
-		if ambiguousStopReportNeedsArea(text, stop, item.Candidates) {
-			for _, area := range item.Candidates.Areas {
-				if area.Score >= 20 {
-					return Decision{
-						Action:     ActionSighting,
-						TargetType: TargetArea,
-						TargetID:   area.ID,
-						Confidence: 0.90,
-						Reason:     "fallback for omitted transport signal",
-					}, true
-				}
-			}
-			return Decision{}, false
-		}
-		return Decision{
-			Action:     ActionSighting,
-			TargetType: TargetStop,
-			TargetID:   stop.ID,
-			Confidence: 0.90,
-			Reason:     "fallback for omitted transport signal",
-		}, true
-	}
-	return Decision{}, false
-}
-
-func validateUniqueBatchDecisionSources(items []BatchItem, decision BatchDecision) error {
-	batchIDs := make(map[int64]struct{}, len(items))
-	for _, item := range items {
-		messageID := item.Message.MessageID
-		if _, exists := batchIDs[messageID]; exists {
-			return fmt.Errorf("batch contains duplicate source message %d", messageID)
-		}
-		batchIDs[messageID] = struct{}{}
-	}
-
-	claimedBy := make(map[int64]string, len(items))
-	claim := func(messageID int64, location string) error {
-		if _, exists := batchIDs[messageID]; !exists {
-			return fmt.Errorf("%s references source message %d outside the batch", location, messageID)
-		}
-		if previous, exists := claimedBy[messageID]; exists {
-			return fmt.Errorf("source message %d appears more than once (%s and %s)", messageID, previous, location)
-		}
-		claimedBy[messageID] = location
+// checkedPicks applies the host checks to a readable answer and returns the rows to post, in offered order.
+// Rows are grounded by construction: host search reads only PRIMARY and its reply ancestors.
+func checkedPicks(input BatchInput, answer Answer, rows []SearchRow) []SearchRow {
+	if answer.Kind == "none" || !answer.Now {
 		return nil
 	}
-
-	for reportIndex, report := range decision.Reports {
-		if len(report.SourceMessageIDs) == 0 {
-			return fmt.Errorf("report %d has no source messages", reportIndex)
+	picked := make(map[int]bool)
+	for _, number := range answer.Pick {
+		if number < 1 || number > len(rows) || rows[number-1].Number != number || picked[number] {
+			return nil // a readable pick outside the offer posts nothing and is not retried
 		}
-		for sourceIndex, messageID := range report.SourceMessageIDs {
-			if err := claim(messageID, fmt.Sprintf("report %d source %d", reportIndex, sourceIndex)); err != nil {
-				return err
+		picked[number] = true
+	}
+	queries, conflicting := hostQueries(input), make(map[int]bool)
+	for i, row := range rows {
+		if !picked[row.Number] {
+			continue
+		}
+		for _, other := range rows[:i] {
+			if picked[other.Number] && normalizeText(row.Name) != normalizeText(other.Name) && sharedNamedPhrase(row, other, queries) {
+				conflicting[row.Number], conflicting[other.Number] = true, true
 			}
 		}
 	}
-	for voteIndex, vote := range decision.Votes {
-		if len(vote.SourceMessageIDs) == 0 {
-			return fmt.Errorf("vote %d has no source messages", voteIndex)
-		}
-		for sourceIndex, messageID := range vote.SourceMessageIDs {
-			if err := claim(messageID, fmt.Sprintf("vote %d source %d", voteIndex, sourceIndex)); err != nil {
-				return err
-			}
+	// A shared name cannot decide between different subjects; do not guess which one the source meant.
+	for number := range conflicting {
+		delete(picked, number)
+	}
+	// Reply evidence stays intact; only explicit one-word headings and origins in PRIMARY are excluded.
+	locationQueries := append([]string(nil), queries...)
+	locationQueries[0] = explicitOrigin.ReplaceAllString(explicitHeading.ReplaceAllString(normalizeText(locationQueries[0]), " "), " ")
+	matchedPlaces, originalPlaces := make(map[string]bool), make(map[string]bool)
+	matches := SearchLocations(input, locationQueries)
+	for _, row := range matches {
+		matchedPlaces[normalizeText(row.Name)] = true
+		if !row.added {
+			originalPlaces[normalizeText(row.Name)] = true
 		}
 	}
-	for ignoredIndex, ignored := range decision.Ignored {
-		if err := claim(ignored.MessageID, fmt.Sprintf("ignored %d", ignoredIndex)); err != nil {
-			return err
+	nonHeadingQueries := append([]string(nil), queries...)
+	nonHeadingQueries[0] = headingOrDestination.ReplaceAllString(normalizeText(queries[0]), " ")
+	scorer := newNameScorer(input)
+	pickedPlaces := make(map[string]int)
+	groups, platforms := make(map[string]SearchRow), make(map[string][]SearchRow)
+	for _, row := range rows {
+		if row.Group != "" && row.ID == row.Group {
+			groups[row.Group] = row
+		} else if row.Group != "" {
+			platforms[row.Group] = append(platforms[row.Group], row)
 		}
 	}
-	return nil
-}
-
-func omittedSignalNearDecidedOutcome(target BatchItem, items []BatchItem, outcomes map[int64]batchMessageOutcome) bool {
-	for _, item := range items {
-		if item.Message.MessageID == target.Message.MessageID {
-			continue
+	primary := input.Messages[0].Text
+	routeStated := len(statedRoutes(primary, input.Catalog)) > 0
+	stated := routeStated || len(mentionedModes(normalizeText(primary))) > 0
+	// Supplemental alternatives supported only by the same fragment add no independent place evidence.
+	sameFragment := func(row SearchRow) bool {
+		if !row.added || !matchedPlaces[normalizeText(row.Name)] || row.Quality == "partial" && !routeStated {
+			return false
 		}
-		outcome, ok := outcomes[item.Message.MessageID]
-		if !ok {
-			continue
-		}
-		if outcome.status != "applied" && outcome.status != "dry_run" {
-			continue
-		}
-		if nearbyForLocationReasoning(target.Message, item.Message) {
-			return true
-		}
-	}
-	return false
-}
-
-func locationReasoningItems(items []BatchItem, decision BatchDecision) ([]BatchItem, []int64) {
-	if len(items) == 0 {
-		return nil, nil
-	}
-	recheck := locationReasoningMessageIDs(items, decision)
-	if len(recheck) == 0 {
-		return items, nil
-	}
-	out := append([]BatchItem(nil), items...)
-	for i := range out {
-		if _, ok := recheck[out[i].Message.MessageID]; !ok {
-			continue
-		}
-		out[i].Candidates = locationReasoningCandidates(out, i)
-	}
-	ids := make([]int64, 0, len(recheck))
-	for _, item := range out {
-		if _, ok := recheck[item.Message.MessageID]; ok {
-			ids = append(ids, item.Message.MessageID)
-		}
-	}
-	return out, ids
-}
-
-func locationReasoningMessageIDs(items []BatchItem, decision BatchDecision) map[int64]struct{} {
-	decided := make(map[int64]struct{})
-	for _, report := range decision.Reports {
-		for _, id := range report.SourceMessageIDs {
-			if shouldRecheckReportLocation(items, id, report) {
+		scorer.expanded = true
+		for _, other := range matches {
+			if normalizeText(other.Name) == normalizeText(row.Name) {
 				continue
 			}
-			decided[id] = struct{}{}
-		}
-	}
-	for _, vote := range decision.Votes {
-		for _, id := range vote.SourceMessageIDs {
-			decided[id] = struct{}{}
-		}
-	}
-	recheck := make(map[int64]struct{})
-	for _, ignored := range decision.Ignored {
-		reason := strings.ToLower(strings.TrimSpace(ignored.Reason))
-		if strings.Contains(reason, "vague") ||
-			strings.Contains(reason, "location") ||
-			strings.Contains(reason, "ambiguous") ||
-			strings.Contains(reason, "unclear") ||
-			strings.Contains(reason, "target") ||
-			strings.Contains(reason, "place") {
-			recheck[ignored.MessageID] = struct{}{}
-		}
-		decided[ignored.MessageID] = struct{}{}
-	}
-	for _, item := range items {
-		if _, ok := decided[item.Message.MessageID]; ok {
-			continue
-		}
-		if looksLikeTransportSignal(item.Message.Text) {
-			recheck[item.Message.MessageID] = struct{}{}
-		}
-	}
-	return recheck
-}
-
-func shouldRecheckReportLocation(items []BatchItem, messageID int64, report BatchReportDecision) bool {
-	targetType := strings.ToLower(strings.TrimSpace(report.TargetType))
-	if targetType == TargetArea {
-		return false
-	}
-	if report.Confidence > 0 && report.Confidence < 0.88 {
-		return true
-	}
-	reason := strings.ToLower(strings.TrimSpace(report.Reason))
-	if strings.Contains(reason, "vague") ||
-		strings.Contains(reason, "approx") ||
-		strings.Contains(reason, "between") ||
-		strings.Contains(reason, "ambiguous") ||
-		strings.Contains(reason, "unclear") {
-		return true
-	}
-	for _, item := range items {
-		if item.Message.MessageID != messageID {
-			continue
-		}
-		if targetType != TargetStop {
-			return false
-		}
-		stop, ok := findStopCandidate(report.TargetID, item.Candidates.Stops)
-		if !ok {
-			return false
-		}
-		return (looksLikeApproximateAreaText(item.Message.Text) && len(item.Candidates.Areas) > 0) ||
-			ambiguousStopReportNeedsArea(item.Message.Text, stop, item.Candidates)
-	}
-	return false
-}
-
-func ambiguousStopReportNeedsArea(text string, stop StopCandidate, candidates CandidateContext) bool {
-	group := sameNameStopCandidates(stop, candidates.Stops)
-	if len(group) < 2 {
-		return false
-	}
-	if !hasSameNameAreaCandidate(stop, candidates.Areas) {
-		return false
-	}
-	return !stopReportDisambiguatedByText(text, stop, group)
-}
-
-func findStopCandidate(id string, stops []StopCandidate) (StopCandidate, bool) {
-	clean := strings.TrimSpace(id)
-	for _, stop := range stops {
-		if strings.TrimSpace(stop.ID) == clean {
-			return stop, true
-		}
-	}
-	return StopCandidate{}, false
-}
-
-func sameNameStopCandidates(stop StopCandidate, stops []StopCandidate) []StopCandidate {
-	key := stopNameKey(stop.Name)
-	if key == "" {
-		return nil
-	}
-	out := make([]StopCandidate, 0, len(stops))
-	for _, candidate := range stops {
-		if stopNameKey(candidate.Name) == key {
-			out = append(out, candidate)
-		}
-	}
-	return out
-}
-
-func hasSameNameAreaCandidate(stop StopCandidate, areas []AreaCandidate) bool {
-	id := "name:" + strings.ReplaceAll(stopNameKey(stop.Name), " ", "-")
-	for _, area := range areas {
-		if strings.TrimSpace(area.ID) == id {
-			return true
-		}
-	}
-	return false
-}
-
-func stopReportDisambiguatedByText(text string, stop StopCandidate, group []StopCandidate) bool {
-	normalized := normalizeText(text)
-	routes := routeLabelsFromText(normalized)
-	for route := range routes {
-		matches := 0
-		selected := false
-		for _, candidate := range group {
-			if stopHasRoute(candidate, route) {
-				matches++
-				if candidate.ID == stop.ID {
-					selected = true
+			if !other.added || other.Quality != "partial" {
+				return false
+			}
+			for _, query := range locationQueries {
+				for _, word := range strings.Fields(normalizeText(query)) {
+					otherScore, _ := scorer.score(word, other.Name, rowNames(other)[1:])
+					selectedScore, _ := scorer.score(word, row.Name, rowNames(row)[1:])
+					if otherScore > 0 && selectedScore == 0 {
+						return false
+					}
 				}
 			}
 		}
-		if matches == 1 && selected {
-			return true
+		return true
+	}
+	for _, row := range rows {
+		places := matchedPlaces
+		if !row.added {
+			places = originalPlaces
+		}
+		if picked[row.Number] && row.Quality != "exact" && row.Quality != "stem" && (len(places) != 1 || !places[normalizeText(row.Name)]) && !sameFragment(row) {
+			delete(picked, row.Number)
+		}
+		if picked[row.Number] {
+			scorer.expanded = row.added
+			aliases := rowNames(row)[1:]
+			primaryMatch, _ := scorer.score(normalizeText(queries[0]), row.Name, aliases)
+			supported := false
+			for _, query := range nonHeadingQueries {
+				match, _ := scorer.score(normalizeText(query), row.Name, aliases)
+				supported = supported || match > 0
+			}
+			if primaryMatch > 0 && !supported {
+				delete(picked, row.Number) // a heading alone cannot establish the inspectors' location
+			}
+		}
+		if picked[row.Number] {
+			pickedPlaces[normalizeText(row.Name)]++
 		}
 	}
-	for mode := range mentionedModes(normalized) {
-		matches := 0
-		selected := false
-		for _, candidate := range group {
-			if stopHasMode(candidate, mode) {
-				matches++
-				if candidate.ID == stop.ID {
-					selected = true
+	// A platform stands only when the message singles it out among its offered siblings: the stated route or mode
+	// left only this platform, or only its next stop or destination is named. Otherwise the target is the stop group.
+	singledOut := func(row SearchRow) bool {
+		siblings := platforms[row.Group]
+		if stated && len(siblings) == 1 {
+			return true
+		}
+		var heading []string
+		for _, sibling := range siblings {
+			if sibling.headsToward(queries) {
+				heading = append(heading, sibling.ID)
+			}
+		}
+		return len(heading) == 1 && heading[0] == row.ID
+	}
+	areaOnly := answer.Kind == "present" && areaOnlyReport(input)
+	var out []SearchRow
+	done := make(map[string]bool)
+	for _, row := range rows {
+		place := normalizeText(row.Name)
+		if !picked[row.Number] || done[place] {
+			continue
+		}
+		if group, ok := groups[row.Group]; ok && row.ID != row.Group && (pickedPlaces[place] > 1 || !singledOut(row)) {
+			row = group
+		}
+		if areaOnly && row.incidentID == "" && row.Blocked == "" && (row.stop != nil || row.area != nil && row.area.Kind == "stop_group") {
+			for _, district := range rows {
+				if district.Blocked == "" && district.area != nil && district.area.Kind == "district" && normalizeText(district.Name) == place {
+					row = district
+					break
 				}
 			}
 		}
-		if matches == 1 && selected {
-			return true
+		done[place] = true
+		out = append(out, row)
+	}
+	if answer.Kind == "present" && len(out) > 1 {
+		newFixedReport := func(row SearchRow) bool {
+			return row.Blocked == "" && row.incidentID == "" && (row.stop != nil || row.area != nil)
 		}
-	}
-	return false
-}
-
-func stopHasRoute(stop StopCandidate, route string) bool {
-	for _, label := range stop.RouteLabels {
-		if normalizeRouteLabel(label) == route {
-			return true
-		}
-	}
-	return false
-}
-
-func mentionedModes(normalizedText string) map[string]struct{} {
-	out := make(map[string]struct{})
-	if strings.Contains(normalizedText, "tram") || strings.Contains(normalizedText, "tramv") {
-		out["tram"] = struct{}{}
-	}
-	if strings.Contains(normalizedText, "trol") {
-		out["trol"] = struct{}{}
-	}
-	if strings.Contains(normalizedText, "bus") || strings.Contains(normalizedText, "autobus") || strings.Contains(normalizedText, "avtobus") {
-		out["bus"] = struct{}{}
-	}
-	return out
-}
-
-func stopHasMode(stop StopCandidate, mode string) bool {
-	for _, candidate := range stop.Modes {
-		if strings.Contains(strings.ToLower(strings.TrimSpace(candidate)), mode) {
-			return true
-		}
-	}
-	return false
-}
-
-func locationReasoningCandidates(items []BatchItem, index int) CandidateContext {
-	merged := copyCandidateContext(items[index].Candidates)
-	for i := range items {
-		if i == index {
-			continue
-		}
-		if !nearbyForLocationReasoning(items[index].Message, items[i].Message) {
-			continue
-		}
-		merged.Stops = append(merged.Stops, items[i].Candidates.Stops...)
-		merged.Vehicles = append(merged.Vehicles, items[i].Candidates.Vehicles...)
-		merged.Areas = append(merged.Areas, items[i].Candidates.Areas...)
-		merged.Incidents = append(merged.Incidents, items[i].Candidates.Incidents...)
-	}
-	merged = dedupeCandidates(merged)
-	if len(merged.Stops) > maxStopCandidates+4 {
-		merged.Stops = merged.Stops[:maxStopCandidates+4]
-	}
-	if len(merged.Vehicles) > maxVehicleCandidates+4 {
-		merged.Vehicles = merged.Vehicles[:maxVehicleCandidates+4]
-	}
-	if len(merged.Areas) > maxAreaCandidates+4 {
-		merged.Areas = merged.Areas[:maxAreaCandidates+4]
-	}
-	if len(merged.Incidents) > maxIncidentCandidates+4 {
-		merged.Incidents = merged.Incidents[:maxIncidentCandidates+4]
-	}
-	return merged
-}
-
-func copyCandidateContext(candidates CandidateContext) CandidateContext {
-	return CandidateContext{
-		Stops:     append([]StopCandidate(nil), candidates.Stops...),
-		Vehicles:  append([]VehicleCandidate(nil), candidates.Vehicles...),
-		Areas:     append([]AreaCandidate(nil), candidates.Areas...),
-		Incidents: append([]IncidentCandidate(nil), candidates.Incidents...),
-	}
-}
-
-func nearbyForLocationReasoning(target, context store.ChatAnalyzerMessage) bool {
-	if target.ReplyToMessageID != 0 && target.ReplyToMessageID == context.MessageID {
-		return true
-	}
-	if context.ReplyToMessageID != 0 && context.ReplyToMessageID == target.MessageID {
-		return true
-	}
-	if !target.MessageDate.IsZero() && !context.MessageDate.IsZero() {
-		delta := target.MessageDate.Sub(context.MessageDate)
-		if delta < 0 {
-			delta = -delta
-		}
-		return delta <= 15*time.Minute
-	}
-	delta := target.MessageID - context.MessageID
-	if delta < 0 {
-		delta = -delta
-	}
-	return delta <= 5
-}
-
-func looksLikeTransportSignal(text string) bool {
-	clean := normalizeText(text)
-	if clean == "" {
-		return false
-	}
-	needles := []string{
-		"kontrole", "kontrol", "controller", "inspection", "ticket", "parbaude", "sods",
-		"menti", "ment", "policija", "municipal", "rpp", "reid", "raid", "iekap", "iekapa", "izkap", "izkapa", "stav", "brauc",
-		"gaid", "sed", "sez", "divi", "dvoe", "dvoje", "2oe", "2e", "two", "waiting", "standing", "sitting",
-		"есть", "контрол", "провер", "штраф", "полици",
-		"зашли", "зашел", "сели", "сел", "вошли", "вошел", "вышли", "вышел", "едут", "ехали", "стоят", "стоит", "ждут", "сидят",
-	}
-	for _, needle := range needles {
-		if strings.Contains(clean, normalizeText(needle)) {
-			return true
-		}
-	}
-	return false
-}
-
-func mergeLocationReasoningDecision(initial BatchDecision, reasoned BatchDecision, recheckMessageIDs []int64) BatchDecision {
-	recheck := make(map[int64]struct{}, len(recheckMessageIDs))
-	for _, id := range recheckMessageIDs {
-		recheck[id] = struct{}{}
-	}
-	reasonedIDs := make(map[int64]struct{})
-	reasonedReports := make([]BatchReportDecision, 0, len(reasoned.Reports))
-	reasonedVotes := make([]BatchVoteDecision, 0, len(reasoned.Votes))
-	reasonedIgnored := make(map[int64]BatchIgnoredDecision)
-	for _, report := range reasoned.Reports {
-		report.SourceMessageIDs = onlyRecheckSourceIDs(report.SourceMessageIDs, recheck)
-		if len(report.SourceMessageIDs) == 0 {
-			continue
-		}
-		report.Reason = locationReasoningReason(report.Reason)
-		reasonedReports = append(reasonedReports, report)
-		for _, id := range report.SourceMessageIDs {
-			reasonedIDs[id] = struct{}{}
-		}
-	}
-	for _, vote := range reasoned.Votes {
-		vote.SourceMessageIDs = onlyRecheckSourceIDs(vote.SourceMessageIDs, recheck)
-		if len(vote.SourceMessageIDs) == 0 {
-			continue
-		}
-		vote.Reason = locationReasoningReason(vote.Reason)
-		reasonedVotes = append(reasonedVotes, vote)
-		for _, id := range vote.SourceMessageIDs {
-			reasonedIDs[id] = struct{}{}
-		}
-	}
-	for _, item := range reasoned.Ignored {
-		if _, ok := recheck[item.MessageID]; !ok {
-			continue
-		}
-		item.Reason = locationReasoningReason(item.Reason)
-		reasonedIgnored[item.MessageID] = item
-		reasonedIDs[item.MessageID] = struct{}{}
-	}
-	out := BatchDecision{ModelMeta: initial.ModelMeta}
-	for _, report := range initial.Reports {
-		if anySourceIDIn(report.SourceMessageIDs, reasonedIDs) {
-			continue
-		}
-		out.Reports = append(out.Reports, report)
-	}
-	for _, vote := range initial.Votes {
-		if anySourceIDIn(vote.SourceMessageIDs, reasonedIDs) {
-			continue
-		}
-		out.Votes = append(out.Votes, vote)
-	}
-	ignored := make([]BatchIgnoredDecision, 0, len(initial.Ignored)+len(reasoned.Ignored))
-	for _, item := range initial.Ignored {
-		if _, ok := reasonedIDs[item.MessageID]; ok {
-			continue
-		}
-		if next, ok := reasonedIgnored[item.MessageID]; ok {
-			ignored = append(ignored, next)
-			delete(reasonedIgnored, item.MessageID)
-			continue
-		}
-		ignored = append(ignored, item)
-	}
-	for _, item := range reasonedIgnored {
-		ignored = append(ignored, item)
-	}
-	out.Reports = append(out.Reports, reasonedReports...)
-	out.Votes = append(out.Votes, reasonedVotes...)
-	out.Ignored = ignored
-	return out
-}
-
-func anySourceIDIn(ids []int64, targets map[int64]struct{}) bool {
-	for _, id := range ids {
-		if _, ok := targets[id]; ok {
-			return true
-		}
-	}
-	return false
-}
-
-func onlyRecheckSourceIDs(ids []int64, recheck map[int64]struct{}) []int64 {
-	out := make([]int64, 0, len(ids))
-	seen := make(map[int64]struct{}, len(ids))
-	for _, id := range ids {
-		if _, ok := recheck[id]; !ok {
-			continue
-		}
-		if _, ok := seen[id]; ok {
-			continue
-		}
-		seen[id] = struct{}{}
-		out = append(out, id)
-	}
-	return out
-}
-
-func locationReasoningReason(reason string) string {
-	clean := strings.TrimSpace(reason)
-	if clean == "" {
-		return "location deduction"
-	}
-	if strings.Contains(strings.ToLower(clean), "deduc") {
-		return clean
-	}
-	return "location deduction: " + clean
-}
-
-func combinedBatchResultJSON(initialRaw, reasoningRaw string) string {
-	body, err := json.Marshal(struct {
-		Initial           json.RawMessage `json:"initial,omitempty"`
-		LocationReasoning json.RawMessage `json:"locationReasoning,omitempty"`
-	}{
-		Initial:           rawJSONOrString(initialRaw),
-		LocationReasoning: rawJSONOrString(reasoningRaw),
-	})
-	if err != nil {
-		return initialRaw
-	}
-	return string(body)
-}
-
-func rawJSONOrString(raw string) json.RawMessage {
-	clean := strings.TrimSpace(raw)
-	if clean == "" {
-		return nil
-	}
-	if json.Valid([]byte(clean)) {
-		return json.RawMessage(clean)
-	}
-	body, err := json.Marshal(clean)
-	if err != nil {
-		return nil
-	}
-	return json.RawMessage(body)
-}
-
-func reporterUserID(item store.ChatAnalyzerMessage) (int64, error) {
-	if item.SenderID > 0 {
-		return item.SenderID, nil
-	}
-	return 0, fmt.Errorf("telegram user id is required")
-}
-
-func batchSourcesAndCandidates(byMessageID map[int64]BatchItem, sourceIDs []int64) ([]BatchItem, CandidateContext, error) {
-	if len(sourceIDs) == 0 {
-		return nil, CandidateContext{}, fmt.Errorf("sourceMessageIds is required")
-	}
-	sources := make([]BatchItem, 0, len(sourceIDs))
-	seen := make(map[int64]struct{}, len(sourceIDs))
-	var candidates CandidateContext
-	for _, messageID := range sourceIDs {
-		if _, ok := seen[messageID]; ok {
-			continue
-		}
-		item, ok := byMessageID[messageID]
-		if !ok {
-			return nil, CandidateContext{}, fmt.Errorf("source message %d was not in the batch", messageID)
-		}
-		seen[messageID] = struct{}{}
-		sources = append(sources, item)
-		candidates.Stops = append(candidates.Stops, item.Candidates.Stops...)
-		candidates.Stops = append(candidates.Stops, item.StopDirectory...)
-		candidates.Vehicles = append(candidates.Vehicles, item.Candidates.Vehicles...)
-		candidates.Areas = append(candidates.Areas, item.Candidates.Areas...)
-		candidates.Incidents = append(candidates.Incidents, item.Candidates.Incidents...)
-	}
-	return sources, dedupeCandidates(candidates), nil
-}
-
-func dedupeCandidates(candidates CandidateContext) CandidateContext {
-	stopSeen := make(map[string]struct{}, len(candidates.Stops))
-	stops := candidates.Stops[:0]
-	for _, item := range candidates.Stops {
-		if _, ok := stopSeen[item.ID]; ok {
-			continue
-		}
-		stopSeen[item.ID] = struct{}{}
-		stops = append(stops, item)
-	}
-	vehicleSeen := make(map[string]struct{}, len(candidates.Vehicles))
-	vehicles := candidates.Vehicles[:0]
-	for _, item := range candidates.Vehicles {
-		if _, ok := vehicleSeen[item.ID]; ok {
-			continue
-		}
-		vehicleSeen[item.ID] = struct{}{}
-		vehicles = append(vehicles, item)
-	}
-	areaSeen := make(map[string]struct{}, len(candidates.Areas))
-	areas := candidates.Areas[:0]
-	for _, item := range candidates.Areas {
-		if _, ok := areaSeen[item.ID]; ok {
-			continue
-		}
-		areaSeen[item.ID] = struct{}{}
-		areas = append(areas, item)
-	}
-	incidentSeen := make(map[string]struct{}, len(candidates.Incidents))
-	incidents := candidates.Incidents[:0]
-	for _, item := range candidates.Incidents {
-		if _, ok := incidentSeen[item.ID]; ok {
-			continue
-		}
-		incidentSeen[item.ID] = struct{}{}
-		incidents = append(incidents, item)
-	}
-	return CandidateContext{Stops: stops, Vehicles: vehicles, Areas: areas, Incidents: incidents}
-}
-
-func validateActiveIncident(incidentID string, incidents []model.IncidentSummary, action string) (validatedTarget, error) {
-	clean := strings.TrimSpace(incidentID)
-	for _, incident := range incidents {
-		if strings.TrimSpace(incident.ID) == clean {
-			cleanAction := strings.ToLower(strings.TrimSpace(action))
-			dedupeKey := "vote:" + clean + ":" + cleanAction
-			if cleanAction == ActionConfirmation {
-				dedupeKey = ongoingVoteDedupeKey(clean)
+		texts := []string{primary}
+		for _, parent := range messageContext(input) {
+			if parent.MessageID == input.Messages[0].ReplyToMessageID {
+				texts = append(texts, parent.Text)
+				break
 			}
-			return validatedTarget{incidentID: clean, dedupeKey: dedupeKey}, nil
+		}
+		best, bestScore, bestOrder := -1, -1, len(answer.Pick)
+		for i, row := range out {
+			if !newFixedReport(row) {
+				continue
+			}
+			scorer.expanded = row.added
+			score, aliases := 0, rowNames(row)[1:]
+			for _, text := range texts {
+				match, _ := scorer.score(normalizeText(text), row.Name, aliases)
+				score = max(score, match)
+			}
+			order := len(answer.Pick)
+			for j, number := range answer.Pick {
+				if normalizeText(rows[number-1].Name) == normalizeText(row.Name) {
+					order = j // platform/group/district replacement preserves the selected name
+					break
+				}
+			}
+			if score > bestScore || score == bestScore && order < bestOrder {
+				best, bestScore, bestOrder = i, score, order
+			}
+		}
+		kept := out[:0]
+		for i, row := range out {
+			if !newFixedReport(row) || i == best {
+				kept = append(kept, row)
+			}
+		}
+		out = kept
+	}
+	return out
+}
+
+func rowNames(row SearchRow) []string {
+	out := append([]string{row.Name}, stopLocationAliases(row.Name)...)
+	for _, place := range reviewedLocations.Places {
+		if place.ID == row.ID {
+			out = append(out, place.Aliases...)
 		}
 	}
-	return validatedTarget{}, fmt.Errorf("incident was not active")
+	return out
+}
+
+func sharedNamedPhrase(a, b SearchRow, queries []string) bool {
+	for _, left := range rowNames(a) {
+		phrase := nameStems(normalizeText(left))
+		for _, right := range rowNames(b) {
+			if phrase != nameStems(normalizeText(right)) {
+				continue
+			}
+			for _, query := range queries {
+				if phraseMatch(nameStems(normalizeText(query)), phrase) {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+func (row SearchRow) headsToward(queries []string) bool {
+	for _, name := range row.directions {
+		if normalized := normalizeText(name); len([]rune(normalized)) >= 3 && normalized != normalizeText(row.Name) {
+			for _, query := range queries {
+				for _, cue := range []string{"toward", "uz", "virziena", "v storonu", "v napravlenii"} {
+					if phraseMatch(nameStems(normalizeText(query)), nameStems(cue+" "+normalized)) {
+						return true
+					}
+				}
+			}
+		}
+	}
+	return false
+}
+
+// finishAnswer freezes only checked, postable rows. Confidence is a legacy wire policy, not a probability.
+func finishAnswer(input BatchInput, answer Answer, rows []SearchRow) (Plan, error) {
+	if len(input.Messages) != 1 {
+		return Plan{}, fmt.Errorf("analysis requires one primary")
+	}
+	if answer.Kind != "present" && answer.Kind != "clear" && answer.Kind != "none" {
+		return Plan{}, fmt.Errorf("invalid answer kind")
+	}
+	message := input.Messages[0]
+	routes := make([]string, 0)
+	for route := range statedRoutes(message.Text, input.Catalog) {
+		routes = append(routes, route)
+	}
+	sort.Strings(routes)
+	mode := "unknown"
+	modes := mentionedModes(normalizeText(message.Text))
+	if len(modes) == 1 {
+		for stated := range modes {
+			mode = stated
+		}
+		if mode == "trol" {
+			mode = "trolleybus"
+		}
+	}
+	plan := Plan{Actions: []store.ChatAnalyzerAction{}, Decision: BatchDecision{Reports: []BatchReportDecision{}, Votes: []BatchVoteDecision{}, Ignored: []BatchIgnoredDecision{}}, Sources: []store.ChatAnalyzerSourcePlan{{ID: message.ID, Attempt: message.Attempts}}}
+	targets := checkedPicks(input, answer, rows)
+	if len(targets) > 0 && message.SenderID <= 0 {
+		plan.Sources[0].LastError = "source_reporter_invalid"
+	}
+	if message.SenderID > 0 {
+		// Ordinals follow offered row order so a reordered pick list cannot change action identities.
+		for _, row := range targets {
+			ordinal := len(plan.Actions) + 1
+			if row.Blocked != "" {
+				continue
+			}
+			request, targetKey, err := requestForRow(row, answer.Kind, message)
+			if err != nil {
+				return Plan{}, err
+			}
+			if request == nil {
+				continue
+			}
+			action := store.ChatAnalyzerAction{ID: chatAnalyzerActionID(message.ID, ordinal), PrimaryMessageID: message.ID, SignalIndex: ordinal, SourceMessageIDs: []string{message.ID}, State: "ready", Request: request, TargetKey: targetKey, ObservedAt: message.MessageDate}
+			plan.Actions = append(plan.Actions, action)
+			interpretation := BatchReportDecision{PrimaryMessageID: message.MessageID, SignalIndex: ordinal, Action: request.Action, TargetType: request.TargetType, TargetID: row.ID, SourceMessageIDs: []int64{message.MessageID}, TransportMode: mode, StatedRouteLabels: routes, Language: messageLanguage(message.Text), TimeIntent: "current", LocationOutcome: "exact"}
+			if row.area != nil {
+				interpretation.LocationOutcome = "approximate"
+			}
+			if row.Kind == TargetIncident {
+				for _, incident := range input.Incidents {
+					if incident.ID == row.ID && incident.Scope == TargetArea {
+						interpretation.LocationOutcome = "approximate"
+					}
+				}
+			}
+			if request.TargetType == TargetIncident {
+				interpretation.TargetID = request.IncidentID
+				plan.Decision.Votes = append(plan.Decision.Votes, interpretation)
+			} else {
+				plan.Decision.Reports = append(plan.Decision.Reports, interpretation)
+			}
+		}
+	}
+	if len(plan.Actions) == 0 {
+		timeIntent := "current"
+		if answer.Kind == "none" {
+			timeIntent = "unknown"
+		} else if !answer.Now {
+			timeIntent = "non_current"
+		}
+		intent := map[string]string{"present": ActionSighting, "clear": ActionCleared, "none": ActionIgnore}[answer.Kind]
+		plan.Decision.Ignored = append(plan.Decision.Ignored, BatchIgnoredDecision{MessageID: message.MessageID, SignalIndex: 1, Intent: intent, TimeIntent: timeIntent, LocationOutcome: "unresolved", TransportMode: mode, StatedRouteLabels: routes})
+	}
+	plan.Sources[0].AnalysisJSON = mustJSON(plan.Decision)
+	return plan, nil
+}
+
+func requestForRow(row SearchRow, kind string, message store.ChatAnalyzerMessage) (*store.ChatAnalyzerActionRequest, string, error) {
+	if row.Blocked != "" {
+		return nil, "", nil
+	}
+	request := &store.ChatAnalyzerActionRequest{Action: ActionSighting, TargetType: row.Kind, Confidence: 1, IncidentID: row.incidentID}
+	if row.incidentID != "" {
+		request.TargetType = TargetIncident
+		request.Action = ActionConfirmation
+		if kind == "clear" {
+			request.Action = ActionCleared
+		}
+		key := "vote:" + row.incidentID + ":" + request.Action
+		if request.Action == ActionConfirmation {
+			key = ongoingVoteDedupeKey(row.incidentID)
+		}
+		return request, key, nil
+	}
+	if kind == "clear" {
+		return nil, "", nil
+	}
+	switch {
+	case row.stop != nil:
+		request.StopID = row.stop.ID
+		request.IncidentID = reports.StopIncidentID(row.stop.ID)
+		return request, "sighting:stop:" + row.stop.ID, nil
+	case row.vehicle != nil:
+		v := row.vehicle
+		request.VehicleSnapshotAt = v.SnapshotAt.UTC().Format(time.RFC3339Nano)
+		request.Vehicle = &model.VehicleReportInput{PublicVehicleID: v.PublicVehicleID, StopID: v.StopID, Mode: v.Mode, RouteLabel: v.RouteLabel, Direction: v.Direction, Destination: v.Destination, DepartureSeconds: v.DepartureSeconds, LiveRowID: v.LiveRowID}
+		if v.PublicVehicleID != "" && !v.SnapshotAt.IsZero() && v.SnapshotAt.Truncate(time.Second).Equal(message.MessageDate.Truncate(time.Second)) {
+			request.Vehicle.Latitude, request.Vehicle.Longitude = &v.Latitude, &v.Longitude
+		}
+		scope := v.ID
+		if v.PublicVehicleID != "" {
+			scope = "public:" + v.PublicVehicleID
+		}
+		request.IncidentID = reports.VehicleIncidentID(scope)
+		return request, "sighting:vehicle:" + scope, nil
+	case row.area != nil:
+		area, err := normalizeCandidateArea(*row.area)
+		if err != nil {
+			return nil, "", err
+		}
+		request.Area = &model.AreaReportInput{Latitude: area.Latitude, Longitude: area.Longitude, RadiusMeters: area.RadiusMeters, Description: areaPublicDescription(area)}
+		scope := reports.AreaScopeKey(*request.Area)
+		request.IncidentID = reports.AreaIncidentID(scope)
+		return request, "sighting:area:" + scope, nil
+	}
+	return nil, "", fmt.Errorf("offered row has no grounded target")
+}
+
+func messageLanguage(text string) string {
+	for _, r := range text {
+		if unicode.In(r, unicode.Cyrillic) {
+			return "ru"
+		}
+	}
+	return "und"
 }
 
 func ongoingVoteDedupeKey(incidentID string) string {
 	return "vote:" + strings.TrimSpace(incidentID) + ":" + ActionSighting
 }
-
-func markSources(outcomes map[int64]batchMessageOutcome, sources []BatchItem, outcome batchMessageOutcome) {
-	for _, source := range sources {
-		outcomes[source.Message.MessageID] = outcome
-	}
-}
-
-func batchOutcomeJSON(batchID, kind, note string, payload any) string {
-	body, err := json.Marshal(struct {
-		BatchID string `json:"batchId"`
-		Kind    string `json:"kind"`
-		Note    string `json:"note,omitempty"`
-		Payload any    `json:"payload,omitempty"`
-	}{
-		BatchID: batchID,
-		Kind:    strings.TrimSpace(kind),
-		Note:    strings.TrimSpace(note),
-		Payload: payload,
-	})
-	if err != nil {
-		return ""
-	}
-	return string(body)
-}
-
-func analysisJSONWithProcessingAttempt(raw string, attempt int) string {
-	if attempt <= 0 {
-		return strings.TrimSpace(raw)
-	}
-	body := make(map[string]any)
-	if clean := strings.TrimSpace(raw); clean != "" {
-		if err := json.Unmarshal([]byte(clean), &body); err != nil {
-			return clean
-		}
-	}
-	if body == nil {
-		return strings.TrimSpace(raw)
-	}
-	body["processingAttempt"] = attempt
-	encoded, err := json.Marshal(body)
-	if err != nil {
-		return strings.TrimSpace(raw)
-	}
-	return string(encoded)
-}
-
-func messageProcessingAttempts(item store.ChatAnalyzerMessage) int64 {
-	var marker struct {
-		ProcessingAttempt int64 `json:"processingAttempt"`
-	}
-	if err := json.Unmarshal([]byte(strings.TrimSpace(item.AnalysisJSON)), &marker); err == nil && marker.ProcessingAttempt > 0 {
-		return marker.ProcessingAttempt
-	}
-	attempts := item.Attempts
-	if attempts > 1 && strings.HasPrefix(strings.TrimSpace(item.AppliedActionID), chatAnalyzerActionIDPrefix) {
-		// Rows created before processingAttempt was persisted count both the
-		// durable action claim and its outcome. Treat that pair as one logical
-		// attempt so legacy pending work also retains the intended backoff.
-		return (attempts + 1) / 2
-	}
-	return attempts
-}
-
-func nextMessageProcessingAttempt(item store.ChatAnalyzerMessage) int64 {
-	return messageProcessingAttempts(item) + 1
-}
-
 func chatAnalyzerBatchID(now time.Time) string {
 	return fmt.Sprintf("chat-batch-%s-%d", now.UTC().Format("20060102T150405Z"), now.UnixNano())
 }
 
-func normalizeDecision(decision Decision) (Decision, error) {
-	decision.Action = strings.ToLower(strings.TrimSpace(decision.Action))
-	decision.TargetType = strings.ToLower(strings.TrimSpace(decision.TargetType))
-	decision.TargetID = strings.TrimSpace(decision.TargetID)
-	switch decision.Action {
-	case ActionSighting, ActionNotice, ActionCleared, ActionConfirmation, ActionDenial, ActionIgnore:
-	default:
-		return Decision{}, fmt.Errorf("unsupported action %q", decision.Action)
-	}
-	if decision.Action == ActionIgnore {
-		decision.TargetType = TargetNone
-		return decision, nil
-	}
-	switch decision.TargetType {
-	case TargetStop, TargetVehicle, TargetArea, TargetIncident:
-		if decision.TargetID == "" {
-			return Decision{}, fmt.Errorf("missing target id")
+func replyAncestor(primary store.ChatAnalyzerMessage, sourceID int64, byID map[int64]BatchItem) bool {
+	current := primary
+	seen := map[int64]bool{primary.MessageID: true}
+	for depth := 0; depth < 3; depth++ {
+		parent, ok := byID[current.ReplyToMessageID]
+		if !ok || seen[parent.Message.MessageID] || parent.Message.ChatID != primary.ChatID || parent.Message.MessageDate.IsZero() || parent.Message.MessageDate.After(current.MessageDate) {
+			return false
 		}
-	case TargetNone, "":
-		return Decision{}, fmt.Errorf("missing target type")
-	default:
-		return Decision{}, fmt.Errorf("unsupported target type %q", decision.TargetType)
+		current = parent.Message
+		seen[current.MessageID] = true
+		if current.MessageID == sourceID {
+			return true
+		}
 	}
-	return decision, nil
+	return false
 }
 
-func validateTarget(decision Decision, candidates CandidateContext) (validatedTarget, error) {
-	switch decision.TargetType {
-	case TargetStop:
-		for _, stop := range candidates.Stops {
-			if stop.ID == decision.TargetID {
-				incidentID := reports.StopIncidentID(stop.ID)
-				if decision.Action == ActionDenial || decision.Action == ActionCleared {
-					return validatedTarget{stop: stop, incidentID: incidentID, dedupeKey: "vote:" + incidentID + ":" + decision.Action}, nil
-				}
-				return validatedTarget{stop: stop, incidentID: incidentID, dedupeKey: "sighting:stop:" + stop.ID}, nil
+// AgentPlan converts a validated agent stop selection into the research plan format.
+func AgentPlan(input BatchInput, kind string, now bool, placeID string) (Plan, error) {
+	answer := Answer{Kind: kind, Now: now}
+	var rows []SearchRow
+	if placeID != "" && input.Catalog != nil {
+		for _, stop := range input.Catalog.Stops {
+			if stop.ID == placeID {
+				candidate := StopCandidate{ID: stop.ID, Name: stop.Name}
+				rows = []SearchRow{{Number: 1, ID: stop.ID, Name: stop.Name, Kind: TargetStop, Quality: "exact", stop: &candidate}}
+				answer.Pick = []int{1}
+				break
 			}
 		}
-	case TargetVehicle:
-		for _, vehicle := range candidates.Vehicles {
-			if vehicle.ID == decision.TargetID {
-				scope := vehicle.ID
-				if vehicle.PublicVehicleID != "" {
-					scope = "public:" + vehicle.PublicVehicleID
-				}
-				incidentID := reports.VehicleIncidentID(scope)
-				if decision.Action == ActionDenial || decision.Action == ActionCleared {
-					return validatedTarget{vehicle: vehicle, incidentID: incidentID, dedupeKey: "vote:" + incidentID + ":" + decision.Action}, nil
-				}
-				return validatedTarget{vehicle: vehicle, incidentID: incidentID, dedupeKey: "sighting:vehicle:" + scope}, nil
-			}
-		}
-	case TargetArea:
-		for _, area := range candidates.Areas {
-			if area.ID == decision.TargetID {
-				area.RadiusMeters = areaRadiusForConfidence(area.RadiusMeters, decision.Confidence)
-				scopeKey := reports.AreaScopeKey(model.AreaReportInput{
-					Latitude:     area.Latitude,
-					Longitude:    area.Longitude,
-					RadiusMeters: area.RadiusMeters,
-					Description:  areaPublicDescription(area),
-				})
-				incidentID := reports.AreaIncidentID(scopeKey)
-				if decision.Action == ActionDenial || decision.Action == ActionCleared {
-					return validatedTarget{area: area, incidentID: incidentID, dedupeKey: "vote:" + incidentID + ":" + decision.Action}, nil
-				}
-				return validatedTarget{area: area, incidentID: incidentID, dedupeKey: "sighting:area:" + scopeKey}, nil
-			}
-		}
-	case TargetIncident:
-		for _, incident := range candidates.Incidents {
-			if incident.ID == decision.TargetID {
-				return validatedTarget{incidentID: incident.ID, dedupeKey: "vote:" + incident.ID + ":" + decision.Action}, nil
-			}
+		if len(rows) == 0 {
+			return Plan{}, fmt.Errorf("unknown agent place")
 		}
 	}
-	return validatedTarget{}, fmt.Errorf("target was not in validated candidates")
+	return finishAnswer(input, answer, rows)
 }
 
-func decisionJSON(decision Decision) string {
-	body, err := json.Marshal(decision)
-	if err != nil {
-		return ""
+// AgentPlanRow converts a previously returned search result into a plan.
+func AgentPlanRow(input BatchInput, kind string, now bool, row SearchRow) (Plan, error) {
+	if row.Blocked != "" {
+		return Plan{}, fmt.Errorf("blocked agent place")
 	}
-	return string(body)
+	row.Number = 1
+	return finishAnswer(input, Answer{Kind: kind, Now: now, Pick: []int{1}}, []SearchRow{row})
+}
+
+// AgentContext applies the same context and reply boundaries as the analyzer prompt.
+func AgentContext(input BatchInput) (primary string, context, ancestors []string, err error) {
+	if len(input.Messages) != 1 {
+		return "", nil, nil, fmt.Errorf("analysis requires one primary")
+	}
+	primary = input.Messages[0].Text
+	earlier := messageContext(input)
+	byID := make(map[int64]BatchItem, len(earlier))
+	for _, message := range earlier {
+		byID[message.MessageID] = BatchItem{Message: message}
+	}
+	for _, message := range earlier {
+		context = append(context, message.Text)
+		if replyAncestor(input.Messages[0], message.MessageID, byID) {
+			ancestors = append(ancestors, message.Text)
+		}
+	}
+	return
 }

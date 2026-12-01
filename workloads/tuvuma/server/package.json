@@ -5,7 +5,8 @@
   "scripts": {
     "start": "node dist/tuvuma-server",
     "check": "tsc --noEmit",
-    "test:integration": "node --import tsx test/integration.ts",
+    "test:json": "node --import tsx test/json.ts",
+    "test:integration": "node --import tsx test/auth-integration.ts",
     "test:auth": "node --import tsx test/auth-integration.ts",
     "build": "node build.mjs"
   },

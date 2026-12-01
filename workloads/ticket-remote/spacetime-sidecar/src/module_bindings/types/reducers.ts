@@ -18,6 +18,7 @@ import TicketremoteCancelLatestTicketReselectReducer from "../ticketremote_cance
 import TicketremoteClaimPushDeliveryReducer from "../ticketremote_claim_push_delivery_reducer";
 import TicketremoteCleanupExpiredReducer from "../ticketremote_cleanup_expired_reducer";
 import TicketremoteCommitTicketActivationReducer from "../ticketremote_commit_ticket_activation_reducer";
+import TicketremoteCompleteActivationRefreshReducer from "../ticketremote_complete_activation_refresh_reducer";
 import TicketremoteCompleteControlCodeCleanupReadyReducer from "../ticketremote_complete_control_code_cleanup_ready_reducer";
 import TicketremoteCreateInvitationReducer from "../ticketremote_create_invitation_reducer";
 import TicketremoteCreateShareableInvitationReducer from "../ticketremote_create_shareable_invitation_reducer";
@@ -64,6 +65,8 @@ import TicketremoteOwnerSaveViviCredentialsReducer from "../ticketremote_owner_s
 import TicketremoteOwnerSetHdrDisplayBoostReducer from "../ticketremote_owner_set_hdr_display_boost_reducer";
 import TicketremoteOwnerSetHdrEngineReducer from "../ticketremote_owner_set_hdr_engine_reducer";
 import TicketremoteOwnerSetMaintenanceReducer from "../ticketremote_owner_set_maintenance_reducer";
+import TicketremotePauseMemberWithMessageReducer from "../ticketremote_pause_member_with_message_reducer";
+import TicketremotePublishPhoneControlObservationV2Reducer from "../ticketremote_publish_phone_control_observation_v_2_reducer";
 import TicketremotePublishPhoneControlStateReducer from "../ticketremote_publish_phone_control_state_reducer";
 import TicketremotePurgeSensitiveOperationalLogsReducer from "../ticketremote_purge_sensitive_operational_logs_reducer";
 import TicketremoteRecordMemberActivitySlotsReducer from "../ticketremote_record_member_activity_slots_reducer";
@@ -105,6 +108,7 @@ export type TicketremoteCancelLatestTicketReselectParams = __Infer<typeof Ticket
 export type TicketremoteClaimPushDeliveryParams = __Infer<typeof TicketremoteClaimPushDeliveryReducer>;
 export type TicketremoteCleanupExpiredParams = __Infer<typeof TicketremoteCleanupExpiredReducer>;
 export type TicketremoteCommitTicketActivationParams = __Infer<typeof TicketremoteCommitTicketActivationReducer>;
+export type TicketremoteCompleteActivationRefreshParams = __Infer<typeof TicketremoteCompleteActivationRefreshReducer>;
 export type TicketremoteCompleteControlCodeCleanupReadyParams = __Infer<typeof TicketremoteCompleteControlCodeCleanupReadyReducer>;
 export type TicketremoteCreateInvitationParams = __Infer<typeof TicketremoteCreateInvitationReducer>;
 export type TicketremoteCreateShareableInvitationParams = __Infer<typeof TicketremoteCreateShareableInvitationReducer>;
@@ -151,6 +155,8 @@ export type TicketremoteOwnerSaveViviCredentialsParams = __Infer<typeof Ticketre
 export type TicketremoteOwnerSetHdrDisplayBoostParams = __Infer<typeof TicketremoteOwnerSetHdrDisplayBoostReducer>;
 export type TicketremoteOwnerSetHdrEngineParams = __Infer<typeof TicketremoteOwnerSetHdrEngineReducer>;
 export type TicketremoteOwnerSetMaintenanceParams = __Infer<typeof TicketremoteOwnerSetMaintenanceReducer>;
+export type TicketremotePauseMemberWithMessageParams = __Infer<typeof TicketremotePauseMemberWithMessageReducer>;
+export type TicketremotePublishPhoneControlObservationV2Params = __Infer<typeof TicketremotePublishPhoneControlObservationV2Reducer>;
 export type TicketremotePublishPhoneControlStateParams = __Infer<typeof TicketremotePublishPhoneControlStateReducer>;
 export type TicketremotePurgeSensitiveOperationalLogsParams = __Infer<typeof TicketremotePurgeSensitiveOperationalLogsReducer>;
 export type TicketremoteRecordMemberActivitySlotsParams = __Infer<typeof TicketremoteRecordMemberActivitySlotsReducer>;

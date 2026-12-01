@@ -12,24 +12,28 @@ import (
 
 // Private message state stays in the canonical database, never in public DTOs.
 type ChatAnalyzerMessage struct {
-	ID               string    `json:"id"`
-	ChatID           string    `json:"chatId"`
-	MessageID        int64     `json:"messageId"`
-	SenderID         int64     `json:"senderId"`
-	SenderStableID   string    `json:"senderStableId"`
-	SenderNickname   string    `json:"senderNickname"`
-	Text             string    `json:"text"`
-	MessageDate      time.Time `json:"messageDate"`
-	ReceivedAt       time.Time `json:"receivedAt"`
-	ReplyToMessageID int64     `json:"replyToMessageId,omitempty"`
-	Status           string    `json:"status"`
-	Attempts         int64     `json:"attempts"`
-	AnalysisJSON     string    `json:"analysisJson,omitempty"`
-	AppliedActionID  string    `json:"appliedActionId,omitempty"`
-	AppliedTargetKey string    `json:"appliedTargetKey,omitempty"`
-	BatchID          string    `json:"batchId,omitempty"`
-	LastError        string    `json:"lastError,omitempty"`
-	ProcessedAt      time.Time `json:"processedAt"`
+	ID                 string    `json:"id"`
+	ChatID             string    `json:"chatId"`
+	MessageID          int64     `json:"messageId"`
+	SenderID           int64     `json:"senderId"`
+	SenderStableID     string    `json:"senderStableId"`
+	SenderNickname     string    `json:"senderNickname"`
+	Text               string    `json:"text"`
+	MessageDate        time.Time `json:"messageDate"`
+	ReceivedAt         time.Time `json:"receivedAt"`
+	ReplyToMessageID   int64     `json:"replyToMessageId,omitempty"`
+	Status             string    `json:"status"`
+	Attempts           int64     `json:"attempts"`
+	UnreadableAttempts int64     `json:"unreadableAttempts,omitempty"`
+	AnalysisJSON       string    `json:"analysisJson,omitempty"`
+	AppliedActionID    string    `json:"appliedActionId,omitempty"`
+	AppliedTargetKey   string    `json:"appliedTargetKey,omitempty"`
+	BatchID            string    `json:"batchId,omitempty"`
+	LastError          string    `json:"lastError,omitempty"`
+	ProcessedAt        time.Time `json:"processedAt"`
+	NextAnalysisAt     time.Time `json:"nextAnalysisAt"`
+	ContextOnly        bool      `json:"contextOnly,omitempty"`
+	IncidentIDs        []string  `json:"incidentIds,omitempty"`
 }
 
 func (s *SpacetimeStore) GetChatAnalyzerCheckpoint(ctx context.Context, chat string) (int64, bool, error) {
@@ -104,24 +108,28 @@ type ChatAnalyzerMessageOutcome struct {
 }
 
 type analyzerWireMessage struct {
-	ID               string          `json:"id"`
-	ChatID           string          `json:"chatId"`
-	MessageID        json.RawMessage `json:"messageId"`
-	SenderID         json.RawMessage `json:"senderId"`
-	SenderStableID   string          `json:"senderStableId"`
-	SenderNickname   string          `json:"senderNickname"`
-	Text             string          `json:"text"`
-	MessageDate      string          `json:"messageDate"`
-	ReceivedAt       string          `json:"receivedAt"`
-	ReplyToMessageID json.RawMessage `json:"replyToMessageId"`
-	Status           string          `json:"status"`
-	Attempts         int64           `json:"attempts"`
-	AnalysisJSON     string          `json:"analysisJson"`
-	AppliedActionID  string          `json:"appliedActionId"`
-	AppliedTargetKey string          `json:"appliedTargetKey"`
-	BatchID          string          `json:"batchId,omitempty"`
-	LastError        string          `json:"lastError"`
-	ProcessedAt      string          `json:"processedAt"`
+	ID                 string          `json:"id"`
+	ChatID             string          `json:"chatId"`
+	MessageID          json.RawMessage `json:"messageId"`
+	SenderID           json.RawMessage `json:"senderId"`
+	SenderStableID     string          `json:"senderStableId"`
+	SenderNickname     string          `json:"senderNickname"`
+	Text               string          `json:"text"`
+	MessageDate        string          `json:"messageDate"`
+	ReceivedAt         string          `json:"receivedAt"`
+	ReplyToMessageID   json.RawMessage `json:"replyToMessageId"`
+	Status             string          `json:"status"`
+	Attempts           int64           `json:"attempts"`
+	UnreadableAttempts int64           `json:"unreadableAttempts,omitempty"`
+	AnalysisJSON       string          `json:"analysisJson"`
+	AppliedActionID    string          `json:"appliedActionId"`
+	AppliedTargetKey   string          `json:"appliedTargetKey"`
+	BatchID            string          `json:"batchId,omitempty"`
+	LastError          string          `json:"lastError"`
+	ProcessedAt        string          `json:"processedAt"`
+	NextAnalysisAt     string          `json:"nextAnalysisAt"`
+	ContextOnly        bool            `json:"contextOnly,omitempty"`
+	IncidentIDs        []string        `json:"incidentIds,omitempty"`
 }
 
 func analyzerTime(at time.Time) string {
@@ -163,9 +171,10 @@ func (s *SpacetimeStore) EnqueueChatAnalyzerMessage(ctx context.Context, item Ch
 	id := func(value int64) json.RawMessage { raw, _ := json.Marshal(strconv.FormatInt(value, 10)); return raw }
 	status := item.Status
 	if status == "" {
-		status = "pending"
+		status = "pending_analysis"
 	}
 	wire := analyzerWireMessage{ID: item.ID, ChatID: item.ChatID, MessageID: id(item.MessageID), SenderID: id(item.SenderID), SenderStableID: item.SenderStableID, SenderNickname: item.SenderNickname, Text: item.Text, MessageDate: item.MessageDate.UTC().Format(time.RFC3339), ReceivedAt: item.ReceivedAt.UTC().Format(time.RFC3339), ReplyToMessageID: id(item.ReplyToMessageID), Status: status, Attempts: item.Attempts, AnalysisJSON: item.AnalysisJSON, AppliedActionID: item.AppliedActionID, AppliedTargetKey: item.AppliedTargetKey, BatchID: item.BatchID, LastError: item.LastError, ProcessedAt: analyzerTime(item.ProcessedAt)}
+	wire.NextAnalysisAt = analyzerTime(item.NextAnalysisAt)
 	raw, err := json.Marshal(wire)
 	if err != nil {
 		return false, err
@@ -181,17 +190,36 @@ func (s *SpacetimeStore) EnqueueChatAnalyzerMessage(ctx context.Context, item Ch
 	return inserted, nil
 }
 
-func (s *SpacetimeStore) ListPendingChatAnalyzerMessages(ctx context.Context, limit int64) ([]ChatAnalyzerMessage, error) {
+func (s *SpacetimeStore) ListPendingChatAnalyzerMessages(ctx context.Context, limit int64) ([]ChatAnalyzerMessage, time.Time, error) {
 	payload, err := s.client.CallProcedure(ctx, "satiksmebot_service_list_pending_chat_analyzer_messages", []any{limit})
 	if err != nil {
-		return nil, err
+		return nil, time.Time{}, err
 	}
 	var rows []analyzerWireMessage
 	if err := decodeAnalyzerField(payload, "messages", &rows); err != nil {
-		return nil, err
+		return nil, time.Time{}, err
 	}
+	var next string
+	if err := decodeAnalyzerField(payload, "nextRetryAt", &next); err != nil {
+		return nil, time.Time{}, err
+	}
+	var at time.Time
+	if strings.TrimSpace(next) != "" {
+		at, err = time.Parse(time.RFC3339Nano, next)
+		if err != nil {
+			return nil, time.Time{}, fmt.Errorf("parse pending retry time: %w", err)
+		}
+	}
+	messages, err := decodeAnalyzerMessages(rows)
+	return messages, at, err
+}
+
+func decodeAnalyzerMessages(rows []analyzerWireMessage) ([]ChatAnalyzerMessage, error) {
 	items := make([]ChatAnalyzerMessage, 0, len(rows))
 	for _, wire := range rows {
+		if wire.UnreadableAttempts < 0 || wire.UnreadableAttempts > wire.Attempts {
+			return nil, fmt.Errorf("invalid chat analyzer unreadable-attempt count")
+		}
 		message, err := analyzerID(wire.MessageID, "messageId")
 		if err != nil {
 			return nil, err
@@ -219,7 +247,14 @@ func (s *SpacetimeStore) ListPendingChatAnalyzerMessages(ctx context.Context, li
 				return nil, fmt.Errorf("parse chat analyzer processedAt: %w", err)
 			}
 		}
-		items = append(items, ChatAnalyzerMessage{ID: strings.TrimSpace(wire.ID), ChatID: strings.TrimSpace(wire.ChatID), MessageID: message, SenderID: sender, SenderStableID: strings.TrimSpace(wire.SenderStableID), SenderNickname: strings.TrimSpace(wire.SenderNickname), Text: wire.Text, MessageDate: date, ReceivedAt: received, ReplyToMessageID: reply, Status: strings.TrimSpace(wire.Status), Attempts: wire.Attempts, AnalysisJSON: wire.AnalysisJSON, AppliedActionID: strings.TrimSpace(wire.AppliedActionID), AppliedTargetKey: strings.TrimSpace(wire.AppliedTargetKey), BatchID: strings.TrimSpace(wire.BatchID), LastError: wire.LastError, ProcessedAt: processed})
+		var nextAnalysis time.Time
+		if strings.TrimSpace(wire.NextAnalysisAt) != "" {
+			nextAnalysis, err = time.Parse(time.RFC3339Nano, strings.TrimSpace(wire.NextAnalysisAt))
+			if err != nil {
+				return nil, fmt.Errorf("parse chat analyzer nextAnalysisAt: %w", err)
+			}
+		}
+		items = append(items, ChatAnalyzerMessage{ID: strings.TrimSpace(wire.ID), ChatID: strings.TrimSpace(wire.ChatID), MessageID: message, SenderID: sender, SenderStableID: strings.TrimSpace(wire.SenderStableID), SenderNickname: strings.TrimSpace(wire.SenderNickname), Text: wire.Text, MessageDate: date, ReceivedAt: received, ReplyToMessageID: reply, Status: strings.TrimSpace(wire.Status), Attempts: wire.Attempts, UnreadableAttempts: wire.UnreadableAttempts, AnalysisJSON: wire.AnalysisJSON, AppliedActionID: strings.TrimSpace(wire.AppliedActionID), AppliedTargetKey: strings.TrimSpace(wire.AppliedTargetKey), BatchID: strings.TrimSpace(wire.BatchID), LastError: wire.LastError, ProcessedAt: processed, NextAnalysisAt: nextAnalysis, ContextOnly: wire.ContextOnly, IncidentIDs: wire.IncidentIDs})
 	}
 	return items, nil
 }
@@ -258,28 +293,4 @@ func (s *SpacetimeStore) SaveChatAnalyzerBatch(ctx context.Context, batch ChatAn
 	}
 	_, err = s.client.CallProcedure(ctx, "satiksmebot_service_save_chat_analyzer_batch", []any{string(raw)})
 	return err
-}
-
-func (s *SpacetimeStore) CountChatAnalyzerMessagesBySenderSince(ctx context.Context, chat string, sender int64, since time.Time) (int64, error) {
-	payload, err := s.client.CallProcedure(ctx, "satiksmebot_service_count_chat_analyzer_messages_by_sender_since", []any{strings.TrimSpace(chat), strconv.FormatInt(sender, 10), since.UTC().Format(time.RFC3339)})
-	if err != nil {
-		return 0, err
-	}
-	var count int64
-	if err := decodeAnalyzerField(payload, "count", &count); err != nil {
-		return 0, err
-	}
-	return count, nil
-}
-
-func (s *SpacetimeStore) CountChatAnalyzerAppliedByTargetSince(ctx context.Context, target string, since time.Time) (int64, error) {
-	payload, err := s.client.CallProcedure(ctx, "satiksmebot_service_count_chat_analyzer_applied_by_target_since", []any{strings.TrimSpace(target), since.UTC().Format(time.RFC3339)})
-	if err != nil {
-		return 0, err
-	}
-	var count int64
-	if err := decodeAnalyzerField(payload, "count", &count); err != nil {
-		return 0, err
-	}
-	return count, nil
 }

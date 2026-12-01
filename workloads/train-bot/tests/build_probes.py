@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
-"""Build the three fixed current-owner probes from isolated public source copies."""
-import argparse
+"""Build the Train runtime with its Telegram peer restricted to loopback for testing."""
 import json
 import os
 from pathlib import Path
@@ -10,8 +9,6 @@ import subprocess
 import tempfile
 
 WORKLOAD = Path(__file__).resolve().parents[1]
-SUPPORT = Path(__file__).resolve().parent / 'support'
-
 
 def source(path):
     info = path.lstat()
@@ -21,10 +18,7 @@ def source(path):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('kind', choices=('http', 'bot', 'runtime'))
-    kind = parser.parse_args().kind
-    output = WORKLOAD / 'bin' / {'http':'train-http-probe', 'bot':'train-bot-probe', 'runtime':'train-bot-fixture'}[kind]
+    output = WORKLOAD / 'bin/train-bot-fixture'
     output.parent.mkdir(exist_ok=True)
     if output.parent.is_symlink() or output.is_symlink():
         raise SystemExit('prepared probe output must not use a symlink')
@@ -53,37 +47,23 @@ def main():
             if target.is_symlink(): target.unlink()
             shutil.copy2(source(WORKLOAD.parent / 'shared-web' / name), target)
         replace = {}
-        if kind == 'http':
-            main_source = module / 'cmd/bot/main.go'
-            replace[str(main_source)] = str(source(SUPPORT / 'go_http_probe.txt'))
-            server = module / 'internal/web/server.go'
-            text = source(server).read_text()
-            needle = 'ClientID:    botID,'
-            if text.count(needle) != 1:
-                raise SystemExit('current HTTP JWKS peer boundary changed')
-            patched = root / 'http-server.go'
-            patched.write_text(text.replace(needle, needle + '\n JWKSURL: os.Getenv("TRAIN_HTTP_TEST_JWKS"),'))
-            replace[str(server)] = str(patched)
-        elif kind == 'runtime':
-            client = module / 'internal/bot/client.go'
-            text = source(client).read_text()
-            needle = 'fmt.Sprintf("https://api.telegram.org/bot%s", token)'
-            if text.count(needle) != 1 or text.count('\t"io"\n') != 1:
-                raise SystemExit('current runtime Telegram peer boundary changed')
-            endpoint = 'func() string { value := os.Getenv("TRAIN_RUNTIME_TEST_TELEGRAM"); if !strings.HasPrefix(value, "http://127.0.0.1:") { panic("runtime probe requires its loopback Telegram endpoint") }; return value }()'
-            patched = root / 'runtime-client.go'
-            patched.write_text(text.replace('\t"io"\n', '\t"io"\n\t"os"\n').replace(needle, endpoint))
-            replace[str(client)] = str(patched)
-        else:
-            shutil.copy2(source(SUPPORT / 'go_bot_probe.txt'), module / 'internal/bot/native_probe_test.go')
+        client = module / 'internal/bot/client.go'
+        text = source(client).read_text()
+        needle = 'fmt.Sprintf("https://api.telegram.org/bot%s", token)'
+        if text.count(needle) != 1 or text.count('\t"io"\n') != 1:
+            raise SystemExit('current runtime Telegram peer boundary changed')
+        endpoint = 'func() string { value := os.Getenv("TRAIN_RUNTIME_TEST_TELEGRAM"); if !strings.HasPrefix(value, "http://127.0.0.1:") { panic("runtime probe requires its loopback Telegram endpoint") }; return value }()'
+        patched = root / 'runtime-client.go'
+        patched.write_text(text.replace('\t"io"\n', '\t"io"\n\t"os"\n').replace(needle, endpoint))
+        replace[str(client)] = str(patched)
         overlay = root / 'overlay.json'
         overlay.write_text(json.dumps({'Replace':replace}))
-        package = 'github.com/ropepop/ops/workloads/train-bot/internal/version'
+        package = 'github.com/exampleowner/ops/workloads/train-bot/internal/version'
         facts = {'Commit':'', 'BuildTime':'2026-10-11T00:00:01Z', 'Dirty':'clean', 'ReleaseID':'release-a', 'SourceSHA256':'ab'*32}
         flags = ' '.join(f'-X {package}.{name}={value}' for name, value in facts.items())
         compiled = root / 'probe'
-        verb = ['test','-c'] if kind == 'bot' else ['build']
-        command = ['go', *verb, '-mod=readonly', '-p=1', '-buildvcs=false', '-trimpath', '-overlay', str(overlay), '-ldflags', flags, '-o', str(compiled), './internal/bot' if kind == 'bot' else './cmd/bot']
+        command = ['go', 'build', '-mod=readonly', '-p=1', '-buildvcs=false', '-trimpath',
+                   '-overlay', str(overlay), '-ldflags', flags, '-o', str(compiled), './cmd/bot']
         subprocess.run(command, cwd=module, env=env, check=True)
         compiled.chmod(0o755)
         # Publish only successful output; a failed compile preserves the prior probe.
@@ -95,7 +75,7 @@ def main():
             os.replace(temporary, output)
         finally:
             temporary.unlink(missing_ok=True)
-    print(f'Prepared current {kind} probe: {output}')
+    print(f'Prepared runtime fixture at {output}')
 
 
 if __name__ == '__main__':

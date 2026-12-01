@@ -76,7 +76,7 @@ func ReadSnapshotActiveState(dir string) (*SnapshotActiveState, error) {
 	return &active, nil
 }
 
-// Publish commits the immutable payload before its active pointer in Rust.
+// Publish commits the immutable payload before its active pointer in the native owner.
 // The caller still owns the subsequent database state publication and backoff.
 func (p *SnapshotPublisher) Publish(ctx context.Context, now time.Time, vehicles []model.LiveVehicle) (*SnapshotPublishResult, error) {
 	if !p.Enabled() {

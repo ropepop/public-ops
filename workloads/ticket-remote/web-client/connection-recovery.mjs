@@ -43,32 +43,15 @@ export class ConnectionRecovery {
     this.stop = stop;
     this.generation = 0;
     this.phase = 'waiting';
-    this.visible = false;
-    this.paused = false;
-    this.usable = false;
-    this.downtime = 0;
-    this.at = now;
     this.nextAt = now;
     this.startedAt = now;
-  }
-
-  advance(now) {
-    if (this.visible && !this.paused && !this.usable) this.downtime += Math.max(0, now - this.at);
-    this.at = now;
   }
 
   accepts(generation) {
     return generation === this.generation && this.phase !== 'waiting';
   }
 
-  get showError() {
-    return this.visible && !this.paused && !this.usable && this.downtime >= RECOVERY_ERROR_MS;
-  }
-
   suspend(now) {
-    this.advance(now);
-    this.visible = false;
-    this.usable = false;
     this.phase = 'waiting';
     this.nextAt = now;
     this.stop();
@@ -76,10 +59,8 @@ export class ConnectionRecovery {
 
   fail(generation, now) {
     if (!this.accepts(generation)) return false;
-    this.advance(now);
     this.nextAt = now + (this.phase === 'live' ? 0 : RECOVERY_RETRY_MS);
     this.phase = 'waiting';
-    this.usable = false;
     this.stop();
     return true;
   }
@@ -90,25 +71,17 @@ export class ConnectionRecovery {
   }
 
   reconfigure(generation, now) {
-    if (!this.accepts(generation) || this.phase !== 'live') return;
-    this.advance(now);
+    if (generation !== this.generation || this.phase !== 'live') return;
     this.phase = 'connecting';
-    this.usable = false;
     this.startedAt = now;
   }
 
-  step(now, { visible, healthy, paused = false }) {
-    this.advance(now);
-    this.visible = visible;
-    this.paused = paused;
-    if (!visible) return;
+  step(now, healthy) {
     if (healthy && this.phase !== 'waiting') {
-      this.usable = true;
       this.phase = 'live';
-      this.downtime = 0;
       return;
     }
-    if (this.phase === 'live') this.fail(this.generation, now);
+    if (this.phase === 'live') this.reconfigure(this.generation, now);
     if (this.phase === 'connecting' && now - this.startedAt >= RECOVERY_ATTEMPT_MS) this.fail(this.generation, now);
     if (this.phase !== 'waiting' || now < this.nextAt) return;
     this.phase = 'connecting';

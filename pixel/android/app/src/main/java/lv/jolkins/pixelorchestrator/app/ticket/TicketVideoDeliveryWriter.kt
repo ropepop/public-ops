@@ -13,7 +13,8 @@ internal data class TicketVideoDeliveryFrame(
   val keyFrame: Boolean,
   val epoch: Long,
   val sequence: Long,
-  val candidate: TicketControlCodeCandidate? = null
+  val candidate: TicketControlCodeCandidate? = null,
+  val sliderMark: TicketSliderFrameMark? = null
 )
 
 /** One serial writer owns configuration and the newest waiting independent picture. */

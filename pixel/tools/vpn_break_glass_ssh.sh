@@ -1,11 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-PIXEL_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
-# shellcheck source=../../../tools/transport.sh
-source "${PIXEL_ROOT}/tools/transport.sh"
-
 ADB_SERIAL="${ADB_SERIAL:-}"
 DURATION_SEC="${BREAK_GLASS_DURATION_SEC:-600}"
 SSH_PORT="${BREAK_GLASS_SSH_PORT:-2222}"
@@ -14,22 +9,31 @@ usage() {
   cat <<EOF_USAGE
 Usage: $(basename "$0") [options]
 
-Temporarily open public SSH access by inserting a short-lived ACCEPT rule in the
-VPN SSH guard chains. Rule is automatically removed after the duration expires.
+Temporarily open public SSH access. Timed closure is best effort and is only
+scheduled after IPv4 and IPv6 setup succeeds. Verify closure after the window
+or after any setup error.
 
 Options:
-  --adb-serial SERIAL       adb serial/device (default: first "device")
+  --adb-serial SERIAL       required unless ADB_SERIAL is set
   --duration-sec SEC        break-glass window in seconds (default: ${DURATION_SEC})
   --ssh-port PORT           SSH port guarded by VPN chains (default: ${SSH_PORT})
   -h, --help                Show this help text
 EOF_USAGE
 }
 
+require_adb_serial() {
+  [[ -n "$1" && "$1" != -* && "$1" != *[[:space:][:cntrl:]]* ]] || {
+    echo "Specify a device with --adb-serial SERIAL or ADB_SERIAL. Use a nonempty serial with no leading dash and no whitespace or control characters." >&2
+    exit 2
+  }
+}
+
 while (( $# > 0 )); do
   case "$1" in
     --adb-serial)
+      require_adb_serial "${2-}"
+      ADB_SERIAL="$2"
       shift
-      ADB_SERIAL="${1:-}"
       ;;
     --duration-sec)
       shift
@@ -57,16 +61,10 @@ done
 (( DURATION_SEC > 0 )) || { echo "--duration-sec must be > 0" >&2; exit 2; }
 (( SSH_PORT >= 1 && SSH_PORT <= 65535 )) || { echo "--ssh-port must be in range 1..65535" >&2; exit 2; }
 
+require_adb_serial "${ADB_SERIAL}"
+
 command -v adb >/dev/null 2>&1 || {
   echo "adb is required" >&2
-  exit 1
-}
-
-if [[ -z "${ADB_SERIAL}" ]]; then
-  ADB_SERIAL="$(pixel_transport_require_adb_serial)"
-fi
-[[ -n "${ADB_SERIAL}" ]] || {
-  echo "No adb device in 'device' state found. Use --adb-serial." >&2
   exit 1
 }
 
@@ -103,4 +101,4 @@ adb_su "nohup sh -c \"${cleanup_cmd}\" >/dev/null 2>&1 &"
 
 echo "break-glass active for ${DURATION_SEC}s on port ${SSH_PORT}"
 
-echo "Break-glass rule inserted. It will auto-remove after ${DURATION_SEC}s."
+echo "Timed cleanup scheduled. Verify SSH access is closed after ${DURATION_SEC}s."

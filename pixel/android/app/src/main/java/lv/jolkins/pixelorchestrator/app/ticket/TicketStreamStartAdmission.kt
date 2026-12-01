@@ -52,10 +52,10 @@ internal fun ticketControlOwnershipActive(
 
 internal fun shouldCoalescePreparingTicketStreamBeforePreflight(
   streamActive: Boolean,
-  rootHardwareCaptureMode: Boolean,
+  displayCaptureMode: Boolean,
   hardwareCaptureVerified: Boolean
 ): Boolean {
-  return streamActive && rootHardwareCaptureMode && !hardwareCaptureVerified
+  return streamActive && displayCaptureMode && !hardwareCaptureVerified
 }
 
 internal fun shouldScheduleDisconnectAfterFinalControlClaim(

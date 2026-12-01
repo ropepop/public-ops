@@ -11,8 +11,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/ropepop/ops/workloads/train-bot/internal/domain"
-	"github.com/ropepop/ops/workloads/train-bot/internal/spacetime"
+	"github.com/exampleowner/ops/workloads/train-bot/internal/domain"
+	"github.com/exampleowner/ops/workloads/train-bot/internal/spacetime"
 )
 
 func trimStringValue(value *string) string {
@@ -650,27 +650,6 @@ func (s *SpacetimeStore) SetLanguage(ctx context.Context, userID int64, lang dom
 	rider.UpdatedAt = rider.Settings.UpdatedAt
 	rider.LastSeenAt = rider.Settings.UpdatedAt
 	return s.client.ServicePutRider(ctx, rider)
-}
-
-func (s *SpacetimeStore) ResetTestUser(ctx context.Context, userID int64) error {
-	if s == nil || s.client == nil {
-		return nil
-	}
-	return s.client.ServiceResetTestRider(ctx, spacetime.StableIDForTelegramUser(userID))
-}
-
-func (s *SpacetimeStore) ConsumeTestLoginTicket(ctx context.Context, nonceHash string, userID int64, expiresAt time.Time) (bool, error) {
-	if s == nil || s.client == nil {
-		return false, nil
-	}
-	err := s.client.ServiceConsumeTestLoginTicket(ctx, strings.TrimSpace(nonceHash), spacetime.StableIDForTelegramUser(userID), expiresAt)
-	if err == nil {
-		return true, nil
-	}
-	if strings.Contains(strings.ToLower(err.Error()), "test login ticket already used") {
-		return false, nil
-	}
-	return false, err
 }
 
 func (s *SpacetimeStore) CheckInUser(ctx context.Context, userID int64, trainID string, checkedInAt, autoCheckoutAt time.Time) error {

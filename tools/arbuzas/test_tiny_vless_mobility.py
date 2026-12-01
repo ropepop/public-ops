@@ -337,7 +337,7 @@ def test_outbound(
                         [
                             "/usr/bin/curl", "-fsS", "--max-time", "20",
                             "--socks5-hostname", f"127.0.0.1:{port}",
-                            "https://api.ipify.org",
+                            "https://example.invalid",
                         ],
                         stdout=response,
                         stderr=log,
@@ -580,7 +580,7 @@ def test_udp_rebind(
                             [
                                 "/usr/bin/curl", "-fsS", "--max-time", "20",
                                 "--socks5-hostname", f"127.0.0.1:{socks_port}",
-                                "https://api.ipify.org",
+                                "https://example.invalid",
                             ],
                             stdout=response,
                             stderr=log,
@@ -677,7 +677,7 @@ def test_karing_compatibility(core: Path, link: str) -> tuple[bool, bool, float]
                         [
                             "/usr/bin/curl", "-fsS", "--max-time", "20",
                             "--socks5-hostname", f"127.0.0.1:{port}",
-                            "https://api.ipify.org",
+                            "https://example.invalid",
                         ],
                         stdout=response,
                         stderr=log,
@@ -725,7 +725,7 @@ def main() -> int:
     )
     parser.add_argument(
         "--rebind-stream-url",
-        default="https://speed.cloudflare.com/__down?bytes=524288",
+        default="https://example.invalid/__down?bytes=524288",
         help="slow HTTP stream used by the optional UDP-rebinding probe",
     )
     parser.add_argument(

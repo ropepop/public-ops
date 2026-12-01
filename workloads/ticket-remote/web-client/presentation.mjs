@@ -1,11 +1,13 @@
 import { ClientHDRController, clientHDRCapability, normalizeClientHDRDisplayBoost } from './client-hdr-core.mjs';
 import { exactResultMatches } from './exact-result.mjs';
 import { MAX_PICTURE_AGE_MS } from './media-session.mjs';
-import { paintTicketSlider } from './ticket-slider-painter.mjs';
+import { paintCodeDialog, paintTicketSlider, ticketSliderWaveVisible } from './ticket-slider-painter.mjs';
 
 const paint = () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
 const samePicture = (left, right) => left && right && left.epoch === right.epoch &&
   left.sequence === right.sequence && left.configGeneration === right.configGeneration;
+const sliderRegionKeys = ['leftBasisPoints', 'topBasisPoints', 'rightBasisPoints', 'bottomBasisPoints',
+  'sessionId', 'sessionGeneration', 'contextRevision', 'pictureContext'];
 
 export class Presentation {
   constructor(elements, handlers) {
@@ -31,7 +33,9 @@ export class Presentation {
     this.hdrFollowupTimer = null;
     this.hdrFollowupDue = false;
     this.slider = null;
-    this.sliderAnimation = null;
+    this.waveFrame = null;
+    this.sdrWaveClear = false;
+    this.dialog = null;
     this.composition = null;
     this.backgroundCanvas = null;
     this.backgroundRGB = null;
@@ -80,54 +84,53 @@ export class Presentation {
   }
 
   setSlider(slider) {
-    const regionKeys = ['leftBasisPoints', 'topBasisPoints', 'rightBasisPoints', 'bottomBasisPoints',
-      'sessionId', 'sessionGeneration', 'contextRevision'];
-    const next = slider ? { ...slider, region: Object.fromEntries(regionKeys
+    const next = slider ? { ...slider, region: Object.fromEntries(sliderRegionKeys
       .filter(key => slider.region[key] !== undefined).map(key => [key, slider.region[key]])),
       offset: Math.max(0, Math.min(1, Number(slider.offset) || 0)) } : null;
     if (JSON.stringify(next) === JSON.stringify(this.slider)) return;
-    const context = value => value ? JSON.stringify(value.region) : '';
+    const context = value => value ? JSON.stringify([value.state === 'cover', value.region]) : '';
     const contextChanged = context(next) !== context(this.slider);
     if (!this.frozen && contextChanged) this.controller?.holdLastPresentation({ keepProof: true });
     this.slider = next;
-    this.stopSliderAnimation();
     // A changed control can invalidate an unfinished source presentation. That
     // source still needs its ordinary proof before animation can use the surface.
     if (contextChanged && this.controller?.active && this.latest && !this.frozen &&
       (!this.controller.confirmed || !samePicture(this.latest.metadata, this.controller.presented)) &&
       this.handlers.age(this.latest.metadata) <= MAX_PICTURE_AGE_MS) this.offer(this.latest.frame, this.latest.metadata);
     else this.repaintSlider();
-    this.animateSlider();
   }
 
-  stopSliderAnimation() {
-    if (this.sliderAnimation !== null) cancelAnimationFrame(this.sliderAnimation);
-    this.sliderAnimation = null;
+  setDialog(dialog) {
+    if (JSON.stringify(dialog) === JSON.stringify(this.dialog)) return;
+    this.dialog = dialog;
+    if (!dialog) delete document.body.dataset.codeDialogComposed;
+    this.repaintSlider();
   }
 
-  animateSlider() {
-    if (this.sliderAnimation !== null || !this.slider || this.slider.reducedMotion || !this.visible ||
-      this.frozen || !this.latest || this.handlers.age(this.latest.metadata) > MAX_PICTURE_AGE_MS) return;
-    this.sliderAnimation = requestAnimationFrame(() => {
-      this.sliderAnimation = null;
-      this.repaintSlider();
-      this.animateSlider();
+  repaintSlider(waveTick = false) {
+    if (!this.visible || this.frozen || !this.latest || !samePicture(this.latest.metadata, this.rendered)) return;
+    this.offer(this.latest.frame, this.latest.metadata, {
+      visualOnly: true, restoreRaw: !this.sliderFor(this.latest.metadata) && !this.dialog, waveTick
     });
   }
 
-  repaintSlider() {
-    if (!this.visible || this.frozen || !this.latest || !samePicture(this.latest.metadata, this.rendered)) return;
-    this.offer(this.latest.frame, this.latest.metadata, { visualOnly: true, restoreRaw: !this.slider });
+  sliderFor(metadata) {
+    const slider = this.slider;
+    return slider && (slider.state === 'cover' || (this.handlers.sliderMatches?.(metadata, slider.region) ?? true)) ? slider : null;
   }
 
-  compose(frame) {
-    if (!this.slider || this.frozen) return frame;
+  compose(frame, slider, time = performance.now()) {
+    if ((!slider && !this.dialog) || this.frozen) return frame;
     const { width, height } = this.elements.canvas;
     this.composition ||= document.createElement('canvas');
     if (this.composition.width !== width) this.composition.width = width;
     if (this.composition.height !== height) this.composition.height = height;
-    paintTicketSlider(this.composition.getContext('2d', { alpha: false }), frame,
-      width, height, this.slider, performance.now());
+    const ctx = this.composition.getContext('2d', { alpha: false });
+    paintTicketSlider(ctx, frame, width, height, slider, time);
+    if (this.dialog) {
+      paintCodeDialog(ctx, width, height, this.dialog);
+      document.body.dataset.codeDialogComposed = 'true';
+    }
     return this.composition;
   }
 
@@ -148,8 +151,9 @@ export class Presentation {
     this.enabled = Boolean(enabled);
     this.boost = normalizeClientHDRDisplayBoost(boost);
     if (!this.enabled) {
+      if (changed || this.controller || this.holdover || this.displayedHDR || this.recovering ||
+          this.hdrFollowupTimer !== null || this.hdrFollowupDue) this.generation++;
       this.cancelHDRRecovery();
-      this.generation++;
       this.controller?.dispose();
       this.controller = null;
       this.releaseHoldover();
@@ -185,13 +189,11 @@ export class Presentation {
       this.clearResultCandidate();
       if (this.frozen?.presenting) this.closeResult();
       this.cancelHDRRecovery();
-      this.stopSliderAnimation();
       this.controller?.suspend();
     }
     if (visible && (returning || foregroundReturn)) {
       this.recoverHDR({ foregroundReturn: true });
       this.repaintSlider();
-      this.animateSlider();
     }
   }
 
@@ -221,7 +223,7 @@ export class Presentation {
       this.releaseHoldover();
     } else if (this.displayedHDR && !this.holdover) {
       this.controller?.suspend();
-      this.holdover = { canvas: this.elements.hdrCanvas, controller: this.controller };
+      this.holdover = { canvas: this.elements.hdrCanvas, controller: this.controller, picture: this.displayedHDR };
       this.holdover.canvas.id = 'experimentalMediaHoldover';
     } else this.controller?.dispose();
     this.controller = null;
@@ -290,7 +292,7 @@ export class Presentation {
         }
         // Input received during activation cannot animate the surface yet. Apply
         // its latest state now without submitting the source for another proof.
-        if (this.slider) this.repaintSlider();
+        if (this.slider || this.dialog) this.repaintSlider();
         this.followupHDR();
       }
     });
@@ -350,8 +352,11 @@ export class Presentation {
     this.releaseHoldover();
     // Prepare the latest ordinary picture before revealing it. A frozen code
     // already has its exact SDR image; never replace it with the live stream.
-    if (!this.frozen && this.latest) this.draw(this.compose(this.latest.frame), this.latest.metadata,
-      { visualOnly: samePicture(this.latest.metadata, this.rendered) });
+    if (!this.frozen && this.latest) {
+      const slider = this.sliderFor(this.latest.metadata);
+      this.draw(this.compose(this.latest.frame, slider), this.latest.metadata,
+        { visualOnly: samePicture(this.latest.metadata, this.rendered) });
+    }
     document.body.dataset.hdrStatus = 'failed';
     document.body.dataset.hdrFailure = reason;
     this.surface(false);
@@ -367,7 +372,7 @@ export class Presentation {
   }
 
   visiblePicture() {
-    if (this.enabled && this.recovering && !this.layoutFallback) return null;
+    if (this.enabled && this.recovering && !this.layoutFallback) return this.holdover?.picture ?? null;
     return this.enabled && this.displayedHDR ? this.displayedHDR : this.rendered;
   }
 
@@ -392,7 +397,6 @@ export class Presentation {
     this.latest = { frame: frame.clone(), metadata };
     if (this.frozen) return;
     this.offer(frame, metadata);
-    this.animateSlider();
   }
 
   retainResultCandidate(frame, metadata, offer) {
@@ -418,16 +422,30 @@ export class Presentation {
     return expired;
   }
 
-  offer(frame, metadata, { visualOnly = false, restoreRaw = false } = {}) {
+  offer(frame, metadata, { visualOnly = false, restoreRaw = false, waveTick = false } = {}) {
     if (!this.visible || (!restoreRaw && this.handlers.age(metadata) > MAX_PICTURE_AGE_MS)) return false;
     const generation = this.generation;
-    const candidate = { ...metadata, offeredAt: performance.now(),
+    const slider = this.sliderFor(metadata);
+    const wave = slider?.state === 'wave';
+    if (wave && this.waveFrame === null && !this.frozen) {
+      this.waveFrame = requestAnimationFrame(() => {
+        this.waveFrame = null;
+        if (this.slider?.state === 'wave') this.repaintSlider(true);
+      });
+    }
+    const time = performance.now(), { width, height } = this.elements.canvas;
+    const waveClear = wave && !ticketSliderWaveVisible(width, height, slider.region, time);
+    if (waveTick && waveClear && this.sdrWaveClear && (!this.controller || this.controller.waveClearOnScreen(metadata))) return true;
+    if (visualOnly && wave && !this.dialog && !this.controller?.active) {
+      return Boolean(this.draw(frame, metadata, { visualOnly, restoreRaw, waveClear, waveSlider: slider, time }));
+    }
+    const candidate = { ...metadata, offeredAt: time, waveClear,
       visualAgeMillis: this.handlers.age(metadata), presentationOrdinal: this.ordinal + 1 };
     const commit = (ownedFrame) => {
       if (generation !== this.generation || (this.frozen && !samePicture(this.frozen.metadata, metadata))) return false;
-      return this.draw(ownedFrame, metadata, { visualOnly, restoreRaw });
+      return this.draw(ownedFrame, metadata, { visualOnly, restoreRaw, waveClear });
     };
-    const source = this.compose(frame);
+    const source = this.compose(frame, slider, time);
     const decorated = source !== frame;
     // A canvas is reused for SDR composition; only HDR needs an immutable frame
     // snapshot while its asynchronous rendering owns a clone.
@@ -442,7 +460,7 @@ export class Presentation {
       }
       const options = { commitSDR: commit, visualOnly, restoreRaw, decorated };
       if (this.controller?.snapshot().ready && this.controller.offerFrame(hdrFrame, candidate, options)) return true;
-      const rendered = this.draw(source, metadata, { visualOnly, restoreRaw });
+      const rendered = this.draw(source, metadata, { visualOnly, restoreRaw, waveClear });
       if (rendered && this.controller && !visualOnly) {
         this.controller.noteSDRFrame(rendered);
         this.controller.offerFrame(hdrFrame, { ...candidate, ...rendered }, { decorated });
@@ -453,13 +471,15 @@ export class Presentation {
     }
   }
 
-  draw(frame, metadata, { visualOnly = false, restoreRaw = false } = {}) {
+  draw(frame, metadata, { visualOnly = false, restoreRaw = false, waveClear = false, waveSlider, time } = {}) {
     if (!this.visible || (!restoreRaw && this.handlers.age(metadata) > MAX_PICTURE_AGE_MS)) return false;
     if (visualOnly && (this.frozen || !samePicture(metadata, this.rendered))) return false;
     if (this.rendered && this.rendered.epoch === metadata.epoch &&
       this.rendered.configGeneration === metadata.configGeneration && this.rendered.sequence > metadata.sequence) return false;
     const { canvas } = this.elements;
-    this.context.drawImage(frame, 0, 0, canvas.width, canvas.height);
+    if (waveSlider) paintTicketSlider(this.context, frame, canvas.width, canvas.height, waveSlider, time);
+    else this.context.drawImage(frame, 0, 0, canvas.width, canvas.height);
+    this.sdrWaveClear = waveClear;
     if (visualOnly) return this.rendered;
     this.sampleBackground();
     this.rendered = { ...metadata, visualAgeMillis: this.handlers.age(metadata),
@@ -494,7 +514,6 @@ export class Presentation {
     this.resultExpiryTimer = setTimeout(() => this.handlers.onResultExpired?.(), remaining);
     const current = () => isCurrent(request) && this.frozen === frozen && this.visible && !this.resultExpired() &&
       this.handlers.age(metadata) <= MAX_PICTURE_AGE_MS && this.handlers.serverNow() < frozen.ackDeadline;
-    this.stopSliderAnimation();
     // A decorated stream frame can have the same sequence as the requested
     // raw result. Fence it before asking for proof of the exact captured pixels.
     this.controller?.holdLastPresentation();
@@ -573,8 +592,8 @@ export class Presentation {
     document.body.classList.remove('control-code-result-visible');
     this.surface(false);
     if (this.latest && this.handlers.age(this.latest.metadata) <= MAX_PICTURE_AGE_MS) {
-      this.draw(this.compose(this.latest.frame), this.latest.metadata);
-      this.animateSlider();
+      const slider = this.sliderFor(this.latest.metadata);
+      this.draw(this.compose(this.latest.frame, slider), this.latest.metadata);
     } else {
       // A dismissed/expired result is not a live holdover. Erase it even when
       // the source has not supplied a replacement picture yet.
@@ -585,11 +604,12 @@ export class Presentation {
   }
 
   dispose() {
+    if (this.waveFrame !== null) cancelAnimationFrame(this.waveFrame);
+    this.waveFrame = null;
     clearTimeout(this.resultExpiryTimer);
     this.clearResultCandidate();
     this.cancelHDRRecovery();
     this.generation++;
-    this.stopSliderAnimation();
     this.controller?.dispose();
     this.controller = null;
     this.releaseHoldover();

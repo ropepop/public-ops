@@ -11,7 +11,7 @@ import (
 	"satiksmebot/internal/model"
 )
 
-const VehicleFeedURL = "https://www.saraksti.lv/gpsdata.ashx?gps"
+const VehicleFeedURL = "https://example.invalid/gpsdata.ashx?gps"
 
 func FetchVehicles(ctx context.Context, client *http.Client, sourceURL string, catalog *model.Catalog, now time.Time) ([]model.LiveVehicle, error) {
 	if client == nil {

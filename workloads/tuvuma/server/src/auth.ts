@@ -2,7 +2,8 @@ import {randomBytes,createHash,createCipheriv,createDecipheriv,timingSafeEqual} 
 import {decodeProtectedHeader,importJWK,compactVerify} from 'jose';
 import {connect,reducer,wait} from './database';
 import {parseJSON,unsignedField} from './json';
-import {cookie,param,redirect,type App,type Reply} from './index';
+import {cookie,param,redirect,type Reply} from './http';
+import type {App} from './index';
 import type {IncomingMessage} from 'node:http';
 
 const random=()=>randomBytes(32).toString('base64url');
@@ -73,7 +74,6 @@ export async function callback(app:App,request:IncomingMessage,url:URL,signal:Ab
     for(const key of keys.keys) {
       if(header.kid!==undefined&&key.kid!==header.kid||key.use!=null&&key.use!=='sig'||key.key_ops!=null&&!key.key_ops.includes('verify')||key.alg!=null&&key.alg!==header.alg)continue;
       try {
-        // The current owner imports public coordinates and selects their curve from the signed algorithm.
         const publicKey=key.kty==='RSA'?{kty:'RSA',n:key.n,e:key.e}:key.kty==='EC'?{kty:'EC',x:key.x,y:key.y,crv:header.alg==='ES256'?'P-256':'P-384'}:key.kty==='OKP'?{kty:'OKP',x:key.x,crv:'Ed25519'}:{kty:'oct',k:key.k};
         const verified=await compactVerify(token,await importJWK(publicKey,header.alg),{algorithms:[header.alg!]});
         claims=parseJSON(Buffer.from(verified.payload));break;

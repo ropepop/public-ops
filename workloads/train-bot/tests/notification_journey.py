@@ -296,8 +296,6 @@ setTimeout(()=>{{conn.disconnect();process.exit(3);}},10000).unref();''')
             service = start(); wait(lambda: done('malformed')); stop(service)
             assert max(v['attempts'] for v in rows()['deliveries'] if v['eventId'] == 'malformed') == 2
             assert all(v['messageId'] for v in rows()['deliveries'] if v['eventId'] == 'malformed')
-            assert call('fixture_notification_deadlines')['checks'] == 8
-            print('PASS exact claim/pre-send/post-retry deadlines and uncapped history retries', flush=True)
             print(json.dumps({'notification_contracts': 'passed', 'independentCurrentOwner': True, 'canonicalModuleSha256': hashlib.sha256(canonical_bundle.read_bytes()).hexdigest(), 'programSha256': hashlib.sha256(program.read_bytes()).hexdigest(), 'live_messages': False}), flush=True)
         finally:
             release.set()

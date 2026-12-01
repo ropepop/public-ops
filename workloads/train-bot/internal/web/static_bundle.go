@@ -12,10 +12,10 @@ import (
 	"sync"
 	"time"
 
-	trainapp "github.com/ropepop/ops/workloads/train-bot/internal/app"
-	"github.com/ropepop/ops/workloads/train-bot/internal/domain"
-	"github.com/ropepop/ops/workloads/train-bot/internal/schedule"
-	"github.com/ropepop/ops/workloads/train-bot/internal/stationsearch"
+	trainapp "github.com/exampleowner/ops/workloads/train-bot/internal/app"
+	"github.com/exampleowner/ops/workloads/train-bot/internal/domain"
+	"github.com/exampleowner/ops/workloads/train-bot/internal/schedule"
+	"github.com/exampleowner/ops/workloads/train-bot/internal/stationsearch"
 )
 
 type activeBundleSync interface {

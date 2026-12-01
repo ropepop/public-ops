@@ -1,7 +1,6 @@
 package lv.jolkins.pixelorchestrator.supervisor
 
 import lv.jolkins.pixelorchestrator.coreconfig.HealthSnapshot
-import lv.jolkins.pixelorchestrator.health.HealthScope
 
 interface SupervisorControl {
   suspend fun pauseRecovery(component: String, paused: Boolean) {}
@@ -11,6 +10,5 @@ interface SupervisorControl {
   suspend fun startComponent(component: String)
   suspend fun stopComponent(component: String)
   suspend fun restart(component: String)
-  suspend fun runHealthCheck(scope: HealthScope): HealthSnapshot
-  suspend fun syncDdnsNow()
+  suspend fun runHealthCheck(): HealthSnapshot
 }

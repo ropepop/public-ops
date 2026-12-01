@@ -62,13 +62,6 @@ object ArtifactAdmission {
     if (facade) check(failure == null) { failure.orEmpty() } else require(failure == null) { failure.orEmpty() }
   }
 
-  fun orderComponent(component: String, artifacts: List<ArtifactEntry>): List<ArtifactEntry> {
-    if (component != "dns") return artifacts.toList()
-    return listOf("adguardhome-rootfs", "dns-runtime-assets").map { id ->
-      checkNotNull(artifacts.lastOrNull { it.id == id }) { "Missing required dns release artifact: $id" }
-    }
-  }
-
   private fun validateAccessArtifacts(artifacts: List<ArtifactEntry>) {
     check(artifacts.all { it.id == "dropbear-bundle" || it.id == "tailscale-bundle" }) {
       "Phone deployment supports only Dropbear/Tailscale access artifacts; other workloads belong on the VPS"

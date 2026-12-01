@@ -68,7 +68,7 @@ def check(binary, directory):
     ime = ["dumpsys", ["input_method"]]
 
     def keys(digits):
-        return ["input", ["keyevent", "--delay", "20", "KEYCODE_MOVE_END"]
+        return ["input", ["keyevent", "--delay", "0", "KEYCODE_MOVE_END"]
                 + ["KEYCODE_DEL"] * 8 + ["KEYCODE_" + digit for digit in digits]]
 
     cases = [
@@ -116,7 +116,7 @@ def check(binary, directory):
         if code == 54:
             assert 2.5 <= elapsed < 4, (name, elapsed)
         if code == 0:
-            assert elapsed >= 0.39, (name, "settling interval skipped", elapsed)
+            assert elapsed >= 0.09, (name, "focus interval skipped", elapsed)
 
     # Cancellation must terminate both the helper and its current Android command.
     log.unlink(missing_ok=True)

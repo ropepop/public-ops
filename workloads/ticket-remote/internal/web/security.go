@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/ropepop/ops/workloads/ticket-remote/internal/version"
+	"github.com/exampleowner/ops/workloads/ticket-remote/internal/version"
 )
 
 func noStore(h http.Header) {

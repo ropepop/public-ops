@@ -17,10 +17,10 @@ import (
 	"syscall"
 	"unicode/utf8"
 
-	"github.com/ropepop/ops/tools/example.invalid/internal/configutil"
+	"github.com/exampleowner/ops/tools/example.invalid/internal/configutil"
 )
 
-const imageRepository = "example.invalid/tiny-vless-3.8.5-go1.27.3-xray26.10.21"
+const imageRepository = "example.invalid/tiny-vless-3.8.5-go1.27.3-xray26.10.31"
 const container = "tiny-vless-3xui"
 const dbPath = "/opt/tiny-vless/db/x-ui.db"
 const backups = "/srv/example.invalid/tiny-vless/backups"

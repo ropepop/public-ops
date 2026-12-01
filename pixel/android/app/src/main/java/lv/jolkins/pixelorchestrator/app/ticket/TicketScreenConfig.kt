@@ -10,19 +10,19 @@ object TicketScreenConfig {
 
   const val SERVICE_PORT = 9388
   const val VIVI_PACKAGE = "com.pv.vivi"
-  const val ROOT_HARDWARE_H264_CAPTURE_MODE = "root_hardware_h264"
-  const val ROOT_HARDWARE_H264_TRANSPORT = "hardware-h264-annexb"
-  const val ROOT_HARDWARE_H264_QUALITY_PROFILE = "hardware_h264_crisp_all_intra_1fps"
-  const val ROOT_HARDWARE_H264_CODEC_STRING = "avc1.42C028"
-  const val ROOT_HARDWARE_H264_FPS = 1
-  const val ROOT_HARDWARE_H264_FRAME_DEPENDENCY_MODE = "all_intra"
-  const val ROOT_HARDWARE_H264_BITRATE = 8_000_000
-  const val ROOT_HARDWARE_H264_TARGET_WIDTH = 994
-  const val ROOT_HARDWARE_H264_KEYFRAME_INTERVAL_MILLIS = 1000
-  const val ROOT_HARDWARE_H264_CAPTURE_SOURCE = "root_display_capture"
-  const val ROOT_HARDWARE_H264_CAPTURE_METHOD = "app_process_mediacodec_surface_secure_screen_capture"
-  const val ROOT_HARDWARE_H264_COLOR_CORRECTION = "red_blue_swap_high_brightness_sdr_gpu_paint_r1.08_g1.05_b1.03"
-  const val ROOT_HARDWARE_H264_COLOR_STANDARD = "bt709_limited_sdr"
+  const val DISPLAY_HARDWARE_H264_CAPTURE_MODE = "display_hardware_h264"
+  const val USER_DISPLAY_TRANSPORT = "hardware-h264-annexb"
+  const val USER_DISPLAY_QUALITY_PROFILE = "hardware_h264_crisp_all_intra_1fps"
+  const val USER_DISPLAY_CODEC_STRING = "avc1.42C028"
+  const val USER_DISPLAY_FPS = 1
+  const val USER_DISPLAY_FRAME_DEPENDENCY_MODE = "all_intra"
+  const val USER_DISPLAY_BITRATE = 8_000_000
+  const val USER_DISPLAY_TARGET_WIDTH = 994
+  const val USER_DISPLAY_KEYFRAME_INTERVAL_MILLIS = 1000
+  const val DISPLAY_CAPTURE_SOURCE = "display_surface_capture"
+  const val DISPLAY_CAPTURE_METHOD = "app_process_mediacodec_surface_display_capture"
+  const val USER_DISPLAY_COLOR_CORRECTION = "red_blue_swap_high_brightness_sdr_gpu_paint_r1.08_g1.05_b1.03"
+  const val USER_DISPLAY_COLOR_STANDARD = "bt709_limited_sdr"
   // ScreenCapture exposes a one-pixel native display ring. Live encoded-frame proof requires
   // two additional source pixels on the left and one on the right/bottom so filtered 1080-to-994
   // sampling and 4:2:0 chroma cannot carry that saturated edge into the encoded outer pixels.
@@ -55,11 +55,22 @@ data class TicketStreamHealth(
   val controlCodeRequest: TicketControlCodeRequestHealth = TicketControlCodeRequestHealth(),
   val viviReauth: TicketViviReauthHealth = TicketViviReauthHealth(),
   val brightnessGuard: TicketBrightnessGuardHealth = TicketBrightnessGuardHealth(),
-  val actionPanelDarkLease: TicketActionPanelDarkLeaseHealth = TicketActionPanelDarkLeaseHealth(),
+  val ticketInputActive: Boolean = false,
   val hardwareH264: TicketHardwareH264Health = TicketHardwareH264Health(),
   val recovery: TicketRecoveryHealth = TicketRecoveryHealth(),
   val currentTicketAdoption: TicketCurrentAdoptionReceipt = TicketCurrentAdoptionReceipt(),
+  val idleRefreshFailure: TicketIdleRefreshFailureHealth = TicketIdleRefreshFailureHealth(),
   val message: String
+)
+
+@Serializable
+data class TicketIdleRefreshFailureHealth(
+  val state: String = "clear",
+  val reason: String = "",
+  val failedAtEpochMillis: Long = 0L,
+  val installedRelease: String = "",
+  val failureCount: Long = 0L,
+  val operatorAction: String = ""
 )
 
 @Serializable
@@ -73,9 +84,11 @@ data class TicketStreamPipeline(
   val sentFrames: Long,
   val droppedVideoFrames: Long,
   val lastFrameSentAgoMillis: Long?,
-  val secureWindowCaptureBypassActive: Boolean,
-  val secureWindowCaptureBypassMessage: String,
-  val rootH264BlankProbeResult: String
+  val displayCaptureProbeResult: String,
+  val sliderFrameExactJoinWaits: Long = 0L,
+  val sliderFrameExactJoinTimeouts: Long = 0L,
+  val sliderFrameLatestObservationAhead: Long = 0L,
+  val lastSliderMarkOmission: String? = null
 )
 
 
@@ -87,8 +100,8 @@ data class TicketHardwareH264Health(
   val configuredEncoderProfile: String = "unknown",
   val configuredEncoderLevel: String = "unknown",
   val configuredEncoderBitrateMode: String = "unknown",
-  val captureSource: String = TicketScreenConfig.ROOT_HARDWARE_H264_CAPTURE_SOURCE,
-  val captureMethod: String = TicketScreenConfig.ROOT_HARDWARE_H264_CAPTURE_METHOD,
+  val captureSource: String = TicketScreenConfig.DISPLAY_CAPTURE_SOURCE,
+  val captureMethod: String = TicketScreenConfig.DISPLAY_CAPTURE_METHOD,
   val captureHelperAvailable: Boolean = false,
   val captureHelperState: String = "unavailable",
   val captureHelperMessage: String = "",
@@ -98,22 +111,22 @@ data class TicketHardwareH264Health(
   val height: Int? = null,
   val bitrate: Int? = null,
   val fps: Int? = null,
-  val frameDependencyMode: String = TicketScreenConfig.ROOT_HARDWARE_H264_FRAME_DEPENDENCY_MODE,
+  val frameDependencyMode: String = TicketScreenConfig.USER_DISPLAY_FRAME_DEPENDENCY_MODE,
   val ordinaryCaptureDemandGated: Boolean = false,
   val captureFrameExpected: Boolean = false,
   val captureFrameExpectedAgoMillis: Long? = null,
   val intervalMode: String = "",
   val currentIntervalMillis: Long? = null,
-  val colorCorrection: String = TicketScreenConfig.ROOT_HARDWARE_H264_COLOR_CORRECTION,
-  val colorStandard: String = TicketScreenConfig.ROOT_HARDWARE_H264_COLOR_STANDARD,
+  val colorCorrection: String = TicketScreenConfig.USER_DISPLAY_COLOR_CORRECTION,
+  val colorStandard: String = TicketScreenConfig.USER_DISPLAY_COLOR_STANDARD,
   val frames: Long = 0L,
   val lastFrameBytes: Int = 0,
   val lastFrameAgoMillis: Long? = null,
   val lastStartAgoMillis: Long? = null,
   val helperFrameRecord: String = "thf1",
   val lastFrameSourceToServiceMillis: Long? = null,
-  val secureLayerCaptureEnabled: Boolean = true,
-  val protectedContentCaptureEnabled: Boolean = true,
+  val userDisplayCaptureEnabled: Boolean = true,
+  val userDisplayContentCaptureEnabled: Boolean = true,
   val lastVisibilityCheckResult: String = "not_run",
   val blankFrameFailures: Long = 0L,
   val encoderProcessCount: Int = 0,
@@ -122,6 +135,7 @@ data class TicketHardwareH264Health(
   val droppedFrames: Long = 0L,
   val unexpectedDeltaFrames: Long = 0L,
   val restartCount: Long = 0L,
+  val monitoringAcceptedNonzeroExits: Long = 0L,
   val lastExitReason: String? = null,
   val lastExitAgoMillis: Long? = null,
   val stderrTail: String = ""
@@ -153,25 +167,6 @@ data class TicketBrightnessGuardHealth(
   val failures: Long = 0L,
   val lastReason: String? = null,
   val message: String = "Ticket brightness guard is inactive"
-)
-
-@Serializable
-data class TicketActionPanelDarkLeaseHealth(
-  val active: Boolean = false,
-  val protectionMode: String = "dark",
-  val physicalVisibleWindowRemainingMillis: Long = 0L,
-  val ownerActionId: String = "",
-  val ageMillis: Long? = null,
-  val lastZeroConfirmationAgoMillis: Long? = null,
-  val failure: String = "",
-  val failures: Long = 0L,
-  val physicalTouchPreempted: Boolean = false,
-  val releaseReason: String = "idle",
-  val launchExitCode: Int? = null,
-  val launchDurationMillis: Long? = null,
-  val lastVerifierClassification: String = "not_run",
-  val lastVerifierExitCode: Int? = null,
-  val lastVerifierDurationMillis: Long? = null
 )
 
 @Serializable
@@ -312,7 +307,7 @@ object TicketStreamSizing {
     // Keep the stream close to the native ticket width while remaining below both the existing
     // equivalent-pixel ceiling and the H.264 Level 4 macroblock ceiling on the production Pixel.
     val legacyVisibleSourceHeight = (sourceHeight - crop.top).coerceAtLeast(1)
-    val width = minOf(sourceWidth, TicketScreenConfig.ROOT_HARDWARE_H264_TARGET_WIDTH).evenAtLeastTwo()
+    val width = minOf(sourceWidth, TicketScreenConfig.USER_DISPLAY_TARGET_WIDTH).evenAtLeastTwo()
     val height = ((legacyVisibleSourceHeight / sourceWidth.toFloat()) * width).roundToInt().evenAtLeastTwo()
     return TicketStreamSize(
       width = width,

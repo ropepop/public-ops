@@ -2,7 +2,7 @@ package scrape
 
 import (
 	"fmt"
-	"github.com/ropepop/ops/workloads/train-bot/internal/domain"
+	"github.com/exampleowner/ops/workloads/train-bot/internal/domain"
 	"strings"
 	"time"
 )

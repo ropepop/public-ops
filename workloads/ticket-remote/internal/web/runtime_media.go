@@ -4,12 +4,57 @@ import (
 	"context"
 	"encoding/json"
 	"math"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
-	"github.com/ropepop/ops/workloads/ticket-remote/internal/phone"
+	"github.com/exampleowner/ops/workloads/ticket-remote/internal/phone"
 )
+
+type sliderFrame struct {
+	epoch, sequence uint64
+	sliderFrameMark
+}
+
+var sliderContextRevision = regexp.MustCompile(`^pc-[A-Za-z0-9_-]+:[0-9]+$`)
+var ticketPictureContext = regexp.MustCompile(`^[0-9a-f]{32}$`)
+
+func parseSliderFrame(value map[string]any, epoch uint64, sourceVersion int64) sliderFrame {
+	version, _ := intValue(value["version"])
+	source, _ := uintValue(value["streamEpoch"])
+	sequence, _ := uintValue(value["frameSequence"])
+	context := text(value, "contextRevision")
+	if version != sourceVersion || source != epoch || source == 0 || source > protocolMax ||
+		sequence == 0 || sequence > protocolMax || len(context) > 160 || !sliderContextRevision.MatchString(context) {
+		return sliderFrame{}
+	}
+	mark := sliderFrameMark{context: context}
+	if version == 3 {
+		mark.pictureContext = text(value, "pictureContext")
+		if !ticketPictureContext.MatchString(mark.pictureContext) {
+			return sliderFrame{}
+		}
+	}
+	switch {
+	case version == 1 && len(value) == 5:
+	case version == 2 && len(value) == 5+len(sliderBoundsFields),
+		version == 3 && len(value) == 6+len(sliderBoundsFields):
+		for index, field := range sliderBoundsFields {
+			point, ok := uintValue(value[field])
+			if !ok || point > 10000 {
+				return sliderFrame{}
+			}
+			mark.bounds[index] = uint16(point)
+		}
+		if mark.bounds[0] >= mark.bounds[2] || mark.bounds[1] >= mark.bounds[3] {
+			return sliderFrame{}
+		}
+	default:
+		return sliderFrame{}
+	}
+	return sliderFrame{source, sequence, mark}
+}
 
 func (r *Runtime) clearCaptureLocked() {
 	r.capture.frameObserved = time.Time{}
@@ -32,6 +77,7 @@ func (r *Runtime) phoneDisconnect(err error) {
 	}
 	r.handoffConnection, r.handoffEpoch = 0, 0
 	r.candidate = nil
+	r.sliderFrame = sliderFrame{}
 	if err != nil {
 		r.app.logError("phone_stream_disconnected", "", err.Error(), nil)
 	}
@@ -39,6 +85,7 @@ func (r *Runtime) phoneDisconnect(err error) {
 	r.capture.epoch = 0
 	r.app.hubMu.Lock()
 	r.app.hub.phoneReconnects++
+	r.app.hub.lastSliderMark = sliderFrameMark{}
 	r.app.hubMu.Unlock()
 	r.reportLocked("phone_stream_disconnected")
 	r.app.clientsMu.Lock()
@@ -65,6 +112,10 @@ func (r *Runtime) phoneEvent(event phone.Message) {
 			r.clearCaptureLocked()
 			r.handoffConnection, r.handoffEpoch = 0, 0
 			r.candidate = nil
+			r.sliderFrame = sliderFrame{}
+			r.app.hubMu.Lock()
+			r.app.hub.lastSliderMark = sliderFrameMark{}
+			r.app.hubMu.Unlock()
 		}
 		r.capture.connection = generation
 	}
@@ -85,16 +136,22 @@ func (r *Runtime) phoneEvent(event phone.Message) {
 			r.capture.expiry = nil
 		}
 		r.capture.receipt = nil
+		mark := r.sliderFrame
+		r.sliderFrame = sliderFrame{}
+		sliderMark := sliderFrameMark{}
 		r.app.hubMu.Lock()
 		output := r.app.hub.forward(event.Binary, nowUS())
+		if output != nil {
+			if hub := &r.app.hub; generation != 0 && mark.epoch == hub.lastEpoch && mark.sequence == hub.sequence {
+				sliderMark = mark.sliderFrameMark
+			}
+			r.app.hub.lastSliderMark = sliderMark
+		}
 		r.app.hubMu.Unlock()
 		candidate := r.candidate
 		r.candidate = nil
-		if candidate != nil {
-			frame := parseFrame(event.Binary)
-			if frame == nil || frame.epoch != candidate.epoch || frame.sequence != candidate.sequence {
-				candidate = nil
-			}
+		if candidate != nil && (output == nil || output.epoch != candidate.epoch || output.sequence != candidate.sequence) {
+			candidate = nil
 		}
 		r.mu.Unlock()
 		if output != nil {
@@ -115,7 +172,7 @@ func (r *Runtime) phoneEvent(event phone.Message) {
 					client.videoMu.Unlock()
 				}
 				r.app.authorityMu.Unlock()
-				client.frame(output)
+				client.frame(output, sliderMark)
 			}
 		}
 		r.requestCapture()
@@ -135,6 +192,16 @@ func (r *Runtime) phoneEvent(event phone.Message) {
 		}
 		version, _ := intValue(value["version"])
 		switch kind {
+		case "ticket_slider_frame":
+			r.app.hubMu.Lock()
+			hub := &r.app.hub
+			r.sliderFrame = sliderFrame{}
+			if generation != 0 && hub.valid && hub.sliderFrameVersion != 0 {
+				r.sliderFrame = parseSliderFrame(value, hub.epoch, hub.sliderFrameVersion)
+			}
+			r.app.hubMu.Unlock()
+			r.mu.Unlock()
+			return
 		case "control_code_handoff_ready":
 			epoch, _ := strconv.ParseUint(text(value, "streamEpoch"), 10, 64)
 			r.app.hubMu.Lock()
@@ -199,6 +266,16 @@ func (r *Runtime) phoneEvent(event phone.Message) {
 		case "config":
 			r.handoffConnection, r.handoffEpoch = 0, 0
 			r.candidate = nil
+			r.sliderFrame = sliderFrame{}
+			// Older member pages bypass picture matching if this relay capability is absent.
+			value["ticketSliderFrameVersion"] = 1
+			delete(value, "ticketPictureContextVersion")
+			sliderVersion, _ := intValue(value["ticketSliderFrameSourceVersion"])
+			if sliderVersion == 3 {
+				value["ticketPictureContextVersion"] = 1
+			} else if sliderVersion != 1 && sliderVersion != 2 {
+				sliderVersion = 0
+			}
 			value["controlCodeHandoffVersion"] = 0
 			value["serverVersion"] = ServerVersion
 			value["assetVersion"] = assetVersion()
@@ -214,18 +291,23 @@ func (r *Runtime) phoneEvent(event phone.Message) {
 				r.mu.Unlock()
 				return
 			}
+			if r.app.hub.sliderFrameVersion != sliderVersion {
+				r.app.hub.lastSliderMark = sliderFrameMark{}
+			}
+			r.app.hub.sliderFrameVersion = sliderVersion
 			epoch := r.app.hub.epoch
 			if epoch != previous {
 				r.clearCaptureLocked()
 				r.capture.epoch = epoch
 			}
-			_, frame := r.app.hub.warmStart(nowUS())
+			_, frame, sliderMark := r.app.hub.warmStart(nowUS())
 			r.app.hubMu.Unlock()
 			capable, _ := intValue(value["controlCodeCandidateVersion"])
 			r.mu.Unlock()
 			for _, client := range r.app.clientList() {
-				client.config(raw, frame, nil)
+				client.config(raw, frame, sliderMark, nil)
 			}
+			r.requestCapture()
 			if capable == 1 {
 				r.task(func() { _ = r.app.relay.ControlCodeHandoff(r.ctx, epoch, generation) })
 			}
@@ -266,7 +348,7 @@ func (r *Runtime) advertiseHandoff() {
 	r.app.hubMu.Unlock()
 	r.mu.Unlock()
 	for _, client := range r.app.clientList() {
-		client.config(raw, nil, nil)
+		client.config(raw, nil, sliderFrameMark{}, nil)
 	}
 }
 func (r *Runtime) candidateAllowed(client *Client, candidate *Candidate, generation uint64) bool {

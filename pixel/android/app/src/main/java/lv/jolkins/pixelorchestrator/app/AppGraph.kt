@@ -9,11 +9,11 @@ import lv.jolkins.pixelorchestrator.app.ticket.TicketServicePreferencesStore
 import lv.jolkins.pixelorchestrator.coreconfig.StackConfigV1
 import lv.jolkins.pixelorchestrator.coreconfig.StackStore
 import lv.jolkins.pixelorchestrator.health.RuntimeHealthChecker
-import lv.jolkins.pixelorchestrator.rootexec.SuRootExecutor
+import lv.jolkins.pixelorchestrator.deviceexec.DeviceShellExecutor
 import lv.jolkins.pixelorchestrator.runtimeinstaller.ArtifactSyncer
 import lv.jolkins.pixelorchestrator.runtimeinstaller.RuntimeInstaller
 import lv.jolkins.pixelorchestrator.supervisor.ComponentController
-import lv.jolkins.pixelorchestrator.supervisor.RootScriptController
+import lv.jolkins.pixelorchestrator.supervisor.ScriptController
 import lv.jolkins.pixelorchestrator.supervisor.SupervisorEngine
 
 object AppGraph {
@@ -38,19 +38,19 @@ object AppGraph {
         configPath = storeRoot.resolve("orchestrator-config-v1.json"),
         statePath = storeRoot.resolve("orchestrator-state-v1.json")
       )
-      val rootExecutor = SuRootExecutor()
-      val healthChecker = RuntimeHealthChecker(RootCommandRunnerAdapter(rootExecutor))
+      val deviceExecutor = DeviceShellExecutor()
+      val healthChecker = RuntimeHealthChecker(CommandRunnerAdapter(deviceExecutor))
       val cpuFrequencyController = CpuFrequencyComponentController(
         context = appContext,
         settingsStore = CpuFrequencyPreferencesStore(appContext),
-        rootExecutor = rootExecutor
+        deviceExecutor = deviceExecutor
       )
 
       val ticketServiceStore = TicketServicePreferencesStore(appContext)
       val components: Map<String, ComponentController> = ComponentRegistry.load(appContext).associate { entry ->
-        val controller = RootScriptController(
+        val controller = ScriptController(
           name = entry.id,
-          rootExecutor = rootExecutor,
+          deviceExecutor = deviceExecutor,
           startCommand = entry.startCommand,
           stopCommand = entry.stopCommand,
           healthCommand = entry.healthCommand
@@ -58,7 +58,7 @@ object AppGraph {
         entry.id to when (entry.id) {
           "ticket_screen" -> TicketServiceComponentController(controller, ticketServiceStore)
           RuntimeCleanupComponentController.COMPONENT_NAME -> RuntimeCleanupComponentController(
-            rootExecutor = rootExecutor,
+            deviceExecutor = deviceExecutor,
             json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
           )
           else -> controller
@@ -74,18 +74,18 @@ object AppGraph {
 
       val artifactSyncer = ArtifactSyncer(
         cacheDir = appContext.cacheDir.toPath().resolve("runtime-artifacts"),
-        rootExecutor = rootExecutor
+        deviceExecutor = deviceExecutor
       )
-      val installer = RuntimeInstaller(rootExecutor, artifactSyncer)
+      val installer = RuntimeInstaller(deviceExecutor, artifactSyncer)
       val assetProvider = AndroidAssetProvider(appContext.assets)
       val bundleExporter = SupportBundleExporter(
         context = appContext,
-        rootExecutor = rootExecutor
+        deviceExecutor = deviceExecutor
       )
 
       val created = OrchestratorFacade(
         stackStore = store,
-        rootExecutor = rootExecutor,
+        deviceExecutor = deviceExecutor,
         runtimeInstaller = installer,
         supervisor = supervisor,
         healthChecker = healthChecker,

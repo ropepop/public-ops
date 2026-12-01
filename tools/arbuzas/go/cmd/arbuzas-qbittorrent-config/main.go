@@ -9,7 +9,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/ropepop/ops/tools/example.invalid/internal/configutil"
+	"github.com/exampleowner/ops/tools/example.invalid/internal/configutil"
 )
 
 type pair struct{ key, value string }
@@ -129,9 +129,53 @@ func load(path string) (config, error) {
 	return c, nil
 }
 
+// qBittorrent 5.3 migrates WebUI settings out of Preferences at migration 11.
+func (c *config) managedSection(s section) section {
+	if s.name != "Preferences" {
+		return s
+	}
+	modern := c.section("WebUI") >= 0
+	if i := c.section("Meta"); i >= 0 {
+		for _, value := range c.sections[i].values {
+			if value.key == "MigrationVersion" {
+				version, err := strconv.Atoi(value.value)
+				modern = modern || err == nil && version >= 11
+			}
+		}
+	}
+	if !modern {
+		return s
+	}
+	out := section{name: "WebUI"}
+	for _, value := range s.values {
+		out.values = append(out.values, pair{strings.TrimPrefix(value.key, "WebUI\\"), value.value})
+	}
+	return out
+}
+
+func (c *config) managedSections(reconcile bool) []section {
+	var sections []section
+	for _, legacy := range managed {
+		current := c.managedSection(legacy)
+		if current.name != legacy.name {
+			includeLegacy := reconcile
+			if i := c.section(legacy.name); i >= 0 {
+				for _, value := range c.sections[i].values {
+					includeLegacy = includeLegacy || strings.HasPrefix(value.key, "WebUI\\")
+				}
+			}
+			if includeLegacy {
+				sections = append(sections, legacy)
+			}
+		}
+		sections = append(sections, current)
+	}
+	return sections
+}
+
 func (c *config) drift() []string {
 	var problems []string
-	for _, s := range managed {
+	for _, s := range c.managedSections(false) {
 		i := c.section(s.name)
 		if i == -1 {
 			problems = append(problems, "missing section ["+s.name+"]")
@@ -159,7 +203,7 @@ func (c *config) drift() []string {
 }
 
 func (c *config) reconcile() {
-	for _, s := range managed {
+	for _, s := range c.managedSections(true) {
 		i := c.section(s.name)
 		if i == -1 {
 			c.sections = append(c.sections, section{name: s.name})

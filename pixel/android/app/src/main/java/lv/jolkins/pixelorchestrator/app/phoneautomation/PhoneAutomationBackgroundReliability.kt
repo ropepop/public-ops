@@ -31,19 +31,6 @@ internal object PhoneAutomationBackgroundReliabilitySupport {
     )
   }
 
-  fun missingAutomationRequirements(
-    reliability: PhoneAutomationBackgroundReliability
-  ): List<String> {
-    val missing = mutableListOf<String>()
-    if (!reliability.batteryUnrestricted) {
-      missing += BATTERY_RESTRICTED_DETAIL
-    }
-    if (!reliability.exactAlarmGranted) {
-      missing += EXACT_ALARM_MISSING_DETAIL
-    }
-    return missing
-  }
-
   fun missingTouchBrightnessRequirements(
     reliability: PhoneAutomationBackgroundReliability
   ): List<String> {

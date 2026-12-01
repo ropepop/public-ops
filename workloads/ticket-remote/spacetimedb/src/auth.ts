@@ -1,15 +1,15 @@
 import {SenderError} from 'spacetimedb/server';
 import type {Context,Viewer} from './schema';
 import type {TicketremoteMemberIdentity,TicketremoteInvitation} from './types';
-import {cleanTicket,cleanEmail,trim,memberId,validIdentifier,parseMillis,saturatingI64,parseJson} from './primitives';
+import {cleanTicket,cleanEmail,trim,memberId,validIdentifier,parseMillis,parseJson} from './primitives';
 
-export const SERVICE_OIDC_ISSUER='https://vilciens.kontrole.info/oidc';
+export const SERVICE_OIDC_ISSUER='https://example.invalid/oidc';
 export const SERVICE_OIDC_AUDIENCE='train-bot-web';
 export const SERVICE_OIDC_SUBJECT='service:ticket-remote';
 export const SERVICE_ROLE='ticketremote_service';
 export const MEMBER_PROXY_ROLE='ticketremote_member_proxy';
 export const GUEST_ROLE='ticketremote_guest_proxy';
-export const OPERATOR_IDENTITY='c200ba2b19cf478fbb75ce99bd969ebe47cb313909a7ebf4d5f19c6bf3e325f9';
+export const OPERATOR_IDENTITY='0000000000000000000000000000000000000000000000000000000000000000';
 type Claims=Record<string,unknown>;
 export const text=(value:unknown)=>typeof value==='string'?value:'';
 export function jwtPayload(ctx:Context):Claims{
@@ -52,7 +52,7 @@ export function registerServiceIdentity(ctx:Context,ticket:string,clock:string){
   if(existing)table.id.update({...existing,ticketId:ticket,updatedAt:clock});else table.insert({id,identity:ctx.sender,ticketId:ticket,createdAt:clock,updatedAt:clock});
 }
 export function connectGuest(ctx:Context){
-  const claims=guestClaims(jwtPayload(ctx));if(!claims)return false;guestActor(ctx,'vivi-default',false);
+  const claims=guestClaims(jwtPayload(ctx));if(!claims)return false;guestActor(ctx,'example-service-10',false);
   const table=ctx.db.ticketremote_guest_identity,id=ctx.sender.toHexString(),row={id,identity:ctx.sender,invitationId:claims.id,sessionId:claims.session};
   if(table.id.find(id))table.id.update(row);else table.insert(row);return true;
 }
@@ -76,11 +76,15 @@ export function guestClaims(payload:Claims){
     ?{id,session}:undefined;
 }
 export const invitationAvailable=(row:TicketremoteInvitation)=>!row.revokedAt&&!row.redeemedAt;
-export function trialAvailable(row:TicketremoteInvitation,millis:bigint){
-  const unelapsed=row.leaseCharged?(saturatingI64(row.leaseUntilMs-millis)>0n?saturatingI64(row.leaseUntilMs-millis):0n):0n;
-  return invitationAvailable(row)&&millis<parseMillis(row.expiresAt)&&BigInt(row.streamUsedMs)-unelapsed<BigInt(row.streamAllowanceMs)
-    &&row.activationsUsed+row.activationsReserved<5&&row.controlCodesUsed+row.controlCodesReserved<5;
+export function trialAvailableUntil(row:TicketremoteInvitation){
+  if(!invitationAvailable(row)||row.activationsUsed+row.activationsReserved>=5||row.controlCodesUsed+row.controlCodesReserved>=5)return 0n;
+  const expiry=parseMillis(row.expiresAt);
+  if(row.streamUsedMs<row.streamAllowanceMs)return expiry;
+  if(!row.leaseCharged)return 0n;
+  const streamUntil=row.leaseUntilMs-BigInt(row.streamUsedMs-row.streamAllowanceMs);
+  return streamUntil<expiry?streamUntil:expiry;
 }
+export const trialAvailable=(row:TicketremoteInvitation,millis:bigint)=>millis<trialAvailableUntil(row);
 export function guestActor(ctx:Context,ticket:string,requireTrial:boolean){
   const claims=guestClaims(jwtPayload(ctx));if(!claims)throw new SenderError('invitation_guest_auth_required');
   const row=ctx.db.ticketremote_invitation.id.find(claims.id);

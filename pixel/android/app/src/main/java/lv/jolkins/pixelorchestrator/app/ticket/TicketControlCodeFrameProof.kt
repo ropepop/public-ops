@@ -14,13 +14,6 @@ data class TicketControlCodeFrameProof(
   val visualSignature: String,
   val visualSignatureEpoch: String
 ) {
-  internal fun observation(captureStartUs: Long, receivedAtMillis: Long) = TicketControlCodeVisualProbe(
-    probeId = probeId, result = result, reason = "encoded_result_probe", atMillis = receivedAtMillis,
-    closeBounds = closeBounds?.let { TicketControlCodeVisualBounds(it[0], it[1], it[2], it[3]) },
-    visualSignature = visualSignature, visualSignatureEpoch = visualSignatureEpoch,
-    captureStartUs = captureStartUs
-  )
-
   companion object {
     private val json = Json { encodeDefaults = true }
 

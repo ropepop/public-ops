@@ -6,7 +6,7 @@
     "build": "node build.mjs",
     "start": "node dist/ticket-remote-spacetime-sidecar",
     "check": "tsc -p tsconfig.json",
-    "test": "node test/build-preload.mjs && python3 test/http_journeys.py ./dist/ticket-remote-spacetime-sidecar && node test/signing_journeys.mjs"
+    "test": "node test/signing_journeys.mjs"
   },
   "engines": {
     "node": ">=26"

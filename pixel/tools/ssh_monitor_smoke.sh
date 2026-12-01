@@ -55,7 +55,7 @@ listeners="$(
   pixel_transport_root_shell \
     'ss -ltn 2>/dev/null | while IFS= read -r line; do
        case "$line" in
-         *:53" "*|*:443" "*|*:853" "*|*:2222" "*) printf "%s\n" "$line" ;;
+         *:2222" "*) printf "%s\n" "$line" ;;
        esac
      done'
 )"
@@ -75,10 +75,6 @@ process_summary="$(
     }
     summarize ssh "/data/local/pixel-stack/ssh/bin/dropbear"
     summarize vpn "/tailscaled|/data/local/pixel-stack/vpn/bin/tailscaled"
-    summarize dns "/data/local/pixel-stack/bin/adguardhome-start|/data/local/pixel-stack/bin/pixel-dns-start.sh|AdGuardHome"
-    summarize train_bot "/data/local/pixel-stack/apps/train-bot"
-    summarize satiksme_bot "/data/local/pixel-stack/apps/satiksme-bot"
-    summarize site_notifier "/data/local/pixel-stack/apps/site-notifications|/data/local/pixel-stack/apps/site-notifier"
   '
 )"
 
@@ -98,14 +94,12 @@ import sys
 payload = json.load(sys.stdin)
 services = payload.get("services") or {}
 for key in (
-    "dns",
     "ssh",
     "vpn",
     "management",
-    "remote",
-    "train_bot",
-    "satiksme_bot",
-    "site_notifier",
+    "ticket_screen",
+    "runtime_cleanup",
+    "supervisor",
 ):
     entry = services.get(key) or {}
     status = entry.get("status", "unknown")

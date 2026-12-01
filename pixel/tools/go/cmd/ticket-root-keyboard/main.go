@@ -267,13 +267,13 @@ func run() int {
 	if code := tap(input, deadline, 44); code != 0 {
 		return code
 	}
-	if code := settle(300*time.Millisecond, deadline); code != 0 {
+	if code := settle(100*time.Millisecond, deadline); code != 0 {
 		return code
 	}
 	if code := keyboardHidden(deadline); code != 0 {
 		return code
 	}
-	args := []string{"keyevent", "--delay", "20", "KEYCODE_MOVE_END"}
+	args := []string{"keyevent", "--delay", "0", "KEYCODE_MOVE_END"}
 	for range 8 {
 		args = append(args, "KEYCODE_DEL")
 	}
@@ -284,7 +284,7 @@ func run() int {
 	if code := runInput(inputCommand(args...), deadline, 51); code != 0 {
 		return code
 	}
-	return settle(100*time.Millisecond, deadline)
+	return 0
 }
 
 func main() { os.Exit(run()) }

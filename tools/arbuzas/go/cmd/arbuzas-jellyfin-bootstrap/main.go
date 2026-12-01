@@ -75,8 +75,9 @@ func configString(v string) string {
 }
 
 type api struct {
-	url     string
-	timeout float64
+	url             string
+	timeout         float64
+	expectedVersion string
 }
 
 func (a api) call(method, path, token string, payload any, expectJSON, long bool) (any, error) {
@@ -249,8 +250,8 @@ func (a api) info() (any, error) {
 	if objectOf(v) == nil {
 		return nil, errors.New("Jellyfin public system information is malformed")
 	}
-	if at(v, "Version") != "12.1.0" {
-		return nil, fmt.Errorf("Jellyfin version is %s, expected '12.1.0'", jsonText(at(v, "Version")))
+	if at(v, "Version") != a.expectedVersion {
+		return nil, fmt.Errorf("Jellyfin version is %s, expected %s", jsonText(at(v, "Version")), jsonText(a.expectedVersion))
 	}
 	return v, nil
 }
@@ -795,7 +796,7 @@ func run() error {
 	}
 	for _, arg := range args {
 		if arg == "--help" || arg == "-h" {
-			fmt.Println("arbuzas-jellyfin-bootstrap bootstrap|check --url URL --admin-password-file PATH [--admin-name NAME] [--media-name NAME] [--timeout SECONDS]; create-password PATH")
+			fmt.Println("arbuzas-jellyfin-bootstrap bootstrap|check --url URL --admin-password-file PATH [--admin-name NAME] [--media-name NAME] [--timeout SECONDS] [--expected-version VERSION]; create-password PATH")
 			return nil
 		}
 	}
@@ -806,7 +807,7 @@ func run() error {
 	for i := 1; i < len(args); i += 2 {
 		key := args[i]
 		switch key {
-		case "--url", "--admin-password-file", "--admin-name", "--media-name", "--timeout":
+		case "--url", "--admin-password-file", "--admin-name", "--media-name", "--timeout", "--expected-version":
 		default:
 			return errors.New("unknown argument: " + key)
 		}
@@ -843,7 +844,16 @@ func run() error {
 	if e != nil {
 		return e
 	}
-	a := api{strings.TrimRight(host, "/"), timeout}
+	expectedVersion := options["--expected-version"]
+	if _, ok := options["--expected-version"]; !ok {
+		expectedVersion = "12.4.0"
+	}
+	switch expectedVersion {
+	case "12.1.0", "12.4.0":
+	default:
+		return errors.New("--expected-version is not a supported retained release")
+	}
+	a := api{strings.TrimRight(host, "/"), timeout, expectedVersion}
 	if args[0] == "check" {
 		info, e := a.info()
 		if e != nil {

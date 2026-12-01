@@ -1,9 +1,9 @@
 import {SenderError,t} from 'spacetimedb/server';
 import {db,type Context} from './schema';
-import type {TicketremoteInvitation} from './types';
-import {requireService,requireAdmin,invitationAvailable,trialAvailable,guestActor} from './auth';
+import {requireService,requireAdmin,invitationAvailable,trialAvailable} from './auth';
 import {upsertMember} from './members';
-import {cleanTicket,cleanEmail,memberId,actionId,validIdentifier,trim,byteLength,digest,saturatingI64,parseMillis,addMillis,now} from './primitives';
+import {cleanTicket,cleanEmail,memberId,validIdentifier,trim,byteLength,digest,saturatingI64,parseMillis,addMillis,now} from './primitives';
+import type {TicketremoteInvitation} from './types';
 
 const validHash=(value:string)=>/^[0-9a-f]{64}$/.test(value);
 function invitation(ctx:Context,ticket:string,id:string){const row=ctx.db.ticketremote_invitation.id.find(id);if(!row||row.ticketId!==cleanTicket(ticket))throw new SenderError('invitation_invalid');return row;}
@@ -62,32 +62,3 @@ export const ticketremote_redeem_invitation=db.reducer({ticketId:t.string(),toke
   ctx.db.ticketremote_member_source.insert({id,ticketId:cleanTicket(args.ticketId),email,source:'invite',invitationId:row.id,invitationLabel:row.label,invitedBy:row.createdBy,registeredAt:clock});
   row.redeemedAt=clock;row.redeemedEmail=email;releaseUnused(row,ctx.timestamp.microsSinceUnixEpoch/1000n);row.activeSessionId='';ctx.db.ticketremote_invitation.id.update(row);
 });
-export function recordManualSource(ctx:Context,ticket:string,email:string,actor:string,clock:string){
-  const id=memberId(ticket,email);if(ctx.db.ticketremote_ticket_member.id.find(id))return;
-  ctx.db.ticketremote_member_source.insert({id,ticketId:cleanTicket(ticket),email:cleanEmail(email),source:'manual',invitationId:'',invitationLabel:'',invitedBy:cleanEmail(actor),registeredAt:clock});
-}
-export function reserveInvitationAction(ctx:Context,ticket:string,backend:string,command:string,actor:string,operation:string){
-  if(!actor.startsWith('guest:'))return;guestActor(ctx,ticket,true);
-  if(!['control_code','register_current','open_latest_and_register','open_latest_unactivated','show_recent_activated','return_to_latest_unactivated','redetect_latest'].includes(operation))throw new SenderError('invitation_operation_forbidden');
-  const kind=operation==='control_code'?'control_code':['register_current','open_latest_and_register'].includes(operation)?'activation':'view',id=actionId(ticket,backend,command);if(ctx.db.ticketremote_invitation_action.id.find(id))return;
-  const row=invitation(ctx,ticket,actor.slice(6));if(kind==='activation')row.activationsReserved++;else if(kind==='control_code')row.controlCodesReserved++;
-  const until=ctx.timestamp.microsSinceUnixEpoch/1000n+(kind==='control_code'?105000n:600000n)+60000n;if(until>row.resultDeliveryUntilMs)row.resultDeliveryUntilMs=until;ctx.db.ticketremote_invitation.id.update(row);
-  ctx.db.ticketremote_invitation_action.insert({id,ticketId:cleanTicket(ticket),invitationId:actor.slice(6),commandId:command,kind,status:'reserved',createdAt:now(ctx),completedAt:''});
-}
-
-export function settleInvitationAction(ctx:Context,ticket:string,command:string,succeeded:boolean,provenFailure:boolean){
-  if(!succeeded&&!provenFailure)return;
-  for(const reservation of Array.from(ctx.db.ticketremote_invitation_action.ticketCommand.filter([ticket,command]))){
-    if(reservation.status!=='reserved')continue;
-    const row=ctx.db.ticketremote_invitation.id.find(reservation.invitationId);
-    if(row){
-      if(reservation.kind==='activation'){row.activationsReserved=Math.max(0,row.activationsReserved-1);if(succeeded)row.activationsUsed++;}
-      else if(reservation.kind==='control_code'){row.controlCodesReserved=Math.max(0,row.controlCodesReserved-1);if(succeeded)row.controlCodesUsed++;}
-      if(!Array.from(ctx.db.ticketremote_invitation_action.invitationId.filter(row.id)).some(other=>other.id!==reservation.id&&other.status==='reserved'))row.resultDeliveryUntilMs=ctx.timestamp.microsSinceUnixEpoch/1000n+60000n;
-      ctx.db.ticketremote_invitation.id.update(row);
-    }
-    reservation.status=succeeded?'succeeded':'refunded';reservation.completedAt=now(ctx);ctx.db.ticketremote_invitation_action.id.update(reservation);
-  }
-}
-export const conclusiveActivationFailure=(_status:string,phase:string,_reason:string)=>['not_dispatched','no_transition','retry_not_dispatched'].includes(phase);
-export const conclusiveCodeFailure=(status:string,reason:string)=>status==='failed'&&['missing_request_id','invalid_code','phone_control_context_changed','ticket_action_navigation_dispatch_uncertain','control_code_cleanup_pending','control_code_keyboard_cleanup_pending','control_code_panel_dark_unavailable','control_code_keyboard_clamp_unavailable'].includes(reason);
